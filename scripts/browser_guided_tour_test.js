@@ -1,4 +1,7 @@
-// Real-browser test of the PC / CC guided tour (WP-43, owner 2026-11-26).
+// Real-browser test of the guided tours: PC / CC (WP-43, owner 2026-11-26) and RPC / RCC (WP-44,
+// owner 2026-11-28). One engine; the rescue steps must never show a triage colour, a tourniquet,
+// vitals or an injury (database/074), and must leave the rescue panel's own state (evacuation feed,
+// banner, seen map, open incident) exactly as it was.
 // The tour is driven through the real UI: tap the start button, read the card, tap "הבא" until it
 // closes. Every card must point at a panel the user can actually see: highlighted, not inside a
 // hidden command-panel tab, inside the free part of the screen (below the sticky strip, above the
@@ -60,7 +63,11 @@ const snapshot = (page) => page.evaluate(() => JSON.stringify({
 }));
 
 // Walk the open tour card by card. Returns one record per card shown.
-async function walkTour(page, label) {
+// Clinical words a rescue screen must never show (database/074): triage colours, tourniquet,
+// vitals, and the sample patients' injuries.
+const RESCUE_LEAK = /אדום|צהוב|ירוק|שחור|ממתין — חסר נתונים|חסם|דופק|SpO|סטורציה|קטיעה|כוויות|אגן|חתכים|AVPU/;
+
+async function walkTour(page, label, opts = {}) {
   const cards = [];
   for (let guard = 0; guard < 40; guard++) {
     await page.waitForTimeout(700); // smooth scroll + re-render
@@ -70,7 +77,10 @@ async function walkTour(page, label) {
       const card = document.getElementById('guided-tour-card');
       const el = document.querySelector('.tour-highlight');
       const sticky = document.querySelector('#screen-role-dashboard.active #command-sticky');
-      const top = sticky ? Math.max(0, sticky.getBoundingClientRect().bottom) : 0;
+      // A target inside the sticky strip (the rescue evacuation feed) is measured against the whole
+      // screen above the card; every other target against the free part below the strip.
+      const inSticky = !!(el && sticky && sticky.contains(el));
+      const top = sticky && !inSticky ? Math.max(0, sticky.getBoundingClientRect().bottom) : 0;
       const bottom = card.getBoundingClientRect().top;
       const out = { title: document.getElementById('guided-tour-title').textContent, count: document.getElementById('guided-tour-count').textContent, found: !!el };
       if (el) {
@@ -88,6 +98,8 @@ async function walkTour(page, label) {
         out.onlyEmpty = /·\s*0$/.test(countText) || (/^אין /.test(bodyText) && bodyText.length < 60);
         out.text = text.slice(0, 80);
       }
+      const screen = document.getElementById('screen-role-dashboard');
+      out.screenText = (screen && screen.classList.contains('active') ? screen.innerText : '') + ' ' + card.innerText;
       return out;
     });
     cards.push(c);
@@ -96,6 +108,10 @@ async function walkTour(page, label) {
       check(c.visible, `${label} "${c.title}": target is not visible${c.hidden ? ' (inside a hidden tab)' : ''}`);
       check(c.shown >= c.need, `${label} "${c.title}": only ${Math.round(c.shown)}px of the target is in the free part of the screen (need ${c.need})`);
       check(!c.onlyEmpty, `${label} "${c.title}": the panel shows no data ("${c.text}")`);
+    }
+    if (opts.rescue) {
+      const leak = c.screenText.match(RESCUE_LEAK);
+      check(!leak, `${label} "${c.title}": a rescue screen shows clinical data ("${leak && leak[0]}")`);
     }
     await page.click('#guided-tour-next');
   }
@@ -115,7 +131,7 @@ async function walkTour(page, label) {
         await seedRealPatient(page);
         await page.evaluate(() => goTo('demo'));
         const before = await snapshot(page);
-        const expected = await page.evaluate(() => GUIDED_TOUR_STEPS.length);
+        const expected = await page.evaluate(() => GUIDED_TOUR_STEPS.filter((s) => ['pc', 'cc'].includes(s.role)).length);
         await page.click('#screen-demo button[onclick="startGuidedTour()"]');
         const cards = await walkTour(page, `${vp} demo`);
         check(cards.length === expected, `${vp} demo: ${cards.length} cards shown for ${expected} steps (a step was skipped or the tour never closed)`);
@@ -336,6 +352,114 @@ async function walkTour(page, label) {
         check(!errors.length, `${vp} signed-in CC: page errors ${errors.join(' | ')}`);
         await context.close();
       }
+
+      // 5. RPC / RCC (WP-44). The rescue panel's own state, and a real evacuation line already in the
+      //    feed, must be exactly as before the tour; the real line must never show inside the tour.
+      const rescueState = (page) => page.evaluate(() => JSON.stringify({
+        open: rccDemoIncidentOpen, resp: rccResponsibilitiesOpen, feedOpen: rccFeedExpanded, building: rccBuildingExpanded,
+        site: rescueActiveSiteId, feed: _rccEvacFeed.map((m) => m.key), banner: _rccBannerItems.map((m) => m.key),
+        seen: _rccEvacSeen ? [..._rccEvacSeen.entries()].sort().join() : null,
+      }));
+      const seedRealFeed = (page) => page.evaluate(() => {
+        _rccEvacFeed = [{ key: 'real-feed-1', at: Date.now() - 5 * 60000, where: 'SITE_A', incidentName: 'אירוע אמיתי', patientId: 'real-1',
+          visualId: 'P900', identity: 'פצוע אמיתי', stage: 'at_point', text: 'הגיע לנאפ״ל' }];
+        _rccEvacSeen = new Map([['SITE_A:real-1', 'at_point']]);
+      });
+      const rescueSteps = (page, role) => page.evaluate((r) => GUIDED_TOUR_STEPS.filter((s) => s.role === r).map((s) => s.title), role);
+
+      // 5a. Local demo: the rescue tour from screen-demo covers RPC then RCC, every card on a visible
+      //     panel with data and no clinical data on screen.
+      {
+        const { page, errors, context } = await newPage(browser, viewport);
+        await seedRealPatient(page);
+        await seedRealFeed(page);
+        await page.evaluate(() => goTo('demo'));
+        const before = await snapshot(page);
+        const rBefore = await rescueState(page);
+        const rpcSteps = await rescueSteps(page, 'rpc');
+        const rccSteps = await rescueSteps(page, 'rcc');
+        check(rpcSteps.length >= 1 && rpcSteps.length <= 5 && rccSteps.length >= 1 && rccSteps.length <= 5, `${vp} rescue: 1-5 steps per role (rpc ${rpcSteps.length}, rcc ${rccSteps.length})`);
+        const btn = await page.$('#screen-demo [data-guided-tour-start="rescue"]');
+        check(!!btn, `${vp} rescue demo: screen-demo must offer the rescue tour ([data-guided-tour-start="rescue"])`);
+        if (btn) {
+          await btn.click();
+          await page.waitForTimeout(400);
+          const feedShown = await page.evaluate(() => document.getElementById('screen-role-dashboard')?.innerText.includes('פצוע אמיתי'));
+          check(!feedShown, `${vp} rescue demo: the real evacuation line must not show inside the tour`);
+          const cards = await walkTour(page, `${vp} rescue demo`, { rescue: true });
+          check(cards.map((c) => c.title).join('|') === [...rpcSteps, ...rccSteps].join('|'),
+            `${vp} rescue demo: cards ${cards.map((c) => c.title).join('|')} must be the RPC then RCC steps ${[...rpcSteps, ...rccSteps].join('|')}`);
+          check(await page.evaluate(() => _guidedTour === null && !inDemoSandbox()), `${vp} rescue demo: the tour and its sandbox must be closed after the last step`);
+          const after = await snapshot(page);
+          check(after === before, `${vp} rescue demo: the phone must be exactly as before\n  before ${before}\n  after  ${after}`);
+          const rAfter = await rescueState(page);
+          check(rAfter === rBefore, `${vp} rescue demo: the rescue panel state must be exactly as before\n  before ${rBefore}\n  after  ${rAfter}`);
+          // "יציאה" at card 2 restores it the same way.
+          await btn.click();
+          await page.waitForTimeout(700);
+          await page.click('#guided-tour-next');
+          await page.waitForTimeout(700);
+          await page.click('#guided-tour-card button[onclick="endGuidedTour()"]');
+          await page.waitForTimeout(300);
+          check(await rescueState(page) === rBefore && await snapshot(page) === before, `${vp} rescue demo: "יציאה" at card 2 must restore the phone and the rescue panel`);
+        }
+        // The PC / CC launcher still runs only the PC / CC steps.
+        check(!errors.length, `${vp} rescue demo: page errors ${errors.join(' | ')}`);
+        await context.close();
+      }
+
+      // 5b. Signed-in RPC and RCC on their all-incidents view with no open incident: a tour button
+      //     there, their own steps only, back on the all-incidents view with an immediate sync.
+      for (const role of ['rpc', 'rcc']) {
+        const { page, errors, context } = await newPage(browser, viewport);
+        await seedRealFeed(page);
+        await page.evaluate((r) => {
+          currentUser = { id: `stub-${r}`, email: `${r}@test`, role: r };
+          activeIncident = null; _openIncidents = []; _openIncidentsAt = Date.now();
+          window.__push = 0; const origPush = syncPush; window.syncPush = (...a) => { window.__push++; return origPush(...a); };
+          startRoleDashboard(r);
+        }, role);
+        await page.waitForTimeout(300);
+        const rBefore = await rescueState(page);
+        const btn = await page.$('#screen-role-dashboard.active [data-guided-tour-start]');
+        check(!!btn && await btn.isVisible(), `${vp} signed-in ${role}: the all-incidents view must offer the tour ([data-guided-tour-start])`);
+        if (btn) {
+          const steps = await rescueSteps(page, role);
+          await btn.click();
+          const cards = await walkTour(page, `${vp} signed-in ${role}`, { rescue: true });
+          check(cards.map((c) => c.title).join('|') === steps.join('|'), `${vp} signed-in ${role}: cards ${cards.map((c) => c.title).join('|')} must be the ${role} steps ${steps.join('|')}`);
+          const after = await page.evaluate(() => ({ screen: activeScreenId(), overview: isRccOverviewMode(), sandbox: inDemoSandbox(), user: currentUser && currentUser.role, push: window.__push }));
+          check(after.screen === 'role-dashboard' && after.overview && !after.sandbox && after.user === role && after.push > 0,
+            `${vp} signed-in ${role}: back on the all-incidents view, signed in, synced (got ${JSON.stringify(after)})`);
+          check(await rescueState(page) === rBefore, `${vp} signed-in ${role}: the rescue panel state must be exactly as before`);
+        }
+        check(!errors.length, `${vp} signed-in ${role}: page errors ${errors.join(' | ')}`);
+        await context.close();
+      }
+
+      // 5c. Owner 2026-11-28: RPC / RCC get the tour only when no incident is open. An open incident
+      //     (drafts included) or a list the server has not confirmed lately: no button, refused.
+      for (const [name, setup] of [
+        ['an open incident', () => { _openIncidents = [{ id: '00000000-0000-4000-8000-000000000009', visual_id: 'INC-9', status: 'official' }]; _openIncidentsAt = Date.now(); }],
+        ['a draft incident', () => { _openIncidents = [{ id: '00000000-0000-4000-8000-000000000008', visual_id: 'INC-8', status: 'draft' }]; _openIncidentsAt = Date.now(); }],
+        ['a stale list', () => { _openIncidents = []; _openIncidentsAt = 0; }],
+      ]) {
+        for (const role of ['rpc', 'rcc']) {
+          const { page, errors, context } = await newPage(browser, viewport);
+          await page.evaluate(([r, src]) => {
+            currentUser = { id: `stub-${r}`, email: `${r}@test`, role: r }; activeIncident = null;
+            (new Function(src))();
+            startRoleDashboard(r);
+          }, [role, `(${setup.toString()})()`]);
+          await page.waitForTimeout(200);
+          const btn = await page.$('#screen-role-dashboard.active [data-guided-tour-start]');
+          check(!btn || !(await btn.isVisible()), `${vp} ${role} with ${name}: the panel must not offer the tour`);
+          const r = await page.evaluate(() => { startGuidedTour(); return { tour: !!_guidedTour, sandbox: inDemoSandbox() }; });
+          check(!r.tour && !r.sandbox, `${vp} ${role} with ${name}: startGuidedTour() must be refused (got ${JSON.stringify(r)})`);
+          check(!errors.length, `${vp} ${role} with ${name}: page errors ${errors.join(' | ')}`);
+          await context.close();
+        }
+      }
     }
   } finally {
     await browser.close();
@@ -344,5 +468,5 @@ async function walkTour(page, label) {
     console.error(`browser_guided_tour_test: ${failures.length} failure(s)\n- ` + failures.join('\n- '));
     process.exit(1);
   }
-  console.log('browser_guided_tour_test: the PC / CC guided tour passed (local demo, signed-in PC picker, refusal inside an incident / with an open incident elsewhere / with a stale incident list / with an active tourniquet / for a CC with open alerts, ends on screen lock, sign-out mid-tour, 3-minute limit, signed-in CC all-incidents view; 375x812 and 412x915)');
+  console.log('browser_guided_tour_test: the PC / CC and RPC / RCC guided tours passed (rescue: local demo, signed-in RPC and RCC, refusal with an open / draft incident or a stale list, no clinical data on any rescue card, rescue panel state restored; local demo, signed-in PC picker, refusal inside an incident / with an open incident elsewhere / with a stale incident list / with an active tourniquet / for a CC with open alerts, ends on screen lock, sign-out mid-tour, 3-minute limit, signed-in CC all-incidents view; 375x812 and 412x915)');
 })();

@@ -399,6 +399,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-43 | The PC / CC guided tour points at hidden panels | P2 | - (answered 2026-11-26) |
 | WP-44 | Guided tour for RPC and RCC | P3 | Hebrew text review |
 | WP-45 | One short intro per role (what / why / don't skip) | P3 | `enroute` strip, the 10 intros |
+| WP-46 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
 
 ---
 
@@ -864,6 +865,16 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 
 **Verify.** `browser_guided_tour_test.js` extended to `rpc` and `rcc`; `browser_rcc_panel_test.js` and `browser_role_clinical_scope_test.js` still pass (the tour must not reveal a colour or a tourniquet to a rescue role).
 
+**Built (V2.99.98, owner 2026-11-28).** Answers: only when no incident is open, drafts included (the WP-43 rule); the missing colour is explained as "the medical information is restricted to medical staff"; step 5 leaves closing out, because the owner's rule (RPC recommends, RCC confirms or denies) is not what the code does: today RPC closes directly, client and server (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`), so it is WP-46. The plan's "RCC closes after every patient is handed over" was also not the rule: rpc / rcc close only with no open patient, PC / CC / chamal / physician may override with a reason. Found while building: `browser_role_clinical_scope_test.js` covers the signed-in rescue board only, while the tour shows the local-mode rescue panel (`currentUser=null` in the sandbox), so the new test checks every rescue card and screen for colour, tourniquet, vitals and injury words itself; and the sandbox snapshot did not hold the rescue panel's state (now it does, which also fixes the 60-second briefing).
+
+---
+
+### WP-46: RPC recommends closing an incident, RCC confirms or denies (P2, owner 2026-11-28)
+
+**Why.** The owner's rule (2026-11-28): the RPC recommends closing, the RCC confirms or denies. Today the RPC closes directly: `INCIDENT_CLOSE_ROLES` in `index.html` and `close_incident()` (`database/040`) both allow `rpc` and `rcc` when no patient is open.
+
+**Before starting, ask the owner.** (1) Do PC, CC, chamal and physician keep their direct close and the open-patient override? (2) What the RCC sees (banner, strip line) and whether a recommendation expires. (3) Offline: can a recommendation wait in the outbox? This changes `close_incident()` and needs a new event type, so it goes through `c5-db-change` and the owner's approval before anything is applied.
+
 ---
 
 ### WP-45: One short intro per role, "what / why / don't skip" (P3, owner 2026-11-23)
@@ -958,7 +969,8 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-42 Medic asks to close their site | P2 | Not started, design questions | | from WP-28; spec v1.2 Medic Site Close Rule |
 | WP-38 Resupply raises the medic's bag | P2 | Done (V2.99.74): `database/082` applied live by the owner, `sync-log` v18 deployed 2026-11-18; live two-phone check pending | #132 | owner 2026-11-18: the medic confirms, by what arrived; the PC's / logistics' "delivered" = handed over, waiting for the medic |
 | WP-43 Guided tour hidden panels | P2 | Done in this PR (V2.99.94), no SQL | this PR | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
-| WP-44 RPC / RCC tour | P3 | Not started, after WP-43 | | max 5 steps each, same engine |
+| WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.98), no SQL; owner's review of the Hebrew text open | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-46; 5 + 5 steps, same engine; `browser_guided_tour_test.js` |
+| WP-46 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
 | WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 
 ## Revisions after #73 (2026-10-19)
