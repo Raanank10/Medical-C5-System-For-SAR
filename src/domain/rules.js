@@ -427,7 +427,7 @@
     if (m.overrideReason && m.color) return m.color;
     if (m.lifeThreateningHemorrhage) return "red";
     if (m.walking === "yes") return "green";
-    if (m.breathing === "no") return m.airwayOpened && m.breathingAfterAirway === "no" ? "black" : "red";
+    if (m.breathing === "no") return m.airwayOpened === true && m.breathingAfterAirway === "no" ? "black" : "red";
     // Breathing means there is cardiac output: a pulse that cannot be felt is a palpation failure or
     // profound shock, the most urgent red, never black (owner 2026-11-28).
     if (m.perfusion === "absent") return "red";
@@ -457,6 +457,11 @@
     if (Number.isFinite(next.rr) && Number.isFinite(prev.rr) && prev.rr > 0
         && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= RR_RISE_FLAG_FLOOR) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
+    }
+    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who stops breathing
+    // would otherwise raise nothing. A newly counted 0 is a deterioration: open the airway.
+    if (next.rr === 0 && prev.rr !== 0) {
+      flags.push("⛔ לא נושם — פתח נתיב אוויר ובדוק שוב");
     }
     return flags;
   }

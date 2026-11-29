@@ -17,7 +17,7 @@ Current rules (exact, from `src/domain/rules.js`):
 
 | Condition | Assigned color |
 |---|---|
-| `rr === 0` (not breathing) | Black |
+| `rr === 0` (not breathing) | Red ("open the airway and recheck"); Black only with `airwayOpened === true` (WP-46) |
 | RR > 30 or (RR > 0 and RR < 10) | Red |
 | BP estimate absent/carotid-only | Red |
 | AVPU not "A" | Red |
@@ -48,9 +48,9 @@ Current rules (exact, from `src/domain/rules.js`):
 
 ## 5. Black/Expectant Triage
 
-`PATIENT_TRIAGED_EXPECTANT` is a fast-exit event (`docs/ARCHITECTURE.md`): bypasses remaining assessment forms, sets status to `deceased`, locked (a terminal status guard prevents any further status change — verified live this session, `docs/THREAT_MODEL.md`/`RLS_AUDIT_v1.md`). The *triggering* criteria are `rr === 0` in the algorithmic classifiers above, or a human command explicitly marking a patient black via the UI.
+`PATIENT_TRIAGED_EXPECTANT` is a fast-exit event (`docs/ARCHITECTURE.md`): bypasses remaining assessment forms, sets status to `deceased`, locked (a terminal status guard prevents any further status change — verified live this session, `docs/THREAT_MODEL.md`/`RLS_AUDIT_v1.md`). Since WP-46 (owner 2026-11-28/29) the algorithmic trigger is apnoea after the airway was opened: `rr === 0` with `airwayOpened === true`, the sweep's "not breathing after the airway was opened", or the immediate screen's "לא נושם אחרי פתיחה". A breathing casualty with no palpable pulse is red, never black. A human can still mark black via the UI.
 
-**Questions for the reviewer**: is "not breathing" alone (without an airway-opened check first) the correct black-triage trigger, or does doctrine require confirming airway obstruction has been ruled out before classifying black? (The sweep classifier's `breathing === "no"` branch does check `airwayOpened`/`breathingAfterAirway` before defaulting to black vs. red — confirm this sequencing matches real MCI triage doctrine, e.g. START/JumpSTART's actual airway-reposition-then-recheck step.)
+**Answered by the owner 2026-11-28/29 (WP-46):** follow MSTART, black only after the airway was opened and the casualty still does not breathe; expectant is not black; no JumpSTART rescue breaths for children. The original question, kept for the record: is "not breathing" alone (without an airway-opened check first) the correct black-triage trigger, or does doctrine require confirming airway obstruction has been ruled out before classifying black? (The sweep classifier's `breathing === "no"` branch does check `airwayOpened`/`breathingAfterAirway` before defaulting to black vs. red — confirm this sequencing matches real MCI triage doctrine, e.g. START/JumpSTART's actual airway-reposition-then-recheck step.)
 
 ## 6. Device-Silence / Dead Man's Switch Threshold
 
