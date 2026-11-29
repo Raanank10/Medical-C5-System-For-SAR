@@ -149,7 +149,23 @@ assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, cr
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 25 }), "HIGH");
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 40 }), null);
 
-assert.equal(rules.computeMstartTriage({ rr: 0 }), "black");
+// MSTART black only after the airway was opened (owner 2026-11-28/29). A rate of 0 without a
+// recorded airway opening is red ("open the airway and recheck"), never an automatic black.
+assert.equal(rules.computeMstartTriage({ rr: 0 }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: false }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: "yes" }), "red"); // only a real true counts
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true }), "black");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true, bp_estimate: "radial", avpu: "A" }), "black");
+assert.equal(rules.computeMstartTriage({ rr: null, airwayOpened: true }), "yellow"); // not counted is not apnoea
+{
+  const s0 = rules.suggestMstartTriage({ vitals: { rr: 0 } });
+  assert.equal(s0.triage, "red");
+  assert.match(s0.reason, /פתח נתיב אוויר/);
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, airwayOpened: true } }).triage, "black");
+  // Children: no JumpSTART rescue breaths (owner 2026-11-29), same rule as adults.
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5 } }).triage, "red");
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5, airwayOpened: true } }).triage, "black");
+}
 assert.equal(rules.computeMstartTriage({ rr: 34, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
@@ -184,7 +200,10 @@ assert.equal(
   rules.suggestedSweepColor({ breathing: "no", airwayOpened: true, breathingAfterAirway: "yes" }),
   "red",
 );
-assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "black");
+// Breathing with no palpable pulse is profound shock or a missed pulse: red, never black (owner 2026-11-28).
+assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "red");
+assert.equal(rules.suggestedSweepColor({ perfusion: "absent" }), "red"); // breathing not yet checked
+assert.equal(rules.suggestedSweepColor({ breathing: "unsure", perfusion: "absent" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "carotid_only" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_weak" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_strong", avpu: "V" }), "red");

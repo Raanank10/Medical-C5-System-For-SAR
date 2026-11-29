@@ -378,9 +378,17 @@
     return { ok: true, appliedAtMs: day.getTime(), minutesAgo: Math.floor(age / 60000), needsConfirm: age > TOURNIQUET_TIME_CONFIRM_AFTER_MS };
   }
 
+  // MSTART (owner 2026-11-28/29): black only for a casualty who does not breathe after the airway
+  // was opened. A counted rate of 0 with no recorded airway opening is red: open the airway and
+  // recheck. No JumpSTART rescue breaths for children (owner 2026-11-29: no time in the field), so a
+  // child follows the same rule.
+  function apneaAfterAirway(vitals) {
+    return vitals.rr === 0 && vitals.airwayOpened === true;
+  }
+
   function computeMstartTriage(vitals) {
     if (!vitals) return null;
-    if (vitals.rr === 0) return "black";
+    if (vitals.rr === 0) return apneaAfterAirway(vitals) ? "black" : "red";
     const highRR = vitals.rr > 30 || (vitals.rr > 0 && vitals.rr < 10);
     const lowBP = vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
     const weakBP = vitals.bp_estimate === "weak" || vitals.bp_estimate === "radial_weak" || vitals.bp_estimate === "carotid_weak";
@@ -397,7 +405,8 @@
   function suggestMstartTriage({ vitals } = {}) {
     const v = vitals || {};
     if (v.rr === 0) {
-      return { triage: "black", reason: "MCI: לא נושם — מסווג שחור", reasons: [] };
+      if (apneaAfterAirway(v)) return { triage: "black", reason: "MCI: לא נושם לאחר פתיחת נתיב אוויר — מסווג שחור", reasons: [] };
+      return { triage: "red", reason: "לא נושם — פתח נתיב אוויר ובדוק שוב", reasons: ["לא נושם — פתח נתיב אוויר ובדוק שוב"] };
     }
 
     const reasons = [];
@@ -419,7 +428,9 @@
     if (m.lifeThreateningHemorrhage) return "red";
     if (m.walking === "yes") return "green";
     if (m.breathing === "no") return m.airwayOpened && m.breathingAfterAirway === "no" ? "black" : "red";
-    if (m.perfusion === "absent") return "black";
+    // Breathing means there is cardiac output: a pulse that cannot be felt is a palpation failure or
+    // profound shock, the most urgent red, never black (owner 2026-11-28).
+    if (m.perfusion === "absent") return "red";
     if (["carotid_only", "radial_weak"].includes(m.perfusion)) return "red";
     if (["V", "P", "U"].includes(m.avpu)) return "red";
     if (["trapped", "immobile"].includes(m.trapped)) return "yellow";
