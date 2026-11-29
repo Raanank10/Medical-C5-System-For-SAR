@@ -1050,7 +1050,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.9998</div>
+      <div class="demo-kicker">Demo V2.9999</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1148,7 +1148,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9998</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9999</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1158,7 +1158,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.9998</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.9999</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3570,7 +3570,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.98';
+const APP_VERSION = '2.99.99';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -6577,10 +6577,12 @@ function restoreSandboxState(snap){
   const r=snap.rescue;
   if(r){
     rccDemoIncidentOpen=r.incidentOpen; rccResponsibilitiesOpen=r.responsibilitiesOpen; rccFeedExpanded=r.feedExpanded;
-    rccBuildingExpanded=r.buildingExpanded; _rccEvacFeed=r.feed; _rccEvacSeen=r.seen; _rccBannerItems=r.banner;
+    rccBuildingExpanded=r.buildingExpanded; _rccEvacFeed=r.feed; _rccEvacSeen=r.seen;
+    // A banner that was up before the sandbox is not shown again: its lines are still in the feed,
+    // and re-showing it after the sandbox would read as a new evacuation (WP-44 review).
+    _rccBannerItems=[];
     clearTimeout(_rccBannerTimer);
-    renderRccEvacBanner(); // hides itself when there is nothing to show
-    if(_rccBannerItems.length) _rccBannerTimer=setTimeout(dismissRccEvacBanner, 10000);
+    renderRccEvacBanner();
   }
 }
 // Empty rescue panel state for a sandbox: no real evacuation line or banner shows inside it.
@@ -6718,9 +6720,9 @@ function rescueTourSteps(role){
     {role, view:'overview', selector:'[data-rcc-incidents-table]', closest:'.role-section', title:`אירועי ${unit}`,
       text:`כל אירוע פתוח של ${unit}: כמה לכודים, כמה בנאפ״ל וכמה פונו. הקשה על שורה פותחת את הפצועים לפי סדר הפינוי.`},
     {role, view:'incident', selector:'[data-rescue-priority]', closest:'.role-section', title:'דחוף / לא דחוף / טרם מוין',
-      text:'סדר הפינוי מגיע מהצוות הרפואי. אין כאן צבע מיון או פרטים רפואיים: המידע הרפואי שמור לצוות הרפואי, ואתם פועלים לפי הסדר.'},
+      text:'סדר הפינוי המומלץ מגיע מהצוות הרפואי. אין כאן צבע מיון או פרטים רפואיים: המידע הרפואי שמור לצוות הרפואי.'},
     {role, view:'incident', selector:'[data-rescue-extract-blocked]', closest:'.role-row', title:'חולץ / בקש חובש לבדיקה',
-      text:`לכוד שמוין: "חולץ" מעביר אותו לנאפ״ל. טרם מוין, או לכוד ${C5Rules.LONG_ENTRAPMENT_MINUTES} דק׳ ומעלה (סכנת מעיכה): אין "חולץ". בקשו חובש, והוא מסמן את החילוץ.`},
+      text:`לכוד שמוין: "חולץ" מעביר אותו לנאפ״ל. טרם מוין: "בקש חובש לבדיקה", ואחרי שמוין "חולץ" חוזר אליכם. לכוד ${C5Rules.LONG_ENTRAPMENT_MINUTES} דק׳ ומעלה (סכנת מעיכה): חובש נוכח בחילוץ ומסמן אותו.`},
     {role, view:'incident', selector:'[data-rcc-feed-list]', title:'עדכוני פינוי',
       text:'כשפצוע מגיע לנאפ״ל או מפונה לבית חולים, נוספת כאן שורה עם הודעה קופצת ורטט. הקשה על שורה פותחת את האירוע.'},
     {role, view:'incident', selector:'[data-rcc-site-management]', title:'ניהול אתר',
@@ -6773,7 +6775,7 @@ function highlightTourTarget(el){
 // Sample data for the tour: platoon A, every panel the steps point at has something in it. No
 // tourniquet is near the 45-minute notice (25 minutes, and the tour ends itself well before 20 more),
 // so the sandbox itself raises no alarm or vibration.
-function seedTourSandboxData(){
+function seedTourSandboxData(group='medical'){
   const now=Date.now();
   const base={events:[], location:'בניין הדגמה', locDetail:'קומה 2', patientStatus:'in_treatment', siteId:'SITE_A', assignedPlatoonId:'PLT-A', trapStatus:'not_trapped', assignedMedicId:'USR-COHEN'};
   patients.push(
@@ -6786,13 +6788,15 @@ function seedTourSandboxData(){
   );
   createMedicalResourceRequest({resourceType:'paramedic', urgency:'immediate', siteId:'SITE_A', targetLocation:'בניין הדגמה', reasonCodes:['red_patient','tourniquet'], linkedPatientIds:['tour-r1'], requestedByRole:'pc'});
   createMedicalResourceRequest({resourceType:'doctor_death_cert', urgency:'high', siteId:'SITE_A', targetLocation:'בניין הדגמה', reasonCodes:['suspected_deceased'], requestedByRole:'medic'});
-  createResupplyRequest({items:[{item:'tourniquets', quantity:2}], linkedPatientId:'tour-r1', urgency:'high', reason:'manual_request'});
+  if(group!=='rescue') createResupplyRequest({items:[{item:'tourniquets', quantity:2}], linkedPatientId:'tour-r1', urgency:'high', reason:'manual_request'});
 }
 // Extra sample data for the rescue tour (WP-44), synthetic only. T0 30 minutes ago, so the sorted
 // trapped casualty (P002, urgent) offers "חולץ" and the unsorted one (P006) "בקש חובש לבדיקה"; one
 // casualty at the נאפ״ל and one evacuated fill the counts and the evacuation feed. The feed lines
-// and their stages are set directly and marked seen, so the sandbox never raises a banner or a
-// vibration of its own.
+// are set directly and the seen map starts empty (clearRescuePanelStateForSandbox), so the first
+// render takes every sample stage as its silent baseline: no banner or vibration of its own. A
+// sample patient moved to a new stage after that first render would raise one.
+// No resupply request: the medical seed's tourniquet resupply would put "חסמים" on the RCC screen.
 function seedRescueTourSandboxData(){
   const now=Date.now();
   const a=ensureSiteStatusFields('SITE_A');
@@ -6824,7 +6828,7 @@ function startTourSandbox(group='medical'){
   ensureSiteReadiness();
   siteAuthority={}; // T0, building status and site clear in the sandbox are sample values only
   clearRescuePanelStateForSandbox();
-  seedTourSandboxData();
+  seedTourSandboxData(group);
   if(group==='rescue') seedRescueTourSandboxData();
 }
 function endTourSandbox(){
@@ -9200,7 +9204,7 @@ function renderRccIncidentView(cfg){
 function renderRccOverview(){
   // Signed in, the tour is offered here only when the server confirmed no incident is open (owner 2026-11-28).
   const tour=currentUser && canStartGuidedTour()
-    ? '<button class="demo-mini-btn" style="width:100%;margin-top:8px;min-height:48px" data-guided-tour-start onclick="startGuidedTour()">סיור מודרך במסך החילוץ (נתוני הדגמה)</button>' : '';
+    ? '<button class="demo-mini-btn" style="width:100%;margin-top:8px;min-height:48px" data-guided-tour-start onclick="startGuidedTour(\'rescue\')">סיור מודרך במסך החילוץ (נתוני הדגמה)</button>' : '';
   return `${roleSection(rescueCmdRole()==='rpc'?'כל האירועים במחלקה':'כל האירועים בפלוגה', renderRccIncidentsTable())}${tour}
     <div class="demo-actions" style="margin:12px 0 0;grid-template-columns:1fr${currentUser?' 1fr':''}">
       <button class="demo-mini-btn" onclick="openFirstResponderReport('${rescueCmdRole()}')">דיווח פצוע ראשוני</button>
@@ -16891,6 +16895,9 @@ async function refreshOpenIncidents(){
   _incidentListError='';
   _openIncidents=Array.isArray(result.data)?result.data:[];
   _openIncidentsAt=Date.now();
+  // A refresh already in flight when a guided tour opened lands with currentUser=null (the tour's
+  // sandbox): keep the list, skip the per-role pulls; the tour's exit refreshes again (WP-44 review).
+  if(!currentUser || inDemoSandbox()) return true;
   if(currentUser.role==='rcc' || currentUser.role==='rpc'){
     // RCC / RPC: no patients table, no command state (database/074). The rescue board per incident and
     // the site authority rows instead (RCC panel).

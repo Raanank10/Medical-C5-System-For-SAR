@@ -367,7 +367,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 6. WP-30 and WP-31 wait for an owner answer; ask it first in the session. (WP-28 answered and done 2026-11-21; WP-33 done.)
 7. WP-32 and WP-34 to WP-37 any time.
 8. WP-38 after WP-19 (owner 2026-11-18); WP-24 touches the same flow.
-9. WP-43 to WP-45 (onboarding, added 2026-11-24): WP-43 done (V2.99.94), WP-44 on its engine, WP-45 any time. They touch `index.html` only; no SQL.
+9. WP-43 to WP-45 (onboarding, added 2026-11-24): WP-43 done (V2.99.94, #165), WP-44 done on its engine (V2.99.99), WP-45 any time. WP-47 (added 2026-11-28, RPC recommends closing, RCC confirms) is a server change and goes through `c5-db-change`. They touch `index.html` only; no SQL.
 
 | Round 2 WP | Title | Priority | Needs from the owner first |
 | --- | --- | --- | --- |
@@ -399,7 +399,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-43 | The PC / CC guided tour points at hidden panels | P2 | - (answered 2026-11-26) |
 | WP-44 | Guided tour for RPC and RCC | P3 | Hebrew text review |
 | WP-45 | One short intro per role (what / why / don't skip) | P3 | `enroute` strip, the 10 intros |
-| WP-46 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
+| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
 
 ---
 
@@ -859,17 +859,17 @@ No rows were written to the migration list to make it look complete: a row there
 2. Urgent / not urgent / not yet sorted, and why there is no triage colour.
 3. "חולץ" and "בקש חובש לבדיקה" (when "חולץ" is not offered: unsorted, or trapped 60+ minutes).
 4. The banner and feed when a patient reaches the נאפ״ל or is evacuated.
-5. Site authority: T0, building status and site clear are final, with no medical approval; RCC closes the incident after every patient is handed over.
+5. Site authority: T0, building status and site clear are final, with no medical approval. ~~RCC closes the incident after every patient is handed over.~~ Not the rule (see "Built" below): closing is left out of the tour until WP-47.
 
 Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sample data: `seedTourSandboxData` seeds platoon-A medical data only, and the rescue panel must still show no colour or tourniquet. Same rule as WP-43: only when the server confirmed no open incident (RPC / RCC from their incidents table). Hebrew text reviewed by the owner.
 
 **Verify.** `browser_guided_tour_test.js` extended to `rpc` and `rcc`; `browser_rcc_panel_test.js` and `browser_role_clinical_scope_test.js` still pass (the tour must not reveal a colour or a tourniquet to a rescue role).
 
-**Built (V2.99.98, owner 2026-11-28).** Answers: only when no incident is open, drafts included (the WP-43 rule); the missing colour is explained as "the medical information is restricted to medical staff"; step 5 leaves closing out, because the owner's rule (RPC recommends, RCC confirms or denies) is not what the code does: today RPC closes directly, client and server (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`), so it is WP-46. The plan's "RCC closes after every patient is handed over" was also not the rule: rpc / rcc close only with no open patient, PC / CC / chamal / physician may override with a reason. Found while building: `browser_role_clinical_scope_test.js` covers the signed-in rescue board only, while the tour shows the local-mode rescue panel (`currentUser=null` in the sandbox), so the new test checks every rescue card and screen for colour, tourniquet, vitals and injury words itself; and the sandbox snapshot did not hold the rescue panel's state (now it does, which also fixes the 60-second briefing).
+**Built (V2.99.99, owner 2026-11-28).** Answers: only when no incident is open, drafts included (the WP-43 rule); the missing colour is explained as "the medical information is restricted to medical staff"; step 5 leaves closing out, because the owner's rule (RPC recommends, RCC confirms or denies) is not what the code does: today RPC closes directly, client and server (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`), so it is WP-47. The plan's "RCC closes after every patient is handed over" was also not the rule: rpc / rcc close only with no open patient, PC / CC / chamal / physician may override with a reason. Found while building: `browser_role_clinical_scope_test.js` covers the signed-in rescue board only, while the tour shows the local-mode rescue panel (`currentUser=null` in the sandbox), so the new test checks every rescue card and screen for colour, tourniquet, vitals and injury words itself; and the sandbox snapshot did not hold the rescue panel's state (now it does, which also fixes the 60-second briefing).
 
 ---
 
-### WP-46: RPC recommends closing an incident, RCC confirms or denies (P2, owner 2026-11-28)
+### WP-47: RPC recommends closing an incident, RCC confirms or denies (P2, owner 2026-11-28)
 
 **Why.** The owner's rule (2026-11-28): the RPC recommends closing, the RCC confirms or denies. Today the RPC closes directly: `INCIDENT_CLOSE_ROLES` in `index.html` and `close_incident()` (`database/040`) both allow `rpc` and `rcc` when no patient is open.
 
@@ -882,7 +882,7 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 **Why.** Role text exists in three places that disagree, and the most numerous role gets none of it:
 - `ROLE_DEFS[].desc` (10 roles): permission lists, shown only on the "תפקידים והרשאות" screen.
 - `roleConfig()[].responsibilities`: "what I do" lists of 5 to 11 lines, placed differently per role: behind the "ⓘ האחריות שלי" chip (RCC / RPC), inside a `<details>` (CC), at the top of the screen (the generic dashboards: physician, chamal, logistics).
-- `GUIDED_TOUR_STEPS`: PC / CC only (WP-43).
+- `GUIDED_TOUR_STEPS`: PC / CC (WP-43) and RPC / RCC (WP-44).
 - Medic and paramedic land on `enroute` (`startRoleDashboard()`) and get none of these. `enroute` has its own `demo-strip` explanation instead.
 - None of them says why: who acts on what this role records. That is the line that makes people log.
 - Contradictions found 2026-11-24: the RPC demo card in `screen-demo` says "תג, מיון ואזור למחלקה שלי" (RPC never sees a triage colour, database/074); `roleConfig().physician.title` is "רופא / פראמדיק" though the paramedic has the medic's scope; `roleConfig().logistics.actor` is a hardcoded person's name.
@@ -894,7 +894,7 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 2. Numbers in the text come from `C5DomainRules` constants (vitals 10 / 20 / 30 min, tourniquet levels), not typed into the copy, so a rule change cannot leave the intro wrong.
 3. Shown once per user + role + `ROLE_INTRO_VERSION` (raised when a role's workflow changes), stored in `localStorage` as `c5_seen_role_intro` (the `c5_seen_pc_reviews` pattern). Nothing sent to the server, no new event type (UI state is not clinical history; `event-contract.json` unchanged).
 4. A strip at the top of the role's landing screen, never a modal: one tap closes it ("הבנתי", at least 48 px), the screen under it stays usable, and it waits while a tourniquet banner or a critical alert is up.
-5. One "ⓘ התפקיד שלי" chip on every role screen (the `toggleRccResponsibilities()` pattern): it reopens the intro and the full "האחריות שלי" list; that list leaves the top of the generic dashboards. For PC / CC (and RPC / RCC after WP-44) the chip also starts the tour only when no incident is open (WP-43); otherwise it shows the intro and the list, no tour button.
+5. One "ⓘ התפקיד שלי" chip on every role screen (the `toggleRccResponsibilities()` pattern): it reopens the intro and the full "האחריות שלי" list; that list leaves the top of the generic dashboards. For PC, CC, RPC and RCC the chip also starts the tour, under the same rule (the server said within 2 minutes that no incident is open, drafts included); otherwise it shows the intro and the list, no tour button. It replaces the tour buttons on the incident picker and the all-incidents views rather than adding a second entry point (to confirm with the owner when WP-45 starts).
 
 **Verify.** New `scripts/browser_role_intro_test.js`: shown once per role, shown again after a version bump, reopened from the chip, not shown over an active tourniquet banner, never covers the FAB or bottom bar; `browser_mobile_layout_test.js` passes at both sizes; no raw key on screen. Real check in the field usability sessions (T1): does a first-time medic finish the first patient without asking how?
 
@@ -968,9 +968,9 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-41 Banner: patient to / at the נאפ"ל | P2 | Done (V2.99.79), no SQL | this PR | owner 2026-11-18/19; send + arrival, medic / paramedic / physician, open or close, 15 s |
 | WP-42 Medic asks to close their site | P2 | Not started, design questions | | from WP-28; spec v1.2 Medic Site Close Rule |
 | WP-38 Resupply raises the medic's bag | P2 | Done (V2.99.74): `database/082` applied live by the owner, `sync-log` v18 deployed 2026-11-18; live two-phone check pending | #132 | owner 2026-11-18: the medic confirms, by what arrived; the PC's / logistics' "delivered" = handed over, waiting for the medic |
-| WP-43 Guided tour hidden panels | P2 | Done in this PR (V2.99.94), no SQL | this PR | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
-| WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.98), no SQL; owner's review of the Hebrew text open | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-46; 5 + 5 steps, same engine; `browser_guided_tour_test.js` |
-| WP-46 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
+| WP-43 Guided tour hidden panels | P2 | Done (V2.99.94), no SQL | #165 | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
+| WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.99), no SQL; owner's review of the Hebrew text open | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 5 + 5 steps, same engine; `browser_guided_tour_test.js` |
+| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
 | WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 
 ## Revisions after #73 (2026-10-19)

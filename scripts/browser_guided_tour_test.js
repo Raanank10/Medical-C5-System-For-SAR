@@ -65,7 +65,9 @@ const snapshot = (page) => page.evaluate(() => JSON.stringify({
 // Walk the open tour card by card. Returns one record per card shown.
 // Clinical words a rescue screen must never show (database/074): triage colours, tourniquet,
 // vitals, and the sample patients' injuries.
-const RESCUE_LEAK = /אדום|צהוב|ירוק|שחור|ממתין — חסר נתונים|חסם|דופק|SpO|סטורציה|קטיעה|כוויות|אגן|חתכים|AVPU/;
+// Hebrew final letters: חסם (final mem) and חסמים / חסמי (regular mem) are different strings, so
+// the stem is matched with either mem (clinical review, WP-44).
+const RESCUE_LEAK = /אדום|צהוב|ירוק|שחור|ממתין — חסר נתונים|חס[םמ]|חוסם|טורניקט|\bTQ\b|דופק|SpO|סטורציה|קטיעה|כוויות|אגן|חתכים|חזה|AVPU/;
 
 async function walkTour(page, label, opts = {}) {
   const cards = [];
@@ -410,21 +412,22 @@ async function walkTour(page, label, opts = {}) {
 
       // 5b. Signed-in RPC and RCC on their all-incidents view with no open incident: a tour button
       //     there, their own steps only, back on the all-incidents view with an immediate sync.
-      for (const role of ['rpc', 'rcc']) {
+      //     A signed-in admin on the same view gets the rescue tour (RPC then RCC steps), not the PC / CC one.
+      for (const role of ['rpc', 'rcc', 'admin']) {
         const { page, errors, context } = await newPage(browser, viewport);
         await seedRealFeed(page);
         await page.evaluate((r) => {
           currentUser = { id: `stub-${r}`, email: `${r}@test`, role: r };
           activeIncident = null; _openIncidents = []; _openIncidentsAt = Date.now();
           window.__push = 0; const origPush = syncPush; window.syncPush = (...a) => { window.__push++; return origPush(...a); };
-          startRoleDashboard(r);
+          startRoleDashboard(r === 'admin' ? 'rcc' : r);
         }, role);
         await page.waitForTimeout(300);
         const rBefore = await rescueState(page);
         const btn = await page.$('#screen-role-dashboard.active [data-guided-tour-start]');
         check(!!btn && await btn.isVisible(), `${vp} signed-in ${role}: the all-incidents view must offer the tour ([data-guided-tour-start])`);
         if (btn) {
-          const steps = await rescueSteps(page, role);
+          const steps = role === 'admin' ? [...await rescueSteps(page, 'rpc'), ...await rescueSteps(page, 'rcc')] : await rescueSteps(page, role);
           await btn.click();
           const cards = await walkTour(page, `${vp} signed-in ${role}`, { rescue: true });
           check(cards.map((c) => c.title).join('|') === steps.join('|'), `${vp} signed-in ${role}: cards ${cards.map((c) => c.title).join('|')} must be the ${role} steps ${steps.join('|')}`);
@@ -434,6 +437,46 @@ async function walkTour(page, label, opts = {}) {
           check(await rescueState(page) === rBefore, `${vp} signed-in ${role}: the rescue panel state must be exactly as before`);
         }
         check(!errors.length, `${vp} signed-in ${role}: page errors ${errors.join(' | ')}`);
+        await context.close();
+      }
+
+      // 5d. Signed-in RPC / RCC: every write the rescue screens offer, made inside the tour, stays in
+      //     the sandbox: no server client asked for, real outbox / conflict log / bags unchanged.
+      for (const role of ['rpc', 'rcc']) {
+        const { page, errors, context } = await newPage(browser, viewport);
+        await page.evaluate((r) => {
+          currentUser = { id: `stub-${r}`, email: `${r}@test`, role: r };
+          activeIncident = null; _openIncidents = []; _openIncidentsAt = Date.now();
+          getOutbox().push({ local_event_id: 'real-ev-1', type: 'NOTE_ADDED', patient_id: null, synced: false });
+          window.__client = 0; const orig = getSupabaseClient;
+          window.getSupabaseClient = () => { if (_guidedTour) window.__client++; return orig(); };
+          startRoleDashboard(r);
+        }, role);
+        const stored = () => page.evaluate(() => JSON.stringify({
+          outbox: getOutbox().map((e) => e.local_event_id),
+          keys: [OUTBOX_KEY, CONFLICT_LOG_KEY, MEDIC_BAG_KEY].map((k) => localStorage.getItem(k)),
+        }));
+        const before = await stored();
+        const r = await page.evaluate((role) => {
+          startGuidedTour();
+          if (!_guidedTour) return 'tour did not start';
+          rescueActiveSiteId = 'SITE_A'; rccDemoIncidentOpen = true; renderRoleDashboard(role);
+          rescueMarkExtracted('tour-r2');
+          rescueRequestExtractionMedic('tour-p1');
+          rescueSetIncidentType(role, 'explosion', 'SITE_A');
+          rescueUpdateBuildingStatus(role, 'stable', 'SITE_A');
+          rescueConfirmSiteClear(role, 'SITE_A');
+          requestIncidentClose(role, 'SITE_A');
+          rccOpenIncident('00000000-0000-4000-8000-000000000009');
+          endGuidedTour();
+          return { client: window.__client, tour: !!_guidedTour, sandbox: inDemoSandbox(), user: currentUser && currentUser.role };
+        }, role);
+        await page.waitForTimeout(300);
+        check(r && r.tour === false && !r.sandbox && r.user === role, `${vp} ${role} writes in the tour: the tour must end signed in (got ${JSON.stringify(r)})`);
+        check(r && r.client === 0, `${vp} ${role} writes in the tour: no server client may be asked for while the tour runs (got ${JSON.stringify(r)})`);
+        const after = await stored();
+        check(after === before, `${vp} ${role} writes in the tour: the real outbox, conflict log and bags must be unchanged\n  before ${before}\n  after  ${after}`);
+        check(!errors.length, `${vp} ${role} writes in the tour: page errors ${errors.join(' | ')}`);
         await context.close();
       }
 
