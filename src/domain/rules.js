@@ -458,9 +458,10 @@
         && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= RR_RISE_FLAG_FLOOR) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
     }
-    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who stops breathing
-    // would otherwise raise nothing. A newly counted 0 is a deterioration: open the airway.
-    if (next.rr === 0 && prev.rr !== 0) {
+    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
+    // would otherwise raise nothing. Every counted 0 is a deterioration, also a second one in a row
+    // (a re-check that confirms apnoea must not switch the alert off): open the airway.
+    if (next.rr === 0) {
       flags.push("⛔ לא נושם — פתח נתיב אוויר ובדוק שוב");
     }
     return flags;

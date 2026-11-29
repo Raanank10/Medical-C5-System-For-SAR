@@ -17,7 +17,7 @@ Current rules (exact, from `src/domain/rules.js`):
 
 | Condition | Assigned color |
 |---|---|
-| `rr === 0` (not breathing) | Red ("open the airway and recheck"); Black only with `airwayOpened === true` (WP-46) |
+| `rr === 0` (not breathing) | Red ("open the airway and recheck"), and a deterioration flag on every counted 0; Black only with `airwayOpened === true` (WP-46). No vitals screen sets `airwayOpened` today, so this classifier never returns black in the app; black comes from the sweep or the immediate screen after the airway recheck, or by hand |
 | RR > 30 or (RR > 0 and RR < 10) | Red |
 | BP estimate absent/carotid-only | Red |
 | AVPU not "A" | Red |

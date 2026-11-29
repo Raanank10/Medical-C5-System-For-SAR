@@ -105,6 +105,19 @@ async function flowRateZeroSuggestsRed(browser) {
   await context.close();
 }
 
+async function quickModeAirwayNote(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const text = await page.evaluate(() => {
+    startNewPatient('quick');
+    flowVitals = { ...EMPTY_VITALS, rr: 0 };
+    showMstartSuggestion();
+    return document.getElementById('triage-suggestion-text').innerText;
+  });
+  assert(text.includes('פתח נתיב אוויר'), `the quick flow must show the airway instruction for rate 0 (got "${text}")`);
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
 async function immediateScreenAirwayRecheck(browser) {
   const { context, page, errors } = await freshPage(browser);
   const r = await page.evaluate(() => {
@@ -137,6 +150,39 @@ async function immediateScreenAirwayRecheck(browser) {
     out.cTriage = immediateTriageFromState();
     out.cBreathing = state.immediate.breathing;
     out.cSave = saveLabel();
+
+    // D: black, then AW turned off -> no airway opening recorded -> red, no black button
+    startNewPatient('quick'); state.immediate = {};
+    notBreathingBtn().click();
+    promptBtn('לא נושם אחרי פתיחה').click();
+    document.querySelector('#immediate-actions-grid [onclick*="\'airway\'"]').click();
+    out.dTriage = immediateTriageFromState();
+    out.dSave = saveLabel();
+
+    // E: black, then "הולך" -> breathing, recheck cleared
+    startNewPatient('quick'); state.immediate = {};
+    notBreathingBtn().click();
+    promptBtn('לא נושם אחרי פתיחה').click();
+    [...document.querySelectorAll('#immediate-walking-grid .tap-btn')].find((b) => b.innerText.trim() === 'הולך').click();
+    out.eRecheck = state.immediate.airwayRecheck === undefined;
+    out.eSave = saveLabel();
+
+    // F: black, then a new casualty -> nothing left from the last one
+    startNewPatient('quick'); state.immediate = {};
+    notBreathingBtn().click();
+    promptBtn('לא נושם אחרי פתיחה').click();
+    startNewPatient('quick');
+    out.fSave = saveLabel();
+    out.fWarning = !!document.getElementById('immediate-collapse-warning');
+    out.fPrompt = !!document.getElementById('immediate-airway-prompt');
+
+    // G: a restored draft that was black rebuilds the black button (restore calls syncImmediateAirwayUi)
+    state.immediate = { breathing: false, airwayRecheck: 'not_breathing', actions: { airway: true } };
+    syncImmediateAirwayUi();
+    out.gSave = saveLabel();
+    state.immediate = { breathing: false };
+    syncImmediateAirwayUi();
+    out.gPrompt = !!document.getElementById('immediate-airway-prompt');
     return out;
   });
   assert(r.aTriage === 'red', `"לא נושם" before the airway is opened must be red (got ${r.aTriage})`);
@@ -146,6 +192,10 @@ async function immediateScreenAirwayRecheck(browser) {
   assert(r.bTriage === 'black', `not breathing after the airway was opened must be black (got ${r.bTriage})`);
   assert(r.bSave.includes('שחור') && r.bPromptGone, `after "לא נושם אחרי פתיחה" the save button marks black (got "${r.bSave}")`);
   assert(r.cTriage === 'red' && r.cBreathing === true && !r.cSave.includes('שחור'), `breathing after opening must be red and breathing (got ${r.cTriage}, ${r.cBreathing}, "${r.cSave}")`);
+  assert(r.dTriage === 'red' && !r.dSave.includes('שחור'), `AW turned off after the recheck must leave red, no black button (got ${r.dTriage}, "${r.dSave}")`);
+  assert(r.eRecheck && !r.eSave.includes('שחור'), `"הולך" after the recheck must clear it (got ${JSON.stringify(r)})`);
+  assert(!r.fSave.includes('שחור') && !r.fWarning && !r.fPrompt, `a new casualty must not inherit the black button / warning / prompt (got "${r.fSave}", ${r.fWarning}, ${r.fPrompt})`);
+  assert(r.gSave.includes('שחור') && r.gPrompt, `a restored draft must rebuild the black button and the airway question (got "${r.gSave}", ${r.gPrompt})`);
   assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
   await context.close();
 }
@@ -164,6 +214,12 @@ async function vitalsRecheck(browser) {
     openQuickVitals(red.id);
     modalVitals = { pulse: 120, spo2: 93, rr: 16, avpu: 'V', bp_estimate: 'carotid_only' };
     await saveModalVitals();
+    red.alertAcknowledgedAt = new Date().toISOString(); red.alertAcknowledgedBy = 'pc'; // "בטיפול"
+    openQuickVitals(red.id);
+    modalVitals = { pulse: 120, spo2: 93, rr: 0, avpu: 'V', bp_estimate: 'carotid_only' };
+    await saveModalVitals();
+    out.ackCleared = !red.alertAcknowledgedAt;
+    out.reescalated = getOutbox().some((e) => e.type === 'WATCHDOG_ALERT' && e.payload_json?.cause === 'apnoea');
     openQuickVitals(red.id);
     modalVitals = { pulse: 120, spo2: 93, rr: 0, avpu: 'V', bp_estimate: 'carotid_only' };
     await saveModalVitals();
@@ -189,6 +245,8 @@ async function vitalsRecheck(browser) {
   });
   assert(r.redFlags.some((f) => f.includes('לא נושם')), `a red casualty re-counted at 0 must raise "לא נושם" (got ${JSON.stringify(r)})`);
   assert(r.redTriage === 'red', `the red casualty stays red (got ${r.redTriage})`);
+  assert(r.ackCleared && r.reescalated, `a counted 0 must bring an acknowledged alert back on every device (got ${JSON.stringify(r)})`);
+  assert(r.redAlert, 'a second counted 0 must keep the alert on');
   assert(r.blackRec === null, `a black casualty must get no recommendation from vitals (got ${JSON.stringify(r.blackRec)})`);
   assert(r.blackTriage === 'black' && r.blackStatus === 'deceased', `a black casualty stays black/deceased (got ${r.blackTriage}/${r.blackStatus})`);
   assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
@@ -202,6 +260,7 @@ async function vitalsRecheck(browser) {
     await sweepNoPulseWhileBreathing(browser);
     await sweepApneaAfterAirwayStaysBlack(browser);
     await flowRateZeroSuggestsRed(browser);
+    await quickModeAirwayNote(browser);
     await immediateScreenAirwayRecheck(browser);
     await vitalsRecheck(browser);
     console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals');

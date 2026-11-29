@@ -3281,9 +3281,10 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
         && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= RR_RISE_FLAG_FLOOR) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
     }
-    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who stops breathing
-    // would otherwise raise nothing. A newly counted 0 is a deterioration: open the airway.
-    if (next.rr === 0 && prev.rr !== 0) {
+    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
+    // would otherwise raise nothing. Every counted 0 is a deterioration, also a second one in a row
+    // (a re-check that confirms apnoea must not switch the alert off): open the airway.
+    if (next.rr === 0) {
       flags.push("⛔ לא נושם — פתח נתיב אוויר ובדוק שוב");
     }
     return flags;
@@ -5311,6 +5312,7 @@ async function restoreActiveRecoveryState(){
     if(!hydrateActiveDraft(snapshot)) return false;
     toast('טיוטת פצוע פעילה שוחזרה מהמכשיר');
     if(snapshot.screen && /^step[1-8]$/.test(snapshot.screen)) goTo(snapshot.screen);
+    syncImmediateAirwayUi(); // WP-46: the black button / airway question come back with the draft
     return true;
   }catch(e){ return false; }
 }
@@ -11564,6 +11566,12 @@ function setImmediateBreathingCollapse(collapsed){
 }
 // WP-46 (owner 2026-11-28/29): MSTART black only after the airway was opened. "לא נושם" asks to
 // open the airway and recheck; black only for "לא נושם אחרי פתיחה", breathing after it is red.
+// Rebuilds the immediate screen's airway state from state.immediate (field taps, AW, walking,
+// new patient, restored draft): collapse + "סמן שחור" only for "לא נושם אחרי פתיחה".
+function syncImmediateAirwayUi(){
+  setImmediateBreathingCollapse(immediateTriageFromState()==='black');
+  renderImmediateAirwayPrompt();
+}
 function renderImmediateAirwayPrompt(){
   const im=state.immediate||{};
   const existing=document.getElementById('immediate-airway-prompt');
@@ -11590,10 +11598,8 @@ function setImmediateAirwayRecheck(outcome){
   if(outcome==='breathing'){
     state.immediate.breathing=true;
     autoSelectGrid('immediate-breathing-grid', true);
-    setImmediateBreathingCollapse(false);
-  } else {
-    setImmediateBreathingCollapse(true);
   }
+  syncImmediateAirwayUi();
   saveActiveRecoveryState(activeScreenId());
 }
 function clearImmediateWalkingAuto(message){
@@ -11648,6 +11654,8 @@ function markImmediateLifeSavingAction(btn, kind){
     // they breathe now; the recheck prompt does. Otherwise AW keeps meaning "airway handled, breathing".
     if(state.immediate.breathing!==false) state.immediate.breathing=true;
   }
+  if(kind==='airway' && !state.immediate.actions[kind]) delete state.immediate.airwayRecheck; // no airway, no black (WP-46)
+  if(kind==='airway') syncImmediateAirwayUi();
   state.triage='red';
   saveActiveRecoveryState(activeScreenId());
 }
@@ -11661,10 +11669,10 @@ function setImmediateField(btn, key, value){
     autoSelectGrid('immediate-conscious-grid', true);
     autoSelectGrid('immediate-trap-grid', 'not_trapped');
     showAutofillNote('immediate-walking-grid','הולך = נושם + מגיב + לא לכוד — מולא אוטומטית');
-    setImmediateBreathingCollapse(false);
+    delete state.immediate.airwayRecheck; // WP-46: a walking casualty breathes
   }
   state.immediate[key]=value;
-  if(key==='breathing'){ delete state.immediate.airwayRecheck; setImmediateBreathingCollapse(false); }
+  if(key==='breathing') delete state.immediate.airwayRecheck;
   if(key==='breathing' && value===false) clearImmediateWalkingAuto('לא נושם סותר הולך — הסיווג האוטומטי בוטל.');
   if(key==='conscious' && value===false) clearImmediateWalkingAuto('הכרה לא תקינה סותרת הולך — הסיווג האוטומטי בוטל.');
   if(key==='trapStatus' && ['trapped',null].includes(value)) clearImmediateWalkingAuto('לכוד/לא ידוע סותר הולך — הסיווג האוטומטי בוטל.');
@@ -11675,12 +11683,12 @@ function setImmediateField(btn, key, value){
   const grid=btn?.parentElement;
   if(grid) grid.querySelectorAll('.tap-btn').forEach(b=>b.classList.remove('selected'));
   if(btn) btn.classList.add('selected');
-  renderImmediateAirwayPrompt();
+  syncImmediateAirwayUi();
   saveActiveRecoveryState(activeScreenId());
 }
 function immediateTriageFromState(){
   const im=state.immediate||{};
-  if(im.breathing===false) return im.airwayRecheck==='not_breathing' ? 'black' : 'red'; // WP-46
+  if(im.breathing===false) return im.airwayRecheck==='not_breathing' && im.actions?.airway===true ? 'black' : 'red'; // WP-46
   if(im.actions && Object.values(im.actions).some(Boolean)) return 'red';
   if(im.bleeding===true || im.conscious===false || im.trapStatus==='trapped') return 'red';
   if(im.walking===true && im.breathing!==false && im.conscious!==false) return 'green';
@@ -12849,7 +12857,9 @@ function confirmPriorityRecommendation(id, action){
   const p=patients.find(x=>x.id===id); if(!p || !p.priorityRecommendation) return;
   const rec=p.priorityRecommendation;
   if(action==='update'){
-    if(p.triage==='black' || p.patientStatus==='deceased'){ p.priorityRecommendation=null; return; } // WP-46: never from a recommendation
+    if(p.triage==='black' || p.patientStatus==='deceased'){ // WP-46: never from a recommendation
+      delete p.priorityRecommendation; saveDemoState(); renderDashboard(); openPatient(id); return;
+    }
     const old=p.triage;
     p.triage=rec.suggested;
     p.events.unshift({type:'PRIORITY_UPDATED_AFTER_DETERIORATION',time:nowT(),detail:`קדימות עודכנה לאחר הידרדרות: ${TRIAGE_LABELS[old]||old} → ${TRIAGE_LABELS[p.triage]||p.triage}`,warn:['red','black'].includes(p.triage)});
@@ -13021,7 +13031,8 @@ function buildVitalsTable(history){
 // LEGACY_FULL_ASSESSMENT_DO_NOT_DELETE_WITHOUT_TESTS
 function startNewPatient(mode='extended'){
   state = freshPatientState();
-  document.getElementById('immediate-airway-prompt')?.remove();
+  syncImmediateAirwayUi(); // WP-46: no black button or airway prompt left from the last casualty
+  removeInlineTqLimbPrompt();
   state.flowMode = mode;
   state.needsFullAssessment = mode === 'quick';
   flowVitals = {...EMPTY_VITALS};
@@ -13745,7 +13756,7 @@ function showMstartSuggestion(){
   const {triage, reason}=suggestion;
   const colors={red:'var(--red)',yellow:'var(--yellow)',green:'var(--green)',black:'#888'};
   const short={red:'אדום — דחוף',yellow:'צהוב — דחוף',green:'ירוק — לא דחוף',black:'שחור — לא בר הצלה'};
-  const modeNote=state.flowMode === 'quick' ? 'מדדים בינאריים — יש לקחת מדדים' : reason;
+  const modeNote=state.flowMode === 'quick' && !reason.includes('נתיב אוויר') ? 'מדדים בינאריים — יש לקחת מדדים' : reason;
   document.getElementById('triage-suggestion-text').innerHTML=`<span style="color:${colors[triage]}">${short[triage]}</span> <span style="font-size:12px;color:var(--muted);font-weight:400">— ${modeNote}</span>`;
   document.getElementById('triage-suggestion').style.display='block';
   const selectedTriage=state.triage || triage;
@@ -14392,6 +14403,12 @@ async function saveModalVitals(){
 
   // ── Deterioration detection ──────────────────
   const flags=detectDeterioration(prev,next);
+  // WP-46: a counted 0 on a living casualty brings the alert back on every device, as a black
+  // recommendation did before; a black / deceased casualty gets no apnoea flag.
+  const apnoeaFlag='⛔ לא נושם — פתח נתיב אוויר ובדוק שוב';
+  const deceasedOrBlack = p.triage==='black' || p.patientStatus==='deceased';
+  if(deceasedOrBlack && flags.includes(apnoeaFlag)) flags.splice(flags.indexOf(apnoeaFlag),1);
+  if(!deceasedOrBlack && flags.includes(apnoeaFlag)) clearAlertAcknowledgment(p, 'apnoea');
 
   // ── SpO2 drop ≥5% explicit flag ──────────────
   if(next.spo2 && prev.spo2 && next.spo2 <= prev.spo2 - 5){
@@ -14430,8 +14447,7 @@ async function saveModalVitals(){
   const suggestedPriority = yellowOnlyForMissingRr ? null : rawSuggestion;
   // WP-46: a black (deceased) patient gets no recommendation from vitals: rate 0 without a recorded
   // airway opening reads red, and accepting it would move a deceased patient back to red.
-  const finalBlack = p.triage==='black' || p.patientStatus==='deceased';
-  const priorityRecommendation = !finalBlack && suggestedPriority && suggestedPriority !== p.triage ? suggestedPriority : null;
+  const priorityRecommendation = !deceasedOrBlack && suggestedPriority && suggestedPriority !== p.triage ? suggestedPriority : null;
   // WP-26 (owner 2026-11-21): an improvement is not a deterioration. It gets its own card (update /
   // keep, no PC review) and raises no alert; a change the other way keeps the four choices.
   const recDirection=C5Rules.priorityRecommendationDirection(p.triage, priorityRecommendation);
