@@ -380,7 +380,7 @@ async function walkTour(page, label, opts = {}) {
         const rBefore = await rescueState(page);
         const rpcSteps = await rescueSteps(page, 'rpc');
         const rccSteps = await rescueSteps(page, 'rcc');
-        check(rpcSteps.length >= 1 && rpcSteps.length <= 5 && rccSteps.length >= 1 && rccSteps.length <= 5, `${vp} rescue: 1-5 steps per role (rpc ${rpcSteps.length}, rcc ${rccSteps.length})`);
+        check(rpcSteps.length >= 1 && rpcSteps.length <= 8 && rccSteps.length >= 1 && rccSteps.length <= 8, `${vp} rescue: 1-8 steps per role (owner 2026-11-29) (rpc ${rpcSteps.length}, rcc ${rccSteps.length})`);
         const btn = await page.$('#screen-demo [data-guided-tour-start="rescue"]');
         check(!!btn, `${vp} rescue demo: screen-demo must offer the rescue tour ([data-guided-tour-start="rescue"])`);
         if (btn) {

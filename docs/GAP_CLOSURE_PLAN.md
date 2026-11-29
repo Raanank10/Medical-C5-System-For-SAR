@@ -854,7 +854,7 @@ No rows were written to the migration list to make it look complete: a row there
 
 **Why.** Rescue officers are not medics, open the app rarely, and their panel hides clinical data on purpose (database/074: urgent / not urgent, never a colour, tourniquet or vitals). "Why can't I see the colour?" is the question they will ask in the field. They have no tour today; the RCC / RPC panel (V2.99.80) is small, so a short one covers it.
 
-**Steps.** On WP-43's tab-aware engine (one tour system, not two), at most 5 steps each, real selectors from `renderRccPanel()` and the RPC panel (file:line in the PR):
+**Steps.** On WP-43's tab-aware engine (one tour system, not two), at most 5 steps each (raised to 8 by the owner 2026-11-29; 6 built), real selectors from `renderRccPanel()` and the RPC panel (file:line in the PR):
 1. The incident table (`[data-rcc-incidents-table]`): a row opens its patients in evacuation order. RPC: own platoon only.
 2. Urgent / not urgent / not yet sorted, and why there is no triage colour.
 3. "חולץ" and "בקש חובש לבדיקה" (when "חולץ" is not offered: unsorted, or trapped 60+ minutes).
@@ -969,7 +969,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-42 Medic asks to close their site | P2 | Not started, design questions | | from WP-28; spec v1.2 Medic Site Close Rule |
 | WP-38 Resupply raises the medic's bag | P2 | Done (V2.99.74): `database/082` applied live by the owner, `sync-log` v18 deployed 2026-11-18; live two-phone check pending | #132 | owner 2026-11-18: the medic confirms, by what arrived; the PC's / logistics' "delivered" = handed over, waiting for the medic |
 | WP-43 Guided tour hidden panels | P2 | Done (V2.99.94), no SQL | #165 | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
-| WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.99), no SQL; owner's review of the Hebrew text open | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 5 + 5 steps, same engine; `browser_guided_tour_test.js` |
+| WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.99), no SQL; Hebrew text reviewed by the owner 2026-11-29 (card 3 split in two, 6 per role) | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 6 + 6 steps, same engine; `browser_guided_tour_test.js` |
 | WP-47 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
 | WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 
