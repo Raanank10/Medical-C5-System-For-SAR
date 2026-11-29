@@ -458,7 +458,9 @@ AVPU
 Algorithm:
 
 ```text
-IF RR = 0                  → BLACK
+IF RR = 0                  → open the airway and recheck:
+                               still not breathing → BLACK
+                               breathing, or airway opening not recorded → RED
 IF RR > 30                 → RED
 IF RR < 8                  → RED
 IF BP = None               → RED
@@ -466,6 +468,8 @@ IF AVPU = Unresponsive     → RED
 IF AVPU = Pain             → YELLOW
 ELSE                       → GREEN
 ```
+
+Black is only for a casualty who does not breathe after the airway was opened (owner 2026-11-28/29, WP-46). A breathing casualty with no palpable pulse is RED (profound shock or a missed pulse), never BLACK. The app never suggests BLACK from a counted rate of 0 unless the airway opening is recorded.
 
 ### MCI BP Override
 
@@ -483,9 +487,8 @@ Algorithm support:
 
 ```text
 IF RR = 0:
-  Check pulse
-  IF no pulse → BLACK
-  IF pulse present → prompt rescue-breath protocol per authorized doctrine
+  Same rule as adults: open the airway and recheck; BLACK only if still not breathing.
+  No rescue breaths (owner 2026-11-29: no time for them in the field).
 
 IF RR < 15 OR RR > 45 → RED
 IF BP = None → RED

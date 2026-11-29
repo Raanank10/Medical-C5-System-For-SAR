@@ -889,6 +889,16 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 
 ---
 
+### WP-46: MSTART black only after the airway is opened (P1, clinical, owner 2026-11-28/29)
+
+**Why.** Found while scoping WP-32: black makes the patient deceased (`database/041`), but two rules gave black to a casualty who may be alive. `suggestedSweepColor` gave black for "no palpable pulse" even while breathing, and `computeMstartTriage` / `suggestMstartTriage` gave black for a counted rate of 0 with no airway opening; the patient flow then preselected black and opened the black confirmation by itself.
+
+**Owner, 2026-11-28/29.** Follow MSTART: black only for a casualty who does not breathe after the airway was opened. Expectant is not black. No JumpSTART rescue breaths for children (no time in the field): the same rule as adults.
+
+**Done (V2.99.96), no SQL.** Breathing with no palpable pulse is red, with the warning "אדום מיידי" and a red "אין דופק מורגש" button on the sweep; a rate of 0 is red ("פתח נתיב אוויר ובדוק שוב") unless `airwayOpened === true`. `tests/domain-rules.test.js` and `scripts/browser_mstart_black_rule_test.js` (fails on the old code). The patient flow has no "airway opened" question, so its suggestion never says black; the medic still chooses black by hand with the double confirmation.
+
+---
+
 ## Tracks outside this plan's PRs
 
 These need a decision, people or money rather than a code change in this repo. Listed so nothing is lost:
@@ -960,6 +970,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-43 Guided tour hidden panels | P2 | Done in this PR (V2.99.94), no SQL | this PR | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
 | WP-44 RPC / RCC tour | P3 | Not started, after WP-43 | | max 5 steps each, same engine |
 | WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
+| WP-46 MSTART black only after airway | P1 | Done in this PR (V2.99.96), no SQL | this PR | owner 2026-11-28/29: breathing + no pulse is red; rate 0 without airway opening is red; no JumpSTART rescue breaths; clinical, never auto-merged |
 
 ## Revisions after #73 (2026-10-19)
 

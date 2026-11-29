@@ -1050,7 +1050,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.9995</div>
+      <div class="demo-kicker">Demo V2.9996</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1147,7 +1147,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9995</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9996</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1157,7 +1157,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.9995</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.9996</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3201,9 +3201,17 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return { ok: true, appliedAtMs: day.getTime(), minutesAgo: Math.floor(age / 60000), needsConfirm: age > TOURNIQUET_TIME_CONFIRM_AFTER_MS };
   }
 
+  // MSTART (owner 2026-11-28/29): black only for a casualty who does not breathe after the airway
+  // was opened. A counted rate of 0 with no recorded airway opening is red: open the airway and
+  // recheck. No JumpSTART rescue breaths for children (owner 2026-11-29: no time in the field), so a
+  // child follows the same rule.
+  function apneaAfterAirway(vitals) {
+    return vitals.rr === 0 && vitals.airwayOpened === true;
+  }
+
   function computeMstartTriage(vitals) {
     if (!vitals) return null;
-    if (vitals.rr === 0) return "black";
+    if (vitals.rr === 0) return apneaAfterAirway(vitals) ? "black" : "red";
     const highRR = vitals.rr > 30 || (vitals.rr > 0 && vitals.rr < 10);
     const lowBP = vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
     const weakBP = vitals.bp_estimate === "weak" || vitals.bp_estimate === "radial_weak" || vitals.bp_estimate === "carotid_weak";
@@ -3220,7 +3228,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   function suggestMstartTriage({ vitals } = {}) {
     const v = vitals || {};
     if (v.rr === 0) {
-      return { triage: "black", reason: "MCI: לא נושם — מסווג שחור", reasons: [] };
+      if (apneaAfterAirway(v)) return { triage: "black", reason: "MCI: לא נושם לאחר פתיחת נתיב אוויר — מסווג שחור", reasons: [] };
+      return { triage: "red", reason: "לא נושם — פתח נתיב אוויר ובדוק שוב", reasons: ["לא נושם — פתח נתיב אוויר ובדוק שוב"] };
     }
 
     const reasons = [];
@@ -3242,7 +3251,9 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     if (m.lifeThreateningHemorrhage) return "red";
     if (m.walking === "yes") return "green";
     if (m.breathing === "no") return m.airwayOpened && m.breathingAfterAirway === "no" ? "black" : "red";
-    if (m.perfusion === "absent") return "black";
+    // Breathing means there is cardiac output: a pulse that cannot be felt is a palpation failure or
+    // profound shock, the most urgent red, never black (owner 2026-11-28).
+    if (m.perfusion === "absent") return "red";
     if (["carotid_only", "radial_weak"].includes(m.perfusion)) return "red";
     if (["V", "P", "U"].includes(m.avpu)) return "red";
     if (["trapped", "immobile"].includes(m.trapped)) return "yellow";
@@ -3569,7 +3580,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.95';
+const APP_VERSION = '2.99.96';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -10196,7 +10207,7 @@ function updateSweepField(key,value){
   if(key==='avpu' && value==='P' && !p.mstart.breathing) p.sweepAutofillNote='AVPU P — בדוק נשימה בנפרד';
   if(key==='avpu' && ['V','P','U'].includes(value)) clearWalkingBecause(p, 'הנתון החדש סותר ״הולך״ — הסיווג האוטומטי בוטל.');
   if(key==='perfusion' && value!=='radial_strong') clearWalkingBecause(p, 'הנתון החדש סותר ״הולך״ — הסיווג האוטומטי בוטל.');
-  if(key==='perfusion' && value==='absent') p.sweepWarning='אין דופק מורגש — בדוק/אשר, שקול חשד לנפטר לפי פרוטוקול.';
+  if(key==='perfusion' && value==='absent') p.sweepWarning='אין דופק מורגש — אדום מיידי. נושם = יש תפוקת לב: בדוק דופק קרוטידי, עצור דימום. שחור רק אם לא נושם אחרי פתיחת נתיב אוויר.';
   if(key==='trapped'){
     if(['trapped','immobile'].includes(value)) clearWalkingBecause(p, 'הנתון החדש סותר ״הולך״ — הסיווג האוטומטי בוטל.');
     if(value==='access_blocked'){
@@ -11039,7 +11050,7 @@ function renderMstartSweep(){
       ${airwayPrompt}
       ${blackContinuation}
       <div class="field-label">פרפוזיה / דופק</div>
-      <div class="tap-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:12px">${btn('perfusion','radial_strong','דופק רדיאלי חזק','triage-green')}${btn('perfusion','radial_weak','דופק רדיאלי חלש','triage-yellow')}${btn('perfusion','carotid_only','דופק קרוטידי בלבד','triage-red')}${btn('perfusion','absent','אין דופק מורגש','triage-black')}</div>
+      <div class="tap-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:12px">${btn('perfusion','radial_strong','דופק רדיאלי חזק','triage-green')}${btn('perfusion','radial_weak','דופק רדיאלי חלש','triage-yellow')}${btn('perfusion','carotid_only','דופק קרוטידי בלבד','triage-red')}${btn('perfusion','absent','אין דופק מורגש','triage-red')}</div>
       <div class="field-label">AVPU</div>
       <div class="tap-grid tap-grid-4" style="margin-bottom:12px">${btn('avpu','A','A','triage-green')}${btn('avpu','V','V','triage-yellow')}${btn('avpu','P','P','triage-red')}${btn('avpu','U','U','triage-red')}</div>
       <div style="font-size:11px;color:var(--muted);margin:-8px 0 12px;line-height:1.5">A/V → חשד לנשימה — אשר נשימה · P/U → בדוק נשימה בנפרד</div>
