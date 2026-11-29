@@ -92,7 +92,7 @@ begin
       'start_from_entered', count(*) filter (where start_source = 'entered'),
       'start_from_registration', count(*) filter (where start_source = 'registration'),
       'start_unknown', count(*) filter (where start_source is null),
-      -- kept for clients from before 099, same meaning as the new keys below
+      -- counts of the recorded injury-time sources, as in 088 (they say nothing about the start)
       'injury_time_entered', count(*) filter (where t_injury_source = 'entered'),
       'injury_time_estimated', count(*) filter (where t_injury_source is distinct from 'entered'),
       'handed_over_within_60', count(*) filter (where handed_over and to_handover <= 60),
