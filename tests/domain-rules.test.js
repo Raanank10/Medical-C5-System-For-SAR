@@ -519,7 +519,10 @@ assert.equal(rules.rescueExtractionRequirement("pending", 10), "medic_check");
 assert.equal(rules.rescueExtractionRequirement(undefined, null), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("not_urgent", 60), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 90), "medic_present");
-assert.equal(rules.rescueExtractionRequirement("urgent", NaN), null);
+// Owner 2026-11-29: sorted but the entrapment time cannot be known: a medic's check first.
+assert.equal(rules.rescueExtractionRequirement("urgent", NaN), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("not_urgent", null), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 0), null);
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
@@ -565,6 +568,17 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.goldenHourStartMs([now + 60000], now), now + 60000);   // the 1-minute tolerance edge: kept
   assert.ok(Number.isNaN(rules.goldenHourStartMs([now + 60001], now)));     // past it: a wrong clock
   assert.ok(Number.isNaN(rules.goldenHourStartMs([0, -5, "x", null], now)));
+}
+
+// Long-running incident warning (owner 2026-11-28): over 12 hours since the incident began.
+{
+  const now = Date.parse("2026-11-29T20:00:00Z");
+  assert.equal(rules.LONG_RUNNING_INCIDENT_HOURS, 12);
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000, now), false);     // exactly 12 h: not yet
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000 - 1, now), true);
+  assert.equal(rules.isLongRunningIncident(now - 3 * 86400000, now), true);
+  assert.equal(rules.isLongRunningIncident(NaN, now), false);
+  assert.equal(rules.isLongRunningIncident(0, now), false);
 }
 
 // WP-40 (owner 2026-11-19): waiting for a vehicle after leaving for the נאפ״ל, from when the patient was sent.

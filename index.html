@@ -3430,6 +3430,15 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return valid.length ? Math.min(...valid) : NaN;
   }
 
+  // Long-running incident (owner 2026-11-28): every drill or new event opens its own incident,
+  // because the injury timers run from the incident's start ("the earlier beats all"). An incident
+  // that began more than 12 hours ago is flagged when someone is about to work in it.
+  const LONG_RUNNING_INCIDENT_HOURS = 12;
+  function isLongRunningIncident(startMs, nowMs = Date.now()) {
+    const t = Number(startMs);
+    return Number.isFinite(t) && t > 0 && nowMs - t > LONG_RUNNING_INCIDENT_HOURS * 3600000;
+  }
+
   // Relief not confirmed (WP-27, owner 2026-11-22/23): after a handover or a release, the leaving
   // company's medical staff keep recording until each confirms "הוחלפתי - מסרתי". Still waiting
   // 30 minutes later: the site's PC and the CC are alerted, so nobody keeps writing on a site he
@@ -3456,9 +3465,14 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // over unsorted, since it asks for more. trappedMinutes counts from the incident's start unless
   // recorded otherwise. database/086 applies the same rule on the server.
   const LONG_ENTRAPMENT_MINUTES = 60;
+  // Owner 2026-11-29: a sorted trapped casualty whose entrapment time cannot be known (no usable
+  // time at all, or only a time in the future) is not released without a medic's check either
+  // ("medic_check_unknown_time"): releasing a crush casualty unprepared can kill; an unneeded check
+  // only costs time.
   function rescueExtractionRequirement(priority, trappedMinutes) {
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
+    if (!Number.isFinite(trappedMinutes)) return "medic_check_unknown_time";
     return null;
   }
 
@@ -3493,6 +3507,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     evacPointWaitAlert,
     incidentClockStartMs,
     goldenHourStartMs,
+    LONG_RUNNING_INCIDENT_HOURS,
+    isLongRunningIncident,
     reliefOverdueMinutes,
     RELIEF_OVERDUE_MS,
     isCriticalAlert,
@@ -8183,7 +8199,9 @@ function rescueExtractionBlockedHtml(p){
   const need=rescueExtractionRequirementOf(p);
   const text=need==='medic_present'
     ? `⚕ לכוד ${injuryTimerClock(p).source==='event_time'?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
-    : '⚕ טרם מוין — נדרשת בדיקת חובש לפני חילוץ';
+    : need==='medic_check_unknown_time'
+      ? '⚕ זמן הלכידה לא ידוע — נדרשת בדיקת חובש לפני חילוץ (בדוק שעון ושעת אירוע)'
+      : '⚕ טרם מוין — נדרשת בדיקת חובש לפני חילוץ';
   const req=openExtractionMedicRequest(p);
   const action=req
     ? `<div class="role-row-sub" data-rescue-medic-requested="${escAttr(p.id)}" style="margin-top:6px">בקשה לחובש נשלחה ${new Date(req.createdAt||Date.now()).toTimeString().slice(0,5)} · ${escAttr(REINFORCEMENT_STATUS_LABELS[req.status]||req.status)}</div>`
@@ -12856,6 +12874,9 @@ function mistSummaryPayload(p){
   const it=patientInjuryTime(p);
   return {mechanism:mistMechanismText(p), injuries:mistInjuriesText(p),
     injury_time:Number.isFinite(it.ms)?new Date(it.ms).toISOString():null, injury_time_estimated:it.estimated,
+    // The source (owner 2026-11-29): 'event_time' means no injury or incident time, the registration
+    // only, a lower limit; the handover page says "לא ידועה" for it (handover-consume, PR #170).
+    injury_time_source:it.source||null,
     signs:`HR ${pulseDisplay(p,'en')}, RR ${rrDisplay(p,'en')}, AVPU=${p.vitals.avpu||'—'}`, treatment:(p.txHistory||[]).map(tx=>tx.text).join('; ')||'none recorded'};
 }
 function mistTextForPatient(p){
@@ -17350,6 +17371,9 @@ async function refreshIncidentPicker(){
   renderIncidentPicker();
   renderIncidentContext();
 }
+// The incident's own start for the long-running warning: the earlier of T0 and its opening.
+function incidentStartMsOf(inc){ return C5Rules.incidentClockStartMs(Date.parse(inc?.t_zero||''), Date.parse(inc?.opened_at||'')); }
+const LONG_RUNNING_INCIDENT_TEXT='האירוע פתוח מעל 12 שעות · לתרגיל או לאירוע חדש פתחו אירוע חדש: שעת הזהב והמעיכה נספרות מתחילת האירוע';
 function renderIncidentPicker(){
   const tourPanel=document.getElementById('incident-picker-tour');
   if(tourPanel) tourPanel.style.display=canStartGuidedTour()?'':'none';
@@ -17378,6 +17402,7 @@ function renderIncidentPicker(){
       return `<div class="incident-card ${inc.status==='draft'?'draft':''}">
         <div class="incident-card-head"><strong>${escAttr(inc.visual_id||'')} · ${escAttr(inc.location_name||'')}</strong><span class="incident-status-badge ${escAttr(inc.status)}">${escAttr(SERVER_INCIDENT_STATUS_LABELS[inc.status]||inc.status)}</span>${inc.read_only?'<span class="incident-status-badge closed" data-readonly-badge>צפייה בלבד</span>':''}</div>
         <div class="incident-card-meta">${inc.address?escAttr(inc.address)+' · ':''}${incidentTypesRowLabel(inc)?`<span data-incident-card-types>${escAttr(incidentTypesRowLabel(inc))}</span> · `:''}נפתח ${inc.opened_at?new Date(inc.opened_at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):''}${inc.opened_by_name?' ע״י '+escAttr(inc.opened_by_name):''} · ${inc.patient_count||0} פצועים${counts}</div>
+        ${C5Rules.isLongRunningIncident(incidentStartMsOf(inc)) ? `<div class="incident-card-meta" data-incident-long-running style="color:var(--orange);font-weight:800">⚠ ${LONG_RUNNING_INCIDENT_TEXT}</div>` : ''}
         <div class="incident-card-actions"><button onclick="enterIncidentFromPicker('${escAttr(inc.id)}')">${enterLabel}</button>${canMergeIncidents() && ['active','staging'].includes(inc.status) && _openIncidents.length>1 ? `<button onclick="toggleIncidentMergePanel('${escAttr(inc.id)}')">מיזוג כפילות</button>`:''}${canChangeIncidentUnit() && ['active','staging'].includes(inc.status) ? `<button onclick="toggleIncidentUnitPanel('${escAttr(inc.id)}')">העברה / תגבור פלוגה</button>`:''}</div>
         ${_mergePanelFor===inc.id && canMergeIncidents() ? incidentMergePanelHtml(inc) : ''}
         ${_unitPanelFor===inc.id && canChangeIncidentUnit() ? incidentUnitPanelHtml(inc) : ''}
@@ -17415,6 +17440,7 @@ async function enterIncidentFromPicker(incidentId){
     inc.is_member=true;
   }
   await activateIncident(inc);
+  if(C5Rules.isLongRunningIncident(incidentStartMsOf(inc))) toast(`⚠ ${LONG_RUNNING_INCIDENT_TEXT}`);
 }
 function hideOpenIncidentDupes(){
   const box=document.getElementById('incident-open-dupes');

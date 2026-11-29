@@ -594,6 +594,15 @@
     return valid.length ? Math.min(...valid) : NaN;
   }
 
+  // Long-running incident (owner 2026-11-28): every drill or new event opens its own incident,
+  // because the injury timers run from the incident's start ("the earlier beats all"). An incident
+  // that began more than 12 hours ago is flagged when someone is about to work in it.
+  const LONG_RUNNING_INCIDENT_HOURS = 12;
+  function isLongRunningIncident(startMs, nowMs = Date.now()) {
+    const t = Number(startMs);
+    return Number.isFinite(t) && t > 0 && nowMs - t > LONG_RUNNING_INCIDENT_HOURS * 3600000;
+  }
+
   // Relief not confirmed (WP-27, owner 2026-11-22/23): after a handover or a release, the leaving
   // company's medical staff keep recording until each confirms "הוחלפתי - מסרתי". Still waiting
   // 30 minutes later: the site's PC and the CC are alerted, so nobody keeps writing on a site he
@@ -620,9 +629,14 @@
   // over unsorted, since it asks for more. trappedMinutes counts from the incident's start unless
   // recorded otherwise. database/086 applies the same rule on the server.
   const LONG_ENTRAPMENT_MINUTES = 60;
+  // Owner 2026-11-29: a sorted trapped casualty whose entrapment time cannot be known (no usable
+  // time at all, or only a time in the future) is not released without a medic's check either
+  // ("medic_check_unknown_time"): releasing a crush casualty unprepared can kill; an unneeded check
+  // only costs time.
   function rescueExtractionRequirement(priority, trappedMinutes) {
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
+    if (!Number.isFinite(trappedMinutes)) return "medic_check_unknown_time";
     return null;
   }
 
@@ -657,6 +671,8 @@
     evacPointWaitAlert,
     incidentClockStartMs,
     goldenHourStartMs,
+    LONG_RUNNING_INCIDENT_HOURS,
+    isLongRunningIncident,
     reliefOverdueMinutes,
     RELIEF_OVERDUE_MS,
     isCriticalAlert,

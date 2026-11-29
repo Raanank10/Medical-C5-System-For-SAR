@@ -321,6 +321,22 @@ async function checkGoldenHourClock(browser) {
     const g15 = computeWatchdogRows(patients).find((x) => x.patient === 'gh-15' && x.name === 'Golden Hour');
     const x15 = rescueTrappedMinutes(patients.find((x) => x.id === 'gh-15'));
     delete activeIncident.official_t0;
+    // Owner 2026-11-29: a sorted trapped casualty whose time cannot be known (registration and
+    // incident both in the future: wrong clocks) needs a medic's check before extraction.
+    const future = new Date(Date.now() + 3 * 3600000).toISOString();
+    patients.push({ ...base, id: 'gh-16', visualId: 'A-66', incidentId: 'INC-4', trapStatus: 'trapped', createdAt: future });
+    const p16 = patients.find((x) => x.id === 'gh-16');
+    const unknownReq = rescueExtractionRequirementOf(p16);
+    const unknownBoard = rescueExtractionBlockedHtml(p16);
+    // The handover payload says where the injury time came from.
+    const mistSrc = mistSummaryPayload(patients.find((x) => x.id === 'gh-11'))?.injury_time_source;
+    // The incident list flags an incident that began over 12 hours ago (owner 2026-11-28).
+    const savedOpen = _openIncidents;
+    _openIncidents = [{ id: 'INC-OLD', visual_id: 'I-1', location_name: 'תרגיל ישן', status: 'active', t_zero: ago(13 * 60), opened_at: ago(13 * 60), is_member: true },
+                      { id: 'INC-NEW', visual_id: 'I-2', location_name: 'תרגיל חדש', status: 'active', t_zero: ago(30), opened_at: ago(30), is_member: true }];
+    renderIncidentPicker();
+    const cards = [...document.querySelectorAll('#incident-picker-list .incident-card')].map((c) => ({ text: c.textContent, warn: !!c.querySelector('[data-incident-long-running]') }));
+    _openIncidents = savedOpen;
     const reg11 = Date.parse(patients.find((x) => x.id === 'gh-11').createdAt);
     // The rescue board line: trapped, sorted (red), registered 65 min ago before a late T0, so the
     // minutes are a lower limit and the line says "לפחות" (clinical review 2026-11-28).
@@ -331,11 +347,15 @@ async function checkGoldenHourClock(browser) {
     const panel = document.getElementById('cmd-watchdogs').textContent;
     const firstRowRed = document.querySelector('#cmd-watchdogs .watchdog-row')?.classList.contains('red');
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { demo, card, firstRowRed, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
   assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו לפחות מהרישום'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
+  assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
+  assert(r.mistSrc === 'event_time', `the handover payload carries the injury-time source: ${r.mistSrc}`);
+  const oldCard = r.cards.find((c) => c.text.includes('תרגיל ישן')), newCard = r.cards.find((c) => c.text.includes('תרגיל חדש'));
+  assert(oldCard && oldCard.warn && oldCard.text.includes('פתוח מעל 12 שעות') && newCard && !newCard.warn, `incident list: only the incident over 12 hours old is flagged: ${JSON.stringify(r.cards)}`);
   assert(r.board11.includes('לכוד לפחות 65 דק׳'), `rescue board: a lower-limit entrapment time says "לפחות": ${r.board11.slice(0, 160)}`);
   assert(r.g15 && r.g15.detail.startsWith('85 דק׳') && r.x15 === 85, `the site's official T0 (85 min, earlier than the incident's 70) counts for the golden hour and the extraction rule: ${JSON.stringify(r.g15)} / ${r.x15}`);
   assert(r.c14 && r.c14.state === 'red' && r.c14.detail.startsWith('אין גישה') && r.c14.detail.includes('70 דק׳'), `crush fires for "אין גישה" too: ${JSON.stringify(r.c14)}`);
