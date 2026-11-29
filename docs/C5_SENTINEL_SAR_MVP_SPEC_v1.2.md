@@ -435,7 +435,7 @@ If full vitals are not available, the app uses **minimal triage support**, not a
 Rules:
 
 ```text
-No breathing in MCI mode → BLACK suggestion
+No breathing in MCI mode → open the airway and recheck: RED until "not breathing after the airway was opened" is recorded, then BLACK (WP-46)
 Breathing present + major bleeding/tourniquet used → RED suggestion
 Breathing present + pulse present + ambulatory/minor injury → GREEN or YELLOW manual assignment
 Unknown pulse/breathing → PENDING / requires assessment
@@ -484,6 +484,8 @@ Reason is mandatory and logged to the Conflict Log.
 ## 3.3 JumpSTART — Pediatric, age < 8
 
 JumpSTART activates when the Pediatric flag is set.
+
+As built (owner 2026-11-29, WP-46): the app has no paediatric rule of its own. Children follow the adult MSTART rule, including the adult breathing-rate bands (10-30); the paediatric bands below are not implemented.
 
 Algorithm support:
 

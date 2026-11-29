@@ -241,6 +241,12 @@ assert.deepEqual(rules.detectDeterioration({ rr: 13 }, { rr: 21 }), ["⬆ נשי
 assert.deepEqual(rules.detectDeterioration({ rr: 28 }, { rr: 18 }), []);   // falling is not this flag
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: null }), []); // not counted this time
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // apnoea -> breathing: MSTART's call
+// WP-46: a newly counted rate of 0 is a deterioration (it no longer suggests black by itself).
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), []);     // already apnoeic: no new flag
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
+assert.equal(rules.computeMstartTriage({ rr: 1, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 
 // FINAL_PATIENT_STATUSES / canChangePatientStatus: once a patient reaches deceased,
 // handed_over, evacuated, closed, or self_evacuated, mutation sites (handover, manual

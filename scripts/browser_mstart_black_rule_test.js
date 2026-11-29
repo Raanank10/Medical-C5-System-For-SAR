@@ -4,6 +4,11 @@
 // 2. Sweep: not breathing after the airway was opened is still black (unchanged).
 // 3. Patient flow: a counted breathing rate of 0 with no recorded airway opening suggests red with
 //    "פתח נתיב אוויר ובדוק שוב", and does not open the black confirmation by itself.
+// 4. Immediate screen (first patient screen): "לא נושם" is red and asks to open the airway and
+//    recheck; black only for "לא נושם אחרי פתיחה"; "נושם אחרי פתיחה" is red and breathing; tapping
+//    AW alone does not make a not-breathing casualty black or breathing.
+// 5. Vitals sheet: a red casualty re-counted at 0 raises a deterioration ("לא נושם — פתח נתיב
+//    אוויר"), and a black casualty gets no "black -> red" recommendation from vitals.
 // No JumpSTART rescue breaths for children (owner 2026-11-29): covered in tests/domain-rules.test.js.
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
@@ -100,6 +105,96 @@ async function flowRateZeroSuggestsRed(browser) {
   await context.close();
 }
 
+async function immediateScreenAirwayRecheck(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(() => {
+    const out = {};
+    const notBreathingBtn = () => [...document.querySelectorAll('#immediate-breathing-grid .tap-btn')].find((b) => b.innerText.trim() === 'לא נושם');
+    const promptBtn = (label) => [...document.querySelectorAll('#immediate-airway-prompt .tap-btn')].find((b) => b.innerText.trim() === label);
+    const saveLabel = () => document.getElementById('immediate-save-next-btn').textContent;
+
+    // A: not breathing, airway not yet opened
+    startNewPatient('quick'); state.immediate = {};
+    notBreathingBtn().click();
+    out.aTriage = immediateTriageFromState();
+    out.aPrompt = !!document.getElementById('immediate-airway-prompt');
+    out.aSave = saveLabel();
+    // AW tapped alone: still not breathing, still red, prompt stays
+    document.querySelector('#immediate-actions-grid [onclick*="\'airway\'"]').click();
+    out.awBreathing = state.immediate.breathing;
+    out.awTriage = immediateTriageFromState();
+    out.awPrompt = !!document.getElementById('immediate-airway-prompt');
+    // still not breathing after opening -> black
+    promptBtn('לא נושם אחרי פתיחה').click();
+    out.bTriage = immediateTriageFromState();
+    out.bSave = saveLabel();
+    out.bPromptGone = !document.getElementById('immediate-airway-prompt');
+
+    // C: breathing after opening -> red, breathing
+    startNewPatient('quick'); state.immediate = {};
+    notBreathingBtn().click();
+    promptBtn('נושם אחרי פתיחה').click();
+    out.cTriage = immediateTriageFromState();
+    out.cBreathing = state.immediate.breathing;
+    out.cSave = saveLabel();
+    return out;
+  });
+  assert(r.aTriage === 'red', `"לא נושם" before the airway is opened must be red (got ${r.aTriage})`);
+  assert(r.aPrompt, '"לא נושם" must ask to open the airway and recheck');
+  assert(!r.aSave.includes('שחור'), `the save button must not offer black before the recheck (got "${r.aSave}")`);
+  assert(r.awBreathing === false && r.awTriage === 'red' && r.awPrompt, `AW alone must not decide breathing (got breathing=${r.awBreathing}, ${r.awTriage}, prompt=${r.awPrompt})`);
+  assert(r.bTriage === 'black', `not breathing after the airway was opened must be black (got ${r.bTriage})`);
+  assert(r.bSave.includes('שחור') && r.bPromptGone, `after "לא נושם אחרי פתיחה" the save button marks black (got "${r.bSave}")`);
+  assert(r.cTriage === 'red' && r.cBreathing === true && !r.cSave.includes('שחור'), `breathing after opening must be red and breathing (got ${r.cTriage}, ${r.cBreathing}, "${r.cSave}")`);
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
+async function vitalsRecheck(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(async () => {
+    const out = {};
+    // a red casualty, breathing 16, then re-counted 0
+    goTo('sweep');
+    startSweepCasualtyMarker();
+    const red = activeSweepPatient() || patients[0];
+    red.mstart.walking = 'no'; red.mstart.breathing = 'yes'; red.mstart.perfusion = 'carotid_only'; red.mstart.avpu = 'V';
+    syncPatientFromSweep(red);
+    activeSweepPatientId = null;
+    openQuickVitals(red.id);
+    modalVitals = { pulse: 120, spo2: 93, rr: 16, avpu: 'V', bp_estimate: 'carotid_only' };
+    await saveModalVitals();
+    openQuickVitals(red.id);
+    modalVitals = { pulse: 120, spo2: 93, rr: 0, avpu: 'V', bp_estimate: 'carotid_only' };
+    await saveModalVitals();
+    out.redTriage = red.triage;
+    out.redFlags = [...(red.deterioration || []), ...((red.redDeteriorationPrompt && red.redDeteriorationPrompt.flags) || [])];
+    out.redAlert = !!red.alert;
+
+    // a black casualty (not breathing after the airway was opened), vitals saved again
+    goTo('sweep');
+    startSweepCasualtyMarker();
+    const black = activeSweepPatient();
+    black.mstart.walking = 'no'; black.mstart.breathing = 'no'; black.mstart.airwayOpened = true; black.mstart.breathingAfterAirway = 'no';
+    syncPatientFromSweep(black);
+    black.triage = 'black'; black.patientStatus = 'deceased';
+    activeSweepPatientId = null;
+    openQuickVitals(black.id);
+    modalVitals = { pulse: null, spo2: null, rr: 0, avpu: 'U', bp_estimate: 'absent' };
+    await saveModalVitals();
+    out.blackRec = black.priorityRecommendation || null;
+    out.blackTriage = black.triage;
+    out.blackStatus = black.patientStatus;
+    return out;
+  });
+  assert(r.redFlags.some((f) => f.includes('לא נושם')), `a red casualty re-counted at 0 must raise "לא נושם" (got ${JSON.stringify(r)})`);
+  assert(r.redTriage === 'red', `the red casualty stays red (got ${r.redTriage})`);
+  assert(r.blackRec === null, `a black casualty must get no recommendation from vitals (got ${JSON.stringify(r.blackRec)})`);
+  assert(r.blackTriage === 'black' && r.blackStatus === 'deceased', `a black casualty stays black/deceased (got ${r.blackTriage}/${r.blackStatus})`);
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
 (async () => {
   const preinstalled = '/opt/pw-browsers/chromium';
   const browser = await chromium.launch(fs.existsSync(preinstalled) ? { executablePath: preinstalled } : {});
@@ -107,7 +202,9 @@ async function flowRateZeroSuggestsRed(browser) {
     await sweepNoPulseWhileBreathing(browser);
     await sweepApneaAfterAirwayStaysBlack(browser);
     await flowRateZeroSuggestsRed(browser);
-    console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation');
+    await immediateScreenAirwayRecheck(browser);
+    await vitalsRecheck(browser);
+    console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals');
   } finally {
     await browser.close();
   }
