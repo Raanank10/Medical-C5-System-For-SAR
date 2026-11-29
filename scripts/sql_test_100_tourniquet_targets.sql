@@ -116,6 +116,10 @@ select chk('typo-cancel at 10:01: refused', bnd(8,'medic','entry_cancelled','10 
 select chk('typo-cancel from a clock 4 min behind: allowed', bnd(9,'paramedic','entry_cancelled','-4 minutes'),'logged/false/none');
 select chk('typo-cancel from a clock 6 min behind: refused (101)', bnd(10,'paramedic','entry_cancelled','-6 minutes'),'logged/true/TOURNIQUET_CLOCK_BEHIND');
 select chk('conversion from a clock 6 min behind the application: refused (101)', bnd(11,'physician','converted_direct_pressure','-6 minutes'),'logged/true/TOURNIQUET_CLOCK_BEHIND');
+select chk('typo-cancel from a clock exactly 5 min behind: allowed', bnd(12,'paramedic','entry_cancelled','-5 minutes'),'logged/false/none');
+select chk('paramedic at exactly 6:00: allowed', bnd(13,'paramedic','converted_direct_pressure','6 hours'),'logged/false/none');
+select ap('70000000-0000-4000-8000-000000000099','left_leg','bd99','2026-11-29T08:00:00Z');
+select chk('release named by tourniquet_row_id is judged too (medic at 130 min)', ev('70000000-0000-4000-8000-000000000099'::uuid,'medic','TOURNIQUET_RELEASED',jsonb_build_object('limb','left_leg','reason','converted_direct_pressure','tourniquet_row_id',(select t.id from tourniquets t join events e on e.id=t.applied_event_id where e.local_event_id='bd99')),'X','bdx99','2026-11-29T10:10:00Z') || '/' || act('bd99') || '/' || flag('bdx99'),'logged/true/TOURNIQUET_CONVERSION_PAST_LIMIT');
 select chk('new functions: execute revoked from anon/authenticated', (select count(*)::text from pg_proc p where p.pronamespace='app'::regnamespace and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))),'0');
 select n, case when got = want then 'PASS' else 'FAIL' end res, label, case when got = want then '' else 'got ' || got || ' want ' || want end from r order by n;
 select count(*) filter (where got = want) || '/' || count(*) passed from r;
