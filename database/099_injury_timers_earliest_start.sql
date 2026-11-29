@@ -22,9 +22,11 @@
 --    figures, and the client shows them under their old label. A new version says 'basis':
 --    'earliest_start_to_handover' and carries the start source per casualty. The old keys are kept
 --    with the new meaning, so a client from before 099 still shows sensible numbers.
--- 2. app.project_patient_extracted() (database/086): only the start of the 60-minute check changes;
---    the unsorted check, the statuses and the updates are as in 086. Its trigger from 085 keeps
---    calling it.
+-- 2. app.project_patient_extracted() (database/086): the 60-minute check starts from the earliest
+--    start, and a casualty with no usable start at all is treated like a long entrapment (owner
+--    2026-11-29: an unknown entrapment time needs a medic's check; the phone's
+--    rescueExtractionRequirement returns medic_check_unknown_time). The unsorted check, the
+--    statuses and the updates are as in 086. Its trigger from 085 keeps calling it.
 --
 -- Not changed: patients.t_injury and its source (the recorded injury time), the MIST handover
 -- payload, get_rescue_patient_board (074), analytics/ (golden_hour_compliance still uses t_injury).
@@ -164,7 +166,9 @@ begin
       into v_start
       from incidents i left join incident_site_authority a on a.incident_id = i.id
      where i.id = new.incident_id;
-    if v_start is not null and new.local_timestamp - v_start >= interval '60 minutes' then
+    -- Owner 2026-11-29: no usable start at all (every time after the extraction: wrong clocks) is
+    -- not "short": a sorted trapped casualty is then not released by the rescue chain either.
+    if v_start is null or new.local_timestamp - v_start >= interval '60 minutes' then
       return new;
     end if;
   end if;

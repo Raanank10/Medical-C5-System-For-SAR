@@ -180,7 +180,14 @@ Deno.serve(async (req: Request) => {
     ${
     mist
       ? `<div class="row"><span class="label">MIST</span><br>
-         ${mist.injury_time ? `שעת פציעה: ${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))}${String(mist.injury_time_estimated) === "true" ? " (משוערת)" : ""}<br>` : ""}
+         ${mist.injury_time ? `שעת פציעה: ${
+           // injury_time_source (owner 2026-11-29, V2.99.96 phones): 'event_time' is the registration
+           // only, a lower limit, so the page says the injury time is unknown. Older phones send no
+           // source and keep the "(משוערת)" mark.
+           mist.injury_time_source === "event_time"
+             ? `לא ידועה (נרשם ${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))})`
+             : `${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))}${String(mist.injury_time_estimated) === "true" ? " (משוערת)" : ""}`
+         }<br>` : ""}
          מנגנון: ${escapeHtml(mist.mechanism ?? "—")}<br>
          פציעות: ${escapeHtml(mist.injuries ?? "—")}<br>
          סימנים: ${escapeHtml(mist.signs ?? "—")}<br>
