@@ -18,7 +18,7 @@ Current rules (exact, from `src/domain/rules.js`):
 | Condition | Assigned color |
 |---|---|
 | `rr === 0` (not breathing) | Red ("open the airway and recheck"), and a deterioration flag on every counted 0; Black only with `airwayOpened === true` (WP-46). No vitals screen sets `airwayOpened` today, so this classifier never returns black in the app; black comes from the sweep or the immediate screen after the airway recheck, or by hand |
-| RR > 30 or (RR > 0 and RR < 10) | Red |
+| RR > 30 or (RR > 0 and RR < 10); children under 8: RR > 45 or (RR > 0 and RR < 15) (JumpSTART, WP-46) | Red |
 | BP estimate absent/carotid-only | Red |
 | AVPU not "A" | Red |
 | SpO2 < 94% | Red |
@@ -63,6 +63,7 @@ Current rules (exact, from `src/domain/rules.js`):
 Not everything above is a rigid, unoverridable rule — cataloging what already exists matters for the reviewer's assessment of overall risk:
 
 - `overrideSweepColor()`/`manualTriageOverride()` let a human explicitly override the algorithmic sweep/full triage suggestion, with a required `overrideReason` free-text field.
+- Since WP-46 (owner 2026-11-29) every path that makes a casualty black asks for the same 2/2 confirmation (`confirmBlackTwice`): sweep "אשר חשד", sweep override, patient-screen override, the full form's first screen and the patient flow. Cancel leaves colour and status unchanged.
 - `p.mstart.overrideReason` is tracked per-patient and counted in the AAR (`manualOverrideCount`), so overrides are visible in after-action review, not silent.
 - None of the triage functions block a human from disagreeing with them — they produce a *suggestion* (`suggestMstartTriage`'s naming is deliberate), not an enforced final value.
 
