@@ -483,7 +483,7 @@ Reason is mandatory and logged to the Conflict Log.
 
 JumpSTART activates when the Pediatric flag is set.
 
-As built (owner 2026-11-29, WP-46): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART. Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site.
+As built (owner 2026-11-29, WP-46): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART: in particular the AVPU line below (Pain → YELLOW) is **not built**, any AVPU other than A is red for children too (open owner question). Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site. Infants get the same 15-45 band (JumpSTART has no separate infant rate band). A casualty with no recorded age (the sweep does not ask) gets the adult bands.
 
 Algorithm support:
 
@@ -713,7 +713,7 @@ Stored payload includes raw count, window seconds, calculated value, and `entry_
 
 - Adult / Pediatric toggle
 - Algorithmic suggestion
-- Manual assignment: RED / YELLOW / GREEN / BLACK
+- Manual assignment: RED / YELLOW / GREEN / BLACK (BLACK asks 2/2 on every path, WP-46)
 - Mandatory reason for override
 - Conflict chip if override exists
 
