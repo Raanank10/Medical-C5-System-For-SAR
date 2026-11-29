@@ -181,7 +181,7 @@ Deno.serve(async (req: Request) => {
     mist
       ? `<div class="row"><span class="label">MIST</span><br>
          ${mist.injury_time ? `שעת פציעה: ${
-           // injury_time_source (owner 2026-11-29, V2.99.96 phones): 'event_time' is the registration
+           // injury_time_source (owner 2026-11-29, phones from PR #164 on): 'event_time' is the registration
            // only, a lower limit, so the page says the injury time is unknown. Older phones send no
            // source and keep the "(משוערת)" mark.
            mist.injury_time_source === "event_time"

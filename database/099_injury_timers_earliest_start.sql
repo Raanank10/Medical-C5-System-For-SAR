@@ -25,8 +25,13 @@
 -- 2. app.project_patient_extracted() (database/086): the 60-minute check starts from the earliest
 --    start, and a casualty with no usable start at all is treated like a long entrapment (owner
 --    2026-11-29: an unknown entrapment time needs a medic's check; the phone's
---    rescueExtractionRequirement returns medic_check_unknown_time). The unsorted check, the
---    statuses and the updates are as in 086. Its trigger from 085 keeps calling it.
+--    rescueExtractionRequirement returns medic_check_unknown_time from PR #164 on). The unsorted
+--    check, the statuses and the updates are as in 086. Its trigger from 085 keeps calling it.
+--
+-- Deploy order: apply only after PR #164 (the phone rule) has merged. A phone from before #164
+-- treats a future start as 0 minutes and lets the rescue chain extract; this function would then
+-- keep the casualty trapped on the server without a quarantine row, and the phone would show
+-- "extracted" until its next pull.
 --
 -- Not changed: patients.t_injury and its source (the recorded injury time), the MIST handover
 -- payload, get_rescue_patient_board (074), analytics/ (golden_hour_compliance still uses t_injury).
@@ -166,8 +171,11 @@ begin
       into v_start
       from incidents i left join incident_site_authority a on a.incident_id = i.id
      where i.id = new.incident_id;
-    -- Owner 2026-11-29: no usable start at all (every time after the extraction: wrong clocks) is
-    -- not "short": a sorted trapped casualty is then not released by the rescue chain either.
+    -- Owner 2026-11-29: no usable start at all is not "short": a sorted trapped casualty is then not
+    -- released by the rescue chain either. Two ways to get here: a phone clock behind by more than
+    -- the incident's age, or, with correct clocks, a late push redirected to a merge target (sync-log)
+    -- whose T0 / opening are later and that carried over no earlier official T0, for a patient row
+    -- that push created (created_at is the server's insert time).
     if v_start is null or new.local_timestamp - v_start >= interval '60 minutes' then
       return new;
     end if;
