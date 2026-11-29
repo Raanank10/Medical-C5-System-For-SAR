@@ -122,19 +122,42 @@ async function blackNeedsTwoConfirmations(browser) {
       return p;
     };
     const out = {};
+    // Real sweep buttons: "לא נושם" -> AW -> "לא" on "נושם אחרי פתיחת נתיב אוויר?". MSTART suggests
+    // black, but nothing black exists or is queued until "אשר חשד" passes 2/2.
+    {
+      const p = sweepCasualty();
+      updateSweepField('breathing', 'no');
+      recordSweepTreatment('airway');
+      const outboxBefore = getOutbox().length;
+      setBreathingAfterAirway('no');
+      const blackQueued = () => getOutbox().slice(outboxBefore).some((e) => e.type === 'PATIENT_TRIAGED_EXPECTANT' || e.payload_json?.current_triage === 'black' || e.payload_json?.triage === 'black');
+      out.realSweep = { afterNo: p.triage, pending: !!p.mstart.blackPending, queuedAfterNo: blackQueued(),
+        confirmShown: [...document.querySelectorAll('button')].some((b) => b.innerText.includes('אשר חשד')) };
+      confirmSuspectedNotSalvageable();
+      out.realSweep.modal = modalOpen();
+      cancelPanicAction();
+      out.realSweep.afterCancel = { triage: p.triage, status: p.patientStatus, queued: blackQueued() };
+      confirmSuspectedNotSalvageable(); confirmPanicAction(); confirmPanicAction();
+      out.realSweep.afterTwo = { triage: p.triage, status: p.patientStatus };
+      updateSweepField('avpu', 'U'); // any later sweep tap must not undo a confirmed black
+      out.realSweep.afterLaterTap = p.triage;
+    }
     const paths = {
       sweepOverride: (p) => overrideSweepColor('black'),
-      sweepConfirm: (p) => { p.mstart.breathing = 'no'; p.mstart.airwayOpened = true; p.mstart.breathingAfterAirway = 'no'; confirmSuspectedNotSalvageable(); },
+      sweepConfirm: (p) => { confirmSuspectedNotSalvageable(); },
       patientOverride: (p) => { activeSweepPatientId = null; manualTriageOverride(p.id, 'black'); },
     };
+    const toSuspected = (p) => { updateSweepField('breathing', 'no'); recordSweepTreatment('airway'); setBreathingAfterAirway('no'); };
     for (const [name, act] of Object.entries(paths)) {
       const a = sweepCasualty();
+      if (name === 'sweepConfirm') toSuspected(a);
       const before = { triage: a.triage, status: a.patientStatus };
       act(a);
       out[name] = { oneTapModal: modalOpen(), oneTapStatus: a.patientStatus, before };
       cancelPanicAction();
       out[name].afterCancel = { triage: a.triage, status: a.patientStatus };
       const b = sweepCasualty();
+      if (name === 'sweepConfirm') toSuspected(b);
       act(b);
       confirmPanicAction(); confirmPanicAction();
       out[name].afterTwo = { triage: b.triage, status: b.patientStatus };
@@ -158,6 +181,10 @@ async function blackNeedsTwoConfirmations(browser) {
     out.immediate.savedAfterTwo = patients.length > countBefore;
     return out;
   });
+  const rs = r.realSweep;
+  assert(rs.afterNo === 'red' && rs.pending && !rs.queuedAfterNo && rs.confirmShown, `sweep: "לא" after the airway must stay red, pending, queue nothing black, and offer "אשר חשד" (got ${JSON.stringify(rs)})`);
+  assert(rs.modal && rs.afterCancel.triage === 'red' && rs.afterCancel.status !== 'deceased' && !rs.afterCancel.queued, `sweep: cancel must leave the casualty red (got ${JSON.stringify(rs)})`);
+  assert(rs.afterTwo.triage === 'black' && rs.afterTwo.status === 'deceased' && rs.afterLaterTap === 'black', `sweep: 2/2 makes black, and it stays black (got ${JSON.stringify(rs)})`);
   for (const name of ['sweepOverride', 'sweepConfirm', 'patientOverride']) {
     const x = r[name];
     assert(x.oneTapModal, `${name}: one tap must open the 2/2 confirmation (got ${JSON.stringify(x)})`);
@@ -181,8 +208,20 @@ async function childBreathingBand(browser) {
       showMstartSuggestion();
       return { triage: state.triage, text: document.getElementById('triage-suggestion-text').innerText };
     };
-    return { child12: run(6, 12), adult12: run(30, 12), child36: run(3, 36), adult36: run(30, 36) };
+    const res = { child12: run(6, 12), adult12: run(30, 12), child36: run(3, 36), adult36: run(30, 36) };
+    const warn = (age, rr) => { state.patientAge = age; state.patientAgeGroup = age < 8 ? 'pediatric' : 'adult';
+      setVitalWarningAfterValue('v-rr30', 'vital-warn-rr30', 'rr', rr); return document.getElementById('vital-warn-rr30')?.innerText || ''; };
+    res.warnChild36 = warn(3, 36); res.warnChild12 = warn(6, 12); res.warnAdult36 = warn(30, 36);
+    // a flow draft with red selected: a black confirmation opened elsewhere and cancelled keeps red shown
+    startNewPatient('extended');
+    selectTriage(document.querySelector('#triage-grid .tap-btn.triage-red'), 'red');
+    confirmBlackTwice(() => {});
+    cancelPanicAction();
+    res.redStillShown = !!document.querySelector('#triage-grid .tap-btn.triage-red.selected') && state.triage === 'red';
+    return res;
   });
+  assert(!r.warnChild36 && r.warnChild12.includes('15') && r.warnAdult36.includes('30'), `the breathing warning must follow the child band (got ${JSON.stringify([r.warnChild36, r.warnChild12, r.warnAdult36])})`);
+  assert(r.redStillShown, 'a black confirmation cancelled from another screen must not clear the flow selection');
   assert(r.child12.triage === 'red' && r.child12.text.includes('15-45'), `a 6-year-old at 12 must be red with the child band (got ${JSON.stringify(r.child12)})`);
   assert(r.adult12.triage !== 'red', `an adult at 12 is not red by rate (got ${JSON.stringify(r.adult12)})`);
   assert(r.child36.triage !== 'red', `a 3-year-old at 36 is not red by rate (got ${JSON.stringify(r.child36)})`);

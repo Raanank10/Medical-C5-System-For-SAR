@@ -216,6 +216,16 @@ assert.equal(
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAgeGroup: "pediatric" }), "red");
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8 }), "green"); // 8 = adult (cutoff)
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "green");         // no patient = adult bands
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 7 }), "red");    // 7: child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 9 }), "green");  // 9: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 0, patientAgeGroup: "pediatric" }), "red"); // infant
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc" }), "green"); // unreadable age: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc", patientAgeGroup: "pediatric" }), "red");
+  // the existing isPediatricPatient rule: a stated pediatric group or an age under 8 makes a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 5, patientAgeGroup: "adult" }), "red");
+  for (const [rr, want] of [[14, "red"], [15, "green"], [45, "green"], [46, "red"]]) {
+    assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr }, patient: child }).triage, want, `suggest child rr ${rr}`);
+  }
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 0 }, child), "red");      // apnoea: same airway rule
   const s = rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: child });
   assert.equal(s.triage, "red");
