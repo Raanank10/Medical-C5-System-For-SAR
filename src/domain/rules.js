@@ -378,15 +378,31 @@
     return { ok: true, appliedAtMs: day.getTime(), minutesAgo: Math.floor(age / 60000), needsConfirm: age > TOURNIQUET_TIME_CONFIRM_AFTER_MS };
   }
 
-  function computeMstartTriage(vitals) {
+  // MSTART (owner 2026-11-28/29): black only for a casualty who does not breathe after the airway
+  // was opened. A counted rate of 0 with no recorded airway opening is red: open the airway and
+  // recheck. No JumpSTART rescue breaths for children (owner 2026-11-29: no time in the field), so a
+  // child follows the same rule.
+  function apneaAfterAirway(vitals) {
+    return vitals.rr === 0 && vitals.airwayOpened === true;
+  }
+
+  // Breathing-rate band that makes a casualty red. Adults (MSTART): below 10 or above 30. Children
+  // under PEDIATRIC_AGE_CUTOFF (JumpSTART, owner 2026-11-29): below 15 or above 45. A rate of 0 is
+  // handled before this (airway recheck); no rescue breaths, no CPR at the site.
+  function rrOutOfMstartBand(rr, patient) {
+    if (!(rr > 0)) return false;
+    return patient && isPediatricPatient(patient) ? (rr < 15 || rr > 45) : (rr < 10 || rr > 30);
+  }
+
+  function computeMstartTriage(vitals, patient) {
     if (!vitals) return null;
-    if (vitals.rr === 0) return "black";
-    const highRR = vitals.rr > 30 || (vitals.rr > 0 && vitals.rr < 10);
+    if (vitals.rr === 0) return apneaAfterAirway(vitals) ? "black" : "red";
+    const highRR = rrOutOfMstartBand(vitals.rr, patient);
     const lowBP = vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
     const weakBP = vitals.bp_estimate === "weak" || vitals.bp_estimate === "radial_weak" || vitals.bp_estimate === "carotid_weak";
     const badAVPU = vitals.avpu && vitals.avpu !== "A";
     const badSpo2 = vitals.spo2 && vitals.spo2 < 94;
-    const normalRR = vitals.rr >= 10 && vitals.rr <= 30;
+    const normalRR = vitals.rr > 0 && !rrOutOfMstartBand(vitals.rr, patient); // adults 10-30, children 15-45
     const hasPerfusion = vitals.bp_estimate === "radial" || vitals.bp_estimate === "radial_strong" || vitals.bp_estimate === "radial_weak";
     if (highRR || lowBP || badAVPU || badSpo2) return "red";
     if (weakBP) return "yellow";
@@ -394,21 +410,22 @@
     return "yellow";
   }
 
-  function suggestMstartTriage({ vitals } = {}) {
+  function suggestMstartTriage({ vitals, patient } = {}) {
     const v = vitals || {};
     if (v.rr === 0) {
-      return { triage: "black", reason: "MCI: לא נושם — מסווג שחור", reasons: [] };
+      if (apneaAfterAirway(v)) return { triage: "black", reason: "MCI: לא נושם לאחר פתיחת נתיב אוויר — מסווג שחור", reasons: [] };
+      return { triage: "red", reason: "לא נושם — פתח נתיב אוויר ובדוק שוב", reasons: ["לא נושם — פתח נתיב אוויר ובדוק שוב"] };
     }
 
     const reasons = [];
-    if (v.rr > 30 || (v.rr > 0 && v.rr < 10)) reasons.push(`נשימות ${v.rr}/דקה`);
+    if (rrOutOfMstartBand(v.rr, patient)) reasons.push(patient && isPediatricPatient(patient) ? `נשימות ${v.rr}/דקה (ילד: 15-45)` : `נשימות ${v.rr}/דקה`);
     if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("לחץ דם ירוד");
     if (v.avpu && v.avpu !== "A") reasons.push(`AVPU ${v.avpu}`);
     if (v.spo2 && v.spo2 < 94) reasons.push(`SpO₂ ${v.spo2}%`);
 
     if (reasons.length) return { triage: "red", reason: reasons.join(" · "), reasons };
     if (v.bp_estimate === "weak" || v.bp_estimate === "radial_weak") return { triage: "yellow", reason: "דופק רדיאלי חלש", reasons: ["פרפוזיה גבולית"] };
-    if (v.avpu === "A" && (v.bp_estimate === "radial" || v.bp_estimate === "radial_strong") && v.rr >= 10 && v.rr <= 30) {
+    if (v.avpu === "A" && (v.bp_estimate === "radial" || v.bp_estimate === "radial_strong") && v.rr > 0 && !rrOutOfMstartBand(v.rr, patient)) {
       return { triage: "green", reason: "מדדים תקינים · AVPU A", reasons: [] };
     }
     return { triage: "yellow", reason: "מידע חלקי / מדדים בינוניים — לא מסווג אוטומטית כירוק", reasons: [] };
@@ -418,8 +435,10 @@
     if (m.overrideReason && m.color) return m.color;
     if (m.lifeThreateningHemorrhage) return "red";
     if (m.walking === "yes") return "green";
-    if (m.breathing === "no") return m.airwayOpened && m.breathingAfterAirway === "no" ? "black" : "red";
-    if (m.perfusion === "absent") return "black";
+    if (m.breathing === "no") return m.airwayOpened === true && m.breathingAfterAirway === "no" ? "black" : "red";
+    // Breathing means there is cardiac output: a pulse that cannot be felt is a palpation failure or
+    // profound shock, the most urgent red, never black (owner 2026-11-28).
+    if (m.perfusion === "absent") return "red";
     if (["carotid_only", "radial_weak"].includes(m.perfusion)) return "red";
     if (["V", "P", "U"].includes(m.avpu)) return "red";
     if (["trapped", "immobile"].includes(m.trapped)) return "yellow";
@@ -446,6 +465,12 @@
     if (Number.isFinite(next.rr) && Number.isFinite(prev.rr) && prev.rr > 0
         && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= RR_RISE_FLAG_FLOOR) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
+    }
+    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
+    // would otherwise raise nothing. Every counted 0 is a deterioration, also a second one in a row
+    // (a re-check that confirms apnoea must not switch the alert off): open the airway.
+    if (next.rr === 0) {
+      flags.push("⛔ לא נושם — פתח נתיב אוויר ובדוק שוב");
     }
     return flags;
   }
