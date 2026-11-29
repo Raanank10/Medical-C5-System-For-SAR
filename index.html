@@ -887,7 +887,10 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </nav>
 </div>
 <div id="incident-context-strip" class="incident-strip">
-  <span class="incident-strip-text"></span>
+  <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+    <span class="incident-strip-text"></span>
+    <span class="incident-strip-long" data-incident-long-running-strip role="status" style="display:none;color:var(--orange);font-weight:800;font-size:11px"></span>
+  </div>
   <div style="display:flex;gap:6px">
     <button id="incident-strip-false-alarm-btn" style="display:none" onclick="cancelActiveIncidentFalseAlarm()">ביטול: אזעקת שווא</button>
     <button id="incident-strip-report-btn" style="display:none" onclick="openIncidentReport()">דוח סיכום</button>
@@ -3822,6 +3825,7 @@ const REINFORCEMENT_REASON_LABELS = {
   death_certification:'קביעת מוות / אישור מוות',
   not_salvageable:'חשד לנפטר / לא בר הצלה',
   unsorted_trapped:'לכוד שטרם מוין — בדיקת חובש לפני חילוץ',
+  unknown_entrapment_time:'זמן הלכידה לא ידוע — בדיקת חובש לפני חילוץ',
   long_entrapment:'לכוד 60 דק׳ ומעלה — חובש נוכח בחילוץ (תסמונת מעיכה)'
 };
 const REINFORCEMENT_URGENCY_LABELS = {
@@ -6041,7 +6045,7 @@ function applyServerSiteAuthority(row){
   const changes=[];
   // Kept on the incident too (V2.99.96): the injury timers' clock reads it from there, so a T0 from
   // an incident this phone left can never count (activeIncident is cleared on every switch).
-  if(row.official_t0) activeIncident.official_t0=row.official_t0;
+  if(row.official_t0 && activeIncident.official_t0!==row.official_t0){ activeIncident.official_t0=row.official_t0; persistActiveIncident(); }
   if(row.official_t0 && !pending('OFFICIAL_INCIDENT_OPENED_BY_RESCUE')){
     s.t0=row.official_t0;
     changes.push({type:'t0',by:row.official_by_role,byLabel:siteAuthorityByLabel(row.official_by_role,row.official_by_name),detail:'אירוע הוכרז רשמי · T0 נקבע',at:Date.parse(row.official_at||row.official_t0)||0});
@@ -8176,7 +8180,7 @@ function rescueRequestExtractionMedic(patientId){
   const need=rescueExtractionRequirementOf(p);
   if(!need) return;
   const role=rescueCmdRole();
-  createMedicalResourceRequest({resourceType:'extraction_medic', reasonCodes:[need==='medic_present'?'long_entrapment':'unsorted_trapped'],
+  createMedicalResourceRequest({resourceType:'extraction_medic', reasonCodes:[need==='medic_present'?'long_entrapment':need==='medic_check_unknown_time'?'unknown_entrapment_time':'unsorted_trapped'],
     urgency:need==='medic_present'?'immediate':'high', siteId:p.siteId||'SITE_A', targetLocation:`${p.visualId||p.id} · ${p.location||'אזור לא תועד'}`,
     linkedPatientIds:[p.id], requestedByRole:role, requestedByName:currentUser?.display_name||rescueReporterLabel(role)});
   saveDemoState();
@@ -17307,7 +17311,8 @@ async function activateIncident(inc){
   activeIncident={id:inc.id, visual_id:inc.visual_id, status:inc.status, location_name:inc.location_name, address:inc.address||'', incident_type:inc.incident_type||null, incident_types:incidentTypesFromRow(inc), draft_resolution:inc.draft_resolution||null,
     opened_by:inc.opened_by!==undefined?inc.opened_by:(prev?prev.opened_by:undefined), false_alarm:!!(inc.false_alarm||prev?.false_alarm),
     t_zero:inc.t_zero||prev?.t_zero||null, // the alert time, injury time's default (WP-23)
-    opened_at:inc.opened_at||prev?.opened_at||null}; // with t_zero, when the incident began (owner 2026-11-27)
+    opened_at:inc.opened_at||prev?.opened_at||null, // with t_zero, when the incident began (owner 2026-11-27)
+    official_t0:inc.official_t0||prev?.official_t0||null}; // the official T0 (database/060); kept so an offline reload keeps the injury timers' earliest start
   // WP-27: keep this phone's relief / read-only state across a re-entry, and ask the server now.
   if(prev?.access_mode){ activeIncident.access_mode=prev.access_mode; activeIncident.read_only_since=prev.read_only_since||null; activeIncident.site_company_name=prev.site_company_name||null; }
   else if(inc.read_only) activeIncident.access_mode='read_only';
@@ -17372,7 +17377,10 @@ async function refreshIncidentPicker(){
   renderIncidentContext();
 }
 // The incident's own start for the long-running warning: the earlier of T0 and its opening.
-function incidentStartMsOf(inc){ return C5Rules.incidentClockStartMs(Date.parse(inc?.t_zero||''), Date.parse(inc?.opened_at||'')); }
+function incidentStartMsOf(inc){
+  const ms=C5Rules.incidentClockStartMs(Date.parse(inc?.t_zero||''), Date.parse(inc?.opened_at||''));
+  return C5Rules.incidentClockStartMs(ms, Date.parse(inc?.official_t0||'')); // the official T0 counts too, as for the timers
+}
 const LONG_RUNNING_INCIDENT_TEXT='האירוע פתוח מעל 12 שעות · לתרגיל או לאירוע חדש פתחו אירוע חדש: שעת הזהב והמעיכה נספרות מתחילת האירוע';
 function renderIncidentPicker(){
   const tourPanel=document.getElementById('incident-picker-tour');
@@ -18199,6 +18207,14 @@ function renderIncidentContext(){
       if(st==='closed' && !merged && currentUser.role!=='admin' && !activeIncident.removed_from_device && label){
         const unsent=unsentRecordsForIncident(activeIncident.id);
         if(unsent>0) label.textContent+=` · ${unsent} רשומות ממתינות לשליחה לפני הסרה מהמכשיר`;
+      }
+      // Long-running (owner 2026-11-28): shown on every screen for as long as it holds, not only as the
+      // entry toast, so a phone that resumed the incident from storage or a deep link sees it too.
+      const longEl=strip.querySelector('.incident-strip-long');
+      if(longEl){
+        const longRunning=st!=='closed' && C5Rules.isLongRunningIncident(incidentStartMsOf(activeIncident));
+        longEl.style.display=longRunning?'':'none';
+        longEl.textContent=longRunning?`⚠ ${LONG_RUNNING_INCIDENT_TEXT}`:'';
       }
       // The rescue-authority panel reads SITE_A's local status; keep it equal to the server's.
       ensureSiteStatusFields('SITE_A').incidentStatus=st==='closed'?'closed':st==='draft'?'draft':'official';

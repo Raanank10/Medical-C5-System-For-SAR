@@ -266,7 +266,7 @@ async function checkGoldenHourClock(browser) {
   await page.waitForSelector('#screen-pin-gate.active', { timeout: 5000 });
   await page.fill('#pin-gate-setup-new', PIN); await page.fill('#pin-gate-setup-confirm', PIN); await page.click('#pin-gate-setup-btn');
   await page.waitForTimeout(300);
-  const r = await page.evaluate(() => {
+  const r = await page.evaluate(async () => {
     const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
     const base = { triage: 'red', siteId: 'SITE_A', location: 'הרצל 12', locDetail: 'לובי', vitals: {}, events: [], patientStatus: 'identified', createdAt: ago(5) };
     // Demo, no T0 on the site: no clock at all.
@@ -346,13 +346,42 @@ async function checkGoldenHourClock(browser) {
     goTo('commander'); renderCommander();
     const panel = document.getElementById('cmd-watchdogs').textContent;
     const firstRowRed = document.querySelector('#cmd-watchdogs .watchdog-row')?.classList.contains('red');
+    // The medic request for an unknown entrapment time has its own reason, not "unsorted".
+    const savedCreate = createMedicalResourceRequest; let reqArgs = null;
+    createMedicalResourceRequest = (a) => { reqArgs = a; };
+    try { rescueRequestExtractionMedic('gh-16'); } catch (e) { /* toast / render after the request */ }
+    createMedicalResourceRequest = savedCreate;
+    const reqBlockedBy = !p16 ? 'no p16' : openExtractionMedicRequest(p16) ? 'open request' : !rescueExtractionRequirementOf(p16) ? 'no need' : null;
+    const unknownReason = reqArgs && reqArgs.reasonCodes && reqArgs.reasonCodes[0];
+    // Clinical review 2026-11-29: the official T0 survives a re-entry (activateIncident rebuilds the
+    // incident) and is saved to storage when the server sends it, so an offline reload keeps it.
+    const savedPersist = persistActiveIncident; let persisted = 0;
+    persistActiveIncident = () => { persisted++; };
+    const incId = activeIncident.id, otT0 = ago(85);
+    applyServerSiteAuthority({ incident_id: incId, official_t0: otT0 });
+    const persistedOnServerT0 = persisted;
+    try { await activateIncident({ id: incId, visual_id: activeIncident.visual_id, status: 'active', location_name: activeIncident.location_name, t_zero: activeIncident.t_zero, opened_at: activeIncident.opened_at }); } catch (e) { /* network parts may fail offline */ }
+    const keptT0 = activeIncident?.official_t0 === otT0;
+    persistActiveIncident = savedPersist;
+    // The long-running notice stays on the incident strip, not only as the entry toast.
+    const savedTz = activeIncident.t_zero, savedOa = activeIncident.opened_at;
+    activeIncident.t_zero = ago(13 * 60); activeIncident.opened_at = ago(13 * 60);
+    renderIncidentContext();
+    const stripLong = document.querySelector('#incident-context-strip .incident-strip-long');
+    const stripOld = stripLong && stripLong.style.display !== 'none' ? stripLong.textContent : '';
+    activeIncident.t_zero = savedTz; activeIncident.opened_at = savedOa;
+    renderIncidentContext();
+    const stripNew = stripLong && stripLong.style.display !== 'none' ? stripLong.textContent : '';
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
   assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו לפחות מהרישום'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
+  assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
+  assert(r.unknownReason === 'unknown_entrapment_time' && r.unknownLabel && r.unknownLabel.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: the medic request has its own reason: ${r.unknownReason} (${r.reqBlockedBy})`);
+  assert(r.stripOld.includes('פתוח מעל 12 שעות') && r.stripNew === '', `incident strip: the 12-hour notice stays on screen while it holds, and only then: ${r.stripOld} / ${r.stripNew}`);
   assert(r.mistSrc === 'event_time', `the handover payload carries the injury-time source: ${r.mistSrc}`);
   const oldCard = r.cards.find((c) => c.text.includes('תרגיל ישן')), newCard = r.cards.find((c) => c.text.includes('תרגיל חדש'));
   assert(oldCard && oldCard.warn && oldCard.text.includes('פתוח מעל 12 שעות') && newCard && !newCard.warn, `incident list: only the incident over 12 hours old is flagged: ${JSON.stringify(r.cards)}`);
