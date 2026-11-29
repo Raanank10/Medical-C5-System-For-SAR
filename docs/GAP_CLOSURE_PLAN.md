@@ -717,6 +717,7 @@ The original plan follows.
 | `090_incident_types_ladder` | yes (column, table, 11 functions, 3 triggers; rolled-back role check with real profiles) | yes (`090_incident_types_ladder`) | objects + list |
 | `091_incident_types_hardening` | yes (2026-11-21) | yes (`091_incident_types_hardening`) | objects + list + `get_advisors` |
 | `092_incident_types_in_lists_and_report` | yes (2026-11-21, SQL editor) | no | objects + grants + rolled-back real-profile check + `get_advisors` |
+| `100_tourniquet_row_targeting_and_release_limits` | yes (2026-11-29, connector, owner approved in chat) | yes (`100_tourniquet_row_targeting_and_release_limits`) | function md5 + grants + rolled-back synthetic-patient check + `get_advisors` |
 
 No rows were written to the migration list to make it look complete: a row there would claim the file was applied as a migration when it was pasted. `004`-`080` are still to check.
 
