@@ -6023,6 +6023,9 @@ function applyServerSiteAuthority(row){
   const pending=type=>getOutbox().some(e=>!e.synced && e.type===type && (!e.incident_id || e.incident_id===activeIncident.id));
   const s=ensureSiteStatusFields('SITE_A');
   const changes=[];
+  // Kept on the incident too (V2.99.96): the injury timers' clock reads it from there, so a T0 from
+  // an incident this phone left can never count (activeIncident is cleared on every switch).
+  if(row.official_t0) activeIncident.official_t0=row.official_t0;
   if(row.official_t0 && !pending('OFFICIAL_INCIDENT_OPENED_BY_RESCUE')){
     s.t0=row.official_t0;
     changes.push({type:'t0',by:row.official_by_role,byLabel:siteAuthorityByLabel(row.official_by_role,row.official_by_name),detail:'אירוע הוכרז רשמי · T0 נקבע',at:Date.parse(row.official_at||row.official_t0)||0});
@@ -8179,7 +8182,7 @@ function resolveExtractionCallsLocally(patientId){
 function rescueExtractionBlockedHtml(p){
   const need=rescueExtractionRequirementOf(p);
   const text=need==='medic_present'
-    ? `⚕ לכוד ${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
+    ? `⚕ לכוד ${injuryTimerClock(p).source==='event_time'?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
     : '⚕ טרם מוין — נדרשת בדיקת חובש לפני חילוץ';
   const req=openExtractionMedicRequest(p);
   const action=req
@@ -19288,7 +19291,10 @@ function incidentAlertTimeMs(p){
     const inc=(!p?.incidentId || p.incidentId===activeIncident?.id) ? activeIncident
       : (_openIncidents||[]).find(i=>i.id===p.incidentId);
     if(!inc) return NaN;
-    return C5Rules.incidentClockStartMs(Date.parse(inc.t_zero||''), Date.parse(inc.opened_at||''));
+    // The site's official T0 counts too, as on the server (database/099); the phone knows it only
+    // for the active incident (list_open_incidents does not return it for the others).
+    const incidentMs=C5Rules.incidentClockStartMs(Date.parse(inc.t_zero||''), Date.parse(inc.opened_at||''));
+    return C5Rules.incidentClockStartMs(incidentMs, Date.parse(inc.official_t0||''));
   }
   const s=siteAuthority?.[p?.siteId||'SITE_A'];
   return C5Rules.incidentClockStartMs(Date.parse(s?.t0||''), NaN);

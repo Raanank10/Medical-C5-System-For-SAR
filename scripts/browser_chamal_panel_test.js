@@ -313,17 +313,31 @@ async function checkGoldenHourClock(browser) {
     // The 60-minute extraction rule and the recorded-injury estimate (owner 2026-11-28).
     const extract = { g6: rescueTrappedMinutes(patients.find((x) => x.id === 'gh-6')), g11: rescueTrappedMinutes(patients.find((x) => x.id === 'gh-11')), g11Req: rescueExtractionRequirementOf(patients.find((x) => x.id === 'gh-6')) };
     const est11 = patientInjuryTime(patients.find((x) => x.id === 'gh-11'));
+    // The site's official T0, earlier than the incident's T0 (e.g. a merge gave the target the
+    // earlier official T0, database/098): it counts, as on the server (099). Reviewer's case:
+    // trapped, sorted, incident T0 70 min ago, official T0 85 min ago.
+    patients.push({ ...base, id: 'gh-15', visualId: 'A-65', incidentId: 'INC-1', trapStatus: 'trapped' });
+    activeIncident.official_t0 = ago(85);
+    const g15 = computeWatchdogRows(patients).find((x) => x.patient === 'gh-15' && x.name === 'Golden Hour');
+    const x15 = rescueTrappedMinutes(patients.find((x) => x.id === 'gh-15'));
+    delete activeIncident.official_t0;
     const reg11 = Date.parse(patients.find((x) => x.id === 'gh-11').createdAt);
+    // The rescue board line: trapped, sorted (red), registered 65 min ago before a late T0, so the
+    // minutes are a lower limit and the line says "לפחות" (clinical review 2026-11-28).
+    const p11 = patients.find((x) => x.id === 'gh-11'); p11.trapStatus = 'trapped'; p11.createdAt = new Date(Date.now() - 65 * 60000).toISOString();
+    const board11 = rescueExtractionBlockedHtml(p11);
     const g = (id) => rows.find((x) => x.patient === id && x.name === 'Golden Hour');
     goTo('commander'); renderCommander();
     const panel = document.getElementById('cmd-watchdogs').textContent;
     const firstRowRed = document.querySelector('#cmd-watchdogs .watchdog-row')?.classList.contains('red');
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { demo, card, firstRowRed, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { demo, card, firstRowRed, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
   assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו לפחות מהרישום'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
+  assert(r.board11.includes('לכוד לפחות 65 דק׳'), `rescue board: a lower-limit entrapment time says "לפחות": ${r.board11.slice(0, 160)}`);
+  assert(r.g15 && r.g15.detail.startsWith('85 דק׳') && r.x15 === 85, `the site's official T0 (85 min, earlier than the incident's 70) counts for the golden hour and the extraction rule: ${JSON.stringify(r.g15)} / ${r.x15}`);
   assert(r.c14 && r.c14.state === 'red' && r.c14.detail.startsWith('אין גישה') && r.c14.detail.includes('70 דק׳'), `crush fires for "אין גישה" too: ${JSON.stringify(r.c14)}`);
   assert(r.extract.g6 === 70 && r.extract.g11Req === 'medic_present', `the 60-minute extraction rule runs on the incident's 70 minutes, not the entered 20: ${JSON.stringify(r.extract)}`);
   assert(r.extract.g11 === 50, `extraction rule: registered 50 min before a late T0 counts 50 (lower limit): ${JSON.stringify(r.extract)}`);
