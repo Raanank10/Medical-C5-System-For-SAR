@@ -20,7 +20,7 @@ RPC **can**:
 
 ## RCC — מ״פ חילוץ (Rescue Company Commander)
 
-Same tactical scope as RPC, rolled up across every platoon in their company: priority counts (urgent / not urgent / not yet sorted), trapped counts, and evac status per platoon, plus visibility into open resupply requests for the rescue company's own logistics (not medical resupply, which stays with חוג״ד/logistics).
+Same tactical scope as RPC, rolled up across every platoon in their company: priority counts (urgent / not urgent / not yet sorted), trapped counts, and evac status per platoon. No supply requests (owner 2026-11-29, V2.99.99): the screen used to list every open medical resupply request, not rescue logistics as intended, and a line like "חסמים x2" names a tourniquet. The screen no longer shows them; the server still lets rpc / rcc read `SUPPLY_REQUEST_*` events (`events_read_authenticated`, `database/074`/`096`) until a separate, owner-approved migration removes them.
 
 RCC has the same clinical-data restrictions (no triage colour, tourniquet, vitals, treatment or mechanism; identity is visible, same as RPC) and the same First Responder Quick Report and site-authority capabilities as RPC, scoped to the company instead of a single platoon.
 
