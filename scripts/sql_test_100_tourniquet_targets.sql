@@ -1,12 +1,12 @@
--- Local scenario test for database/100 (tourniquet row targeting and release limits).
+-- Local scenario test for database/100 + 101 (tourniquet row targeting and release limits).
 -- Runs on a THROWAWAY Postgres (16), never on the live project: it builds a minimal stub schema
--- (events, tourniquets, watchdog_alerts) in public, loads database/100, and checks 28 scenarios.
+-- (events, tourniquets, watchdog_alerts) in public, loads database/100 and 101, and checks the scenarios.
 -- Synthetic data only.
 --
 --   psql -d <throwaway db> -v ON_ERROR_STOP=1 -f scripts/sql_test_100_tourniquet_targets.sql
 --
 -- The live check after applying is a rolled-back transaction per role (docs/RLS_AUDIT_v1.md).
--- Expected result: the last line reads 28/28.
+-- Expected result: the last line reads N/N (every check passed).
 --
 -- It DROPS the public and app schemas. The guard below stops it on any database that has the real
 -- schema (profiles or incidents); never point it at the live project.
@@ -26,6 +26,7 @@ create function silence_resolved_watchdogs_for_event(uuid) returns void language
 do $$ begin create role anon; exception when others then null; end $$;
 do $$ begin create role authenticated; exception when others then null; end $$;
 \ir ../database/100_tourniquet_row_targeting_and_release_limits.sql
+\ir ../database/101_tourniquet_limits_named_releases_only.sql
 create trigger trg_project_tourniquet_events after insert on events for each row execute function project_tourniquet_events();
 create trigger trg_project_tourniquet_followups after insert on events for each row execute function project_tourniquet_followups();
 \set ON_ERROR_STOP 0
@@ -58,7 +59,8 @@ select chk('...and that resolves the earlier refusal flags for A1', flag('c1') |
 -- P2: legacy (no key) release, judged per row
 select ev('20000000-0000-4000-8000-000000000002','medic','TOURNIQUET_APPLIED','{"limb":"left_arm","application_time":"2026-11-29T08:00:00Z"}','A','p2a','2026-11-29T08:00:00Z');
 select ev('20000000-0000-4000-8000-000000000002','medic','TOURNIQUET_APPLIED','{"limb":"left_arm","application_time":"2026-11-29T09:30:00Z"}','A','p2b','2026-11-29T09:30:00Z');
-select chk('legacy conversion by medic at 10:15: older row (2h15) kept, newer (45m) released', ev('20000000-0000-4000-8000-000000000002','medic','TOURNIQUET_RELEASED','{"limb":"left_arm","reason":"converted_direct_pressure"}','A','p2c','2026-11-29T10:15:00Z') || '/' || act('p2a') || '/' || act('p2b') || '/' || flag('p2c'),'logged/true/false/TOURNIQUET_CONVERSION_PAST_LIMIT');
+-- 101: an unnamed (by-limb) release is one event for several actions; not judged per row.
+select chk('legacy conversion by medic at 10:15 (rows 2h15 and 45m): both released, no flag (101)', ev('20000000-0000-4000-8000-000000000002','medic','TOURNIQUET_RELEASED','{"limb":"left_arm","reason":"converted_direct_pressure"}','A','p2c','2026-11-29T10:15:00Z') || '/' || act('p2a') || '/' || act('p2b') || '/' || flag('p2c'),'logged/false/false/none');
 select chk('legacy conversion by physician at 11:00 releases the remaining row', ev('20000000-0000-4000-8000-000000000002','physician','TOURNIQUET_RELEASED','{"limb":"left_arm","reason":"converted_direct_pressure"}','A','p2d','2026-11-29T11:00:00Z') || '/' || act('p2a'),'logged/false');
 -- P3: unknown time, unmatched key, malformed key
 select ev('30000000-0000-4000-8000-000000000003','medic','TOURNIQUET_APPLIED','{"limb":"left_leg","application_time":"2026-11-29T10:00:00Z"}','A','p3a','2026-11-29T10:00:00Z');
@@ -84,7 +86,36 @@ select ev('50000000-0000-4000-8000-000000000005','medic','TOURNIQUET_LIMB_RECORD
 select chk('keyed limb fix moves only p5b', (select string_agg(t.limb, ',' order by e.local_event_id) from tourniquets t join events e on e.id=t.applied_event_id where t.patient_id='50000000-0000-4000-8000-000000000005'),'unknown,left_leg');
 select ev('50000000-0000-4000-8000-000000000005','medic','TOURNIQUET_LIMB_RECORDED','{"limb":"right_arm","previous_limb":"unknown","application_time":"2026-11-29T10:00:00Z"}','A','p5d','2026-11-29T10:04:00Z');
 select chk('legacy limb fix still works', (select string_agg(t.limb, ',' order by e.local_event_id) from tourniquets t join events e on e.id=t.applied_event_id where t.patient_id='50000000-0000-4000-8000-000000000005'),'right_arm,left_leg');
-select chk('every flagged release is still in the event log', (select count(*)::text from events where local_event_id in ('c1','c2','p2c','p3b','p4d','p4g','p4h')),'7');
+select chk('every judged release is still in the event log', (select count(*)::text from events where local_event_id in ('c1','c2','p2c','p3b','p4d','p4g','p4h')),'7');
+-- P6 (101): today's client flows, no row names
+create or replace function ap(p_pat text, p_limb text, p_leid text, p_at timestamptz, p_dev text default 'A') returns text language sql as $$
+  select ev(p_pat::uuid,'medic','TOURNIQUET_APPLIED',jsonb_build_object('limb',p_limb,'application_time',p_at),p_dev,p_leid,p_at) $$;
+select ap('60000000-0000-4000-8000-000000000006','right_leg','p6a','2026-11-29T08:00:00Z');
+select ap('60000000-0000-4000-8000-000000000006','right_leg','p6b','2026-11-29T08:20:00Z');
+select chk('TQ1 converted at 110 min (nothing sent), TQ2 at 130: one by-limb release frees both', ev('60000000-0000-4000-8000-000000000006','medic','TOURNIQUET_RELEASED','{"limb":"right_leg","reason":"converted_direct_pressure"}','A','p6c','2026-11-29T10:10:00Z') || '/' || act('p6a') || '/' || act('p6b') || '/' || flag('p6c'),'logged/false/false/none');
+select ap('60000000-0000-4000-8000-000000000006','left_arm','p6d','2026-11-29T08:00:00Z');
+select chk('unnamed typo-cancel after 30 min: released, as the phone shows', ev('60000000-0000-4000-8000-000000000006','medic','TOURNIQUET_RELEASED','{"limb":"left_arm","reason":"entry_cancelled"}','A','p6e','2026-11-29T08:30:00Z') || '/' || act('p6d'),'logged/false');
+select ap('60000000-0000-4000-8000-000000000006','left_leg','p6f','2026-11-29T08:00:00Z');
+select chk('unnamed release by cc: still refused on role', ev('60000000-0000-4000-8000-000000000006','cc','TOURNIQUET_RELEASED','{"limb":"left_leg","reason":"converted_direct_pressure"}','C','p6g','2026-11-29T08:30:00Z') || '/' || act('p6f') || '/' || flag('p6g'),'logged/true/TOURNIQUET_RELEASE_ROLE');
+-- P7: limits at the boundary, named releases (one patient per tourniquet)
+create or replace function bnd(p_n int, p_role user_role, p_reason text, p_gap interval) returns text language plpgsql as $$
+declare v_pat uuid := ('70000000-0000-4000-8000-' || lpad(p_n::text, 12, '0'))::uuid; v_at timestamptz := '2026-11-29T08:00:00Z';
+begin
+  perform ap(v_pat::text, 'right_arm', 'bd' || p_n, v_at);
+  return ev(v_pat, p_role, 'TOURNIQUET_RELEASED', jsonb_build_object('limb','right_arm','reason',p_reason,'tourniquet_applied_local_event_id','bd' || p_n,'tourniquet_applied_device_id','A'), 'X', 'bdx' || p_n, v_at + p_gap)
+         || '/' || act('bd' || p_n) || '/' || flag('bdx' || p_n);
+end $$;
+select chk('medic at exactly 120:00: allowed', bnd(1,'medic','converted_direct_pressure','120 minutes'),'logged/false/none');
+select chk('medic at 120:01: refused', bnd(2,'medic','converted_direct_pressure','120 minutes 1 second'),'logged/true/TOURNIQUET_CONVERSION_PAST_LIMIT');
+select chk('pc at 120:01: refused', bnd(3,'pc','converted_direct_pressure','120 minutes 1 second'),'logged/true/TOURNIQUET_CONVERSION_PAST_LIMIT');
+select chk('admin at exactly 6:00: allowed', bnd(4,'admin','converted_direct_pressure','6 hours'),'logged/false/none');
+select chk('physician at 6:00:01: refused', bnd(5,'physician','converted_direct_pressure','6 hours 1 second'),'logged/true/TOURNIQUET_CONVERSION_PAST_LIMIT');
+select chk('paramedic at 6:00:01: refused', bnd(6,'paramedic','converted_direct_pressure','6 hours 1 second'),'logged/true/TOURNIQUET_CONVERSION_PAST_LIMIT');
+select chk('typo-cancel at exactly 10:00: allowed', bnd(7,'medic','entry_cancelled','10 minutes'),'logged/false/none');
+select chk('typo-cancel at 10:01: refused', bnd(8,'medic','entry_cancelled','10 minutes 1 second'),'logged/true/TOURNIQUET_CANCEL_WINDOW_PASSED');
+select chk('typo-cancel from a clock 4 min behind: allowed', bnd(9,'paramedic','entry_cancelled','-4 minutes'),'logged/false/none');
+select chk('typo-cancel from a clock 6 min behind: refused (101)', bnd(10,'paramedic','entry_cancelled','-6 minutes'),'logged/true/TOURNIQUET_CLOCK_BEHIND');
+select chk('conversion from a clock 6 min behind the application: refused (101)', bnd(11,'physician','converted_direct_pressure','-6 minutes'),'logged/true/TOURNIQUET_CLOCK_BEHIND');
 select chk('new functions: execute revoked from anon/authenticated', (select count(*)::text from pg_proc p where p.pronamespace='app'::regnamespace and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('anon', p.oid, 'execute'))),'0');
 select n, case when got = want then 'PASS' else 'FAIL' end res, label, case when got = want then '' else 'got ' || got || ' want ' || want end from r order by n;
 select count(*) filter (where got = want) || '/' || count(*) passed from r;
