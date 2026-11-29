@@ -1,5 +1,6 @@
--- 100: tourniquet actions reach the one tourniquet they name, and the server refuses a release
--- past the sender's limit (WP-46, owner 2026-11-26 / 2026-11-28).
+-- 100: tourniquet actions reach the one tourniquet they name, and the server does not release a
+-- tourniquet past the sender's limit: the event is logged, the tourniquet stays active, command is
+-- flagged (WP-46, owner 2026-11-26 / 2026-11-28 / 2026-11-29).
 --
 -- Why. project_tourniquet_events() applied TOURNIQUET_REASSESSMENT, TOURNIQUET_CONTEXT_UPDATED and
 -- TOURNIQUET_RELEASED to EVERY active tourniquet of that patient on that limb. Two tourniquets on
