@@ -1,7 +1,7 @@
--- 100: the rescue chain (rpc / rcc) reads no supply data (owner 2026-11-29).
+-- 102: the rescue chain (rpc / rcc) reads no supply data (owner 2026-11-29).
 --
 -- DRAFT, NOT APPLIED. Needs the owner's approval in the conversation before anything runs live.
--- Take the next free number from main right before merging (099 is held by the draft in #170).
+-- Take the next free number from main right before merging (099 is held by draft #170, 100-101 by #173).
 --
 -- Why. Owner 2026-11-29: supply is not information the RPC / RCC can act on, and it names
 -- clinical items (a tourniquet resupply, a tourniquet used on a patient). The screen stopped
