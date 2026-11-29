@@ -7,6 +7,15 @@
 --
 -- The live check after applying is a rolled-back transaction per role (docs/RLS_AUDIT_v1.md).
 -- Expected result: the last line reads 28/28.
+--
+-- It DROPS the public and app schemas. The guard below stops it on any database that has the real
+-- schema (profiles or incidents); never point it at the live project.
+\set ON_ERROR_STOP 1
+do $guard$ begin
+  if to_regclass('public.profiles') is not null or to_regclass('public.incidents') is not null then
+    raise exception 'REFUSING: this database has the real schema (profiles/incidents). Use a throwaway Postgres.';
+  end if;
+end $guard$;
 
 drop schema if exists public cascade; drop schema if exists app cascade; create schema public;
 create type user_role as enum ('medic','paramedic','physician','pc','cc','admin','rpc','rcc','chamal','logistics_officer');
