@@ -200,6 +200,31 @@ assert.equal(
   rules.suggestedSweepColor({ breathing: "no", airwayOpened: true, breathingAfterAirway: "yes" }),
   "red",
 );
+// JumpSTART breathing bands for children under 8 (owner 2026-11-29): red below 15 or above 45.
+{
+  const okVitals = { bp_estimate: "radial", avpu: "A", spo2: 98 };
+  const child = { patientAge: 6 };
+  const adult = { patientAge: 30 };
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, child), "red");    // slow for a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, adult), "green"); // fine for an adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 14 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 15 }, child), "green"); // edge: 15 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, child), "green"); // normal toddler rate
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, adult), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 45 }, child), "green"); // edge: 45 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 46 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAgeGroup: "pediatric" }), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8 }), "green"); // 8 = adult (cutoff)
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "green");         // no patient = adult bands
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 0 }, child), "red");      // apnoea: same airway rule
+  const s = rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: child });
+  assert.equal(s.triage, "red");
+  assert.ok(s.reasons.some((r) => r.includes("ילד: 15-45")), `child reason names the band (got ${JSON.stringify(s.reasons)})`);
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: adult }).triage, "green");
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: child }).triage, "green"); // normal toddler rate
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: adult }).triage, "red");
+}
+
 // Breathing with no palpable pulse is profound shock or a missed pulse: red, never black (owner 2026-11-28).
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "red");
 assert.equal(rules.suggestedSweepColor({ perfusion: "absent" }), "red"); // breathing not yet checked

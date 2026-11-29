@@ -485,7 +485,7 @@ Reason is mandatory and logged to the Conflict Log.
 
 JumpSTART activates when the Pediatric flag is set.
 
-As built (owner 2026-11-29, WP-46): the app has no paediatric rule of its own. Children follow the adult MSTART rule, including the adult breathing-rate bands (10-30); the paediatric bands below are not implemented.
+As built (owner 2026-11-29, WP-46): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART. Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site.
 
 Algorithm support:
 

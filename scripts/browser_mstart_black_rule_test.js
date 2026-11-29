@@ -7,6 +7,10 @@
 // 4. Immediate screen (first patient screen): "לא נושם" is red and asks to open the airway and
 //    recheck; black only for "לא נושם אחרי פתיחה"; "נושם אחרי פתיחה" is red and breathing; tapping
 //    AW alone does not make a not-breathing casualty black or breathing.
+// 6. Every path to black asks 2/2 (owner 2026-11-29): one tap leaves the casualty as they were,
+//    cancel too, two confirmations make them black/deceased. Sweep "אשר חשד", sweep override,
+//    patient-screen override, immediate screen save.
+// 7. Children (JumpSTART, owner 2026-11-29): the patient-flow suggestion uses 15-45.
 // 5. Vitals sheet: a red casualty re-counted at 0 raises a deterioration ("לא נושם — פתח נתיב
 //    אוויר"), and a black casualty gets no "black -> red" recommendation from vitals.
 // No JumpSTART rescue breaths for children (owner 2026-11-29): covered in tests/domain-rules.test.js.
@@ -101,6 +105,88 @@ async function flowRateZeroSuggestsRed(browser) {
   assert(r.triage === 'red', `rate 0 without airway must preselect red (got ${r.triage})`);
   assert(!r.blackSelected, 'black must not be preselected for rate 0 without airway');
   assert(!r.panicVisible, 'the black confirmation must not open by itself');
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
+async function blackNeedsTwoConfirmations(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(() => {
+    const modalOpen = () => !document.getElementById('panic-confirm-modal').classList.contains('hidden');
+    const sweepCasualty = () => {
+      goTo('sweep');
+      startSweepCasualtyMarker();
+      const p = activeSweepPatient();
+      p.mstart.walking = 'no'; p.mstart.breathing = 'yes'; p.mstart.perfusion = 'radial_strong'; p.mstart.avpu = 'V';
+      syncPatientFromSweep(p);
+      return p;
+    };
+    const out = {};
+    const paths = {
+      sweepOverride: (p) => overrideSweepColor('black'),
+      sweepConfirm: (p) => { p.mstart.breathing = 'no'; p.mstart.airwayOpened = true; p.mstart.breathingAfterAirway = 'no'; confirmSuspectedNotSalvageable(); },
+      patientOverride: (p) => { activeSweepPatientId = null; manualTriageOverride(p.id, 'black'); },
+    };
+    for (const [name, act] of Object.entries(paths)) {
+      const a = sweepCasualty();
+      const before = { triage: a.triage, status: a.patientStatus };
+      act(a);
+      out[name] = { oneTapModal: modalOpen(), oneTapStatus: a.patientStatus, before };
+      cancelPanicAction();
+      out[name].afterCancel = { triage: a.triage, status: a.patientStatus };
+      const b = sweepCasualty();
+      act(b);
+      confirmPanicAction(); confirmPanicAction();
+      out[name].afterTwo = { triage: b.triage, status: b.patientStatus };
+    }
+    // immediate screen: "לא נושם" -> "לא נושם אחרי פתיחה" -> save
+    siteData.name = siteData.name || 'אתר תרגול';
+    const imm = () => {
+      startNewPatient('quick'); state.immediate = {};
+      [...document.querySelectorAll('#immediate-breathing-grid .tap-btn')].find((x) => x.innerText.trim() === 'לא נושם').click();
+      [...document.querySelectorAll('#immediate-airway-prompt .tap-btn')].find((x) => x.innerText.trim() === 'לא נושם אחרי פתיחה').click();
+    };
+    imm();
+    const countBefore = patients.length;
+    saveImmediateCasualtyAndContinue();
+    out.immediate = { oneTapModal: modalOpen(), savedAfterOneTap: patients.length !== countBefore };
+    cancelPanicAction();
+    out.immediate.savedAfterCancel = patients.length !== countBefore;
+    imm();
+    saveImmediateCasualtyAndContinue();
+    confirmPanicAction(); confirmPanicAction();
+    out.immediate.savedAfterTwo = patients.length > countBefore;
+    return out;
+  });
+  for (const name of ['sweepOverride', 'sweepConfirm', 'patientOverride']) {
+    const x = r[name];
+    assert(x.oneTapModal, `${name}: one tap must open the 2/2 confirmation (got ${JSON.stringify(x)})`);
+    assert(x.oneTapStatus !== 'deceased', `${name}: one tap must not make the casualty deceased (got ${JSON.stringify(x)})`);
+    assert(x.afterCancel.status === x.before.status && x.afterCancel.triage === x.before.triage, `${name}: cancel must leave colour and status as they were (got ${JSON.stringify(x)})`);
+    assert(x.afterTwo.triage === 'black' && x.afterTwo.status === 'deceased', `${name}: 2/2 must make the casualty black/deceased (got ${JSON.stringify(x)})`);
+  }
+  assert(r.immediate.oneTapModal && !r.immediate.savedAfterOneTap && !r.immediate.savedAfterCancel, `immediate: one tap / cancel must not save a black casualty (got ${JSON.stringify(r.immediate)})`);
+  assert(r.immediate.savedAfterTwo, `immediate: 2/2 must save the casualty (got ${JSON.stringify(r.immediate)})`);
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
+async function childBreathingBand(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(() => {
+    const run = (age, rr) => {
+      startNewPatient('extended');
+      state.patientAge = age; state.patientAgeGroup = age < 8 ? 'pediatric' : 'adult';
+      flowVitals = { ...EMPTY_VITALS, rr, pulse: 100, spo2: 98, avpu: 'A', bp_estimate: 'radial_strong' };
+      showMstartSuggestion();
+      return { triage: state.triage, text: document.getElementById('triage-suggestion-text').innerText };
+    };
+    return { child12: run(6, 12), adult12: run(30, 12), child36: run(3, 36), adult36: run(30, 36) };
+  });
+  assert(r.child12.triage === 'red' && r.child12.text.includes('15-45'), `a 6-year-old at 12 must be red with the child band (got ${JSON.stringify(r.child12)})`);
+  assert(r.adult12.triage !== 'red', `an adult at 12 is not red by rate (got ${JSON.stringify(r.adult12)})`);
+  assert(r.child36.triage !== 'red', `a 3-year-old at 36 is not red by rate (got ${JSON.stringify(r.child36)})`);
+  assert(r.adult36.triage === 'red', `an adult at 36 is red (got ${JSON.stringify(r.adult36)})`);
   assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
   await context.close();
 }
@@ -263,7 +349,9 @@ async function vitalsRecheck(browser) {
     await quickModeAirwayNote(browser);
     await immediateScreenAirwayRecheck(browser);
     await vitalsRecheck(browser);
-    console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals');
+    await blackNeedsTwoConfirmations(browser);
+    await childBreathingBand(browser);
+    console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals, every path to black needs 2/2, children use 15-45');
   } finally {
     await browser.close();
   }
