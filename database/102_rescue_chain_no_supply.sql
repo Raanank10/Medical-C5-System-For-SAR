@@ -1,7 +1,8 @@
 -- 102: the rescue chain (rpc / rcc) reads no supply data (owner 2026-11-29).
 --
--- DRAFT, NOT APPLIED. Needs the owner's approval in the conversation before anything runs live.
--- Take the next free number from main right before merging (099 is held by draft #170, 100-101 by #173).
+-- Owner approved 2026-12-10 in the conversation; applied live 2026-12-10 with apply_migration as
+-- 102_rescue_chain_no_supply. Base re-read live the same day: unchanged since 2026-11-29 (md5 of each
+-- policy and function body compared). 099 is held by draft #170, 100-101 by #173.
 --
 -- Why. Owner 2026-11-29: supply is not information the RPC / RCC can act on, and it names
 -- clinical items (a tourniquet resupply, a tourniquet used on a patient). The screen stopped
@@ -28,7 +29,6 @@
 -- pullSupplyRequestQueue returns on error, pullAllIncidentAlertData's query() returns null,
 -- pullIncidentInventory keeps the old rows. Nothing in the rescue screens reads them since #171.
 
-begin;
 
 -- 1. events: the rpc / rcc allowlist without the four SUPPLY_REQUEST_* types. Built from the live
 --    expression of 2026-11-29 (identical to database/096); only that list changes.
@@ -126,4 +126,3 @@ begin
 end;
 $function$;
 
-commit;
