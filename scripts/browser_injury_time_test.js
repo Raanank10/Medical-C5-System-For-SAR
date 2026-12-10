@@ -390,6 +390,17 @@ async function checkFile(browser, file) {
   const table = ((await cc.page.textContent('.aar-table')) || '').replace(/\s+/g, ' ');
   assert(box.includes('אחרי 60 דק׳ 1') && box.includes('חציון 72 דק׳') && table.includes('מפציעה עד מסירה') && table.includes('72'),
     `${rel}: the stored report shows golden-hour figures (got "${box}" / "${table}")`);
+  // A version built after database/099 (owner 2026-11-27/28): figures from the earliest start,
+  // labelled so, with each row's start source; a version from before 099 keeps "מפציעה" (above).
+  await cc.page.evaluate((r) => { _incidentReports = r; _incidentReportVersion = 1; renderIncidentReport(); }, report({ basis: 'earliest_start_to_handover', start_from_alert: 1, start_from_opened: 0, start_from_entered: 0, start_from_registration: 1, start_unknown: 0, injury_time_entered: 1, injury_time_estimated: 1, handed_over_within_60: 0, handed_over_after_60: 2,
+    median_minutes_injury_to_handover: 80, red_median_minutes_injury_to_handover: 80, median_minutes_start_to_handover: 80, red_median_minutes_start_to_handover: 80, not_handed_over_past_60: 0,
+    patient_rows: [{ visual_id: 'P001', triage: 'red', injury_time_source: 'entered', start_source: 'alert', minutes_injury_to_handover: 80, minutes_start_to_handover: 80 }] }));
+  const box099 = ((await cc.page.textContent('#aar-golden-hour')) || '').replace(/\s+/g, ' ');
+  const table099 = ((await cc.page.textContent('.aar-table')) || '').replace(/\s+/g, ' ');
+  assert(box099.includes('מתחילת האירוע עד מסירה') && !box099.includes('מפציעה עד מסירה') && box099.includes('לפחות מהרישום 1') && box099.includes('אחרי 60 דק׳ 2'),
+    `${rel}: a report built after 099 is labelled from the incident start, with start sources (got "${box099}")`);
+  assert(table099.includes('מתחילת האירוע עד מסירה') && table099.includes('80') && table099.includes('(מההתראה)'),
+    `${rel}: a report built after 099 labels its rows by start source (got "${table099}")`);
   await cc.page.evaluate((r) => { _incidentReports = r; renderIncidentReport(); }, report(null));
   assert(((await cc.page.textContent('#aar-golden-hour')) || '').includes('לא נכלל בגרסה זו'), `${rel}: an older report says it has no golden-hour part`);
 
