@@ -1753,7 +1753,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
       </div>
       <div class="field-label" style="margin-top:12px">קצב נשימה (RR) — בחירה מהירה בשטח</div>
       <div class="tap-grid tap-grid-4" id="rr-bracket-grid" style="margin-bottom:12px">
-        <button class="tap-btn triage-black" onclick="setVitalRR(this,0)">0<br><span style="font-size:11px;color:var(--muted)">דום נשימה</span></button>
+        <button class="tap-btn triage-red" onclick="setVitalRR(this,0)">0<br><span style="font-size:11px;color:var(--muted)">לא נושם — פתח נ״א</span></button>
         <button class="tap-btn triage-red" onclick="setVitalRR(this,9)">&lt;10<br><span style="font-size:11px;color:var(--muted)">איטי מאוד</span></button>
         <button class="tap-btn" onclick="setVitalRR(this,16)">10-30<br><span style="font-size:11px;color:var(--muted)">תקין</span></button>
         <button class="tap-btn triage-red" onclick="setVitalRR(this,35)">&gt;30<br><span style="font-size:11px;color:var(--muted)">מהיר</span></button>
@@ -3285,7 +3285,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return "yellow";
   }
 
-  function detectDeterioration(prev = {}, next = {}) {
+  function detectDeterioration(prev = {}, next = {}, patient) {
     const flags = [];
     if (next.spo2 && prev.spo2 && next.spo2 <= prev.spo2 - 5) {
       flags.push(`⬇ SpO₂ ${prev.spo2}→${next.spo2}%`);
@@ -3301,8 +3301,13 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     // missed breath is 2/min; 8 is four extra breaths in 30 s, past counting noise. 21+ is where the
     // NEWS2 score starts (21-24 scores 2, 25+ scores 3). A rise that ends at 20 or below (10 -> 18)
     // is a return towards normal, not a deterioration. Above 30 the casualty is red anyway (MSTART).
+    // Children under 8 (JumpSTART band 15-45 is the adult 10-30 times 1.5, owner 2026-12-10): the
+    // same rule scaled by 1.5, a rise of 12/min or more ending at 32 or above.
+    const child = patient && isPediatricPatient(patient);
+    const riseMin = child ? RR_RISE_FLAG_PER_MIN_CHILD : RR_RISE_FLAG_PER_MIN;
+    const floor = child ? RR_RISE_FLAG_FLOOR_CHILD : RR_RISE_FLAG_FLOOR;
     if (Number.isFinite(next.rr) && Number.isFinite(prev.rr) && prev.rr > 0
-        && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= RR_RISE_FLAG_FLOOR) {
+        && next.rr - prev.rr >= riseMin && next.rr >= floor) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
     }
     // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
@@ -3315,6 +3320,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
+  const RR_RISE_FLAG_PER_MIN_CHILD = 12;
+  const RR_RISE_FLAG_FLOOR_CHILD = 32;
 
   function isRoutineAlert(patient, nowMs = Date.now()) {
     return isVitalsOverdue(patient, nowMs);
@@ -5269,9 +5276,10 @@ let modalSpo2Unavailable = false;
 // Range buttons on the patient flow's vitals screen record the range itself, never a stand-in
 // number (owner, 2026-10-23: "10-30" used to record 16, "60-100" 80). A range is used for triage but
 // is not an exact count, so it does not complete a full set.
-const RR_RANGES = {9:'<10', 16:'10-30', 35:'>30'};
+// Child quick buttons (JumpSTART bands, owner 2026-12-10) set 12 / 30 / 50: kept as a range too.
+const RR_RANGES = {9:'<10', 16:'10-30', 35:'>30', 12:'<15', 30:'15-45', 50:'>45'};
 const PULSE_RANGES = {50:'<60', 80:'60-100', 110:'101-120', 135:'>120'};
-const RR_RANGE_FOR_TRIAGE = {'<10':9, '10-30':16, '>30':35};
+const RR_RANGE_FOR_TRIAGE = {'<10':9, '10-30':16, '>30':35, '<15':12, '15-45':30, '>45':50};
 function triageVitalsFromFlow(){
   const v={...flowVitals};
   if(v.rr==null && v.rr_range) v.rr=RR_RANGE_FOR_TRIAGE[v.rr_range]??null;
@@ -8118,6 +8126,14 @@ function showRoleDrilldown(key){
 // in care and below not-yet-sorted, whatever else is recorded (owner, 2026-10-23). The server's
 // get_rescue_patient_board() applies the same rule (database/074).
 function isDeceasedForEvac(p={}){ return p.patientStatus==='deceased' || triageKey(p.triage)==='black'; }
+// Breathing at risk for the evacuation order: adults below 8 or above 30, children under 8 below 15
+// or above 45 (JumpSTART, owner 2026-12-10), and a counted 0 (WP-46; it was read as 16 before).
+function rrAtRiskForEvac(p){
+  const rr=p.vitals?.rr;
+  if(!Number.isFinite(rr)) return false;
+  if(rr===0) return true;
+  return C5Rules.isPediatricPatient(p) ? (rr<15 || rr>45) : (rr<8 || rr>30);
+}
 function evacuationPriorityRank(p){
   if(isDeceasedForEvac(p)) return {rank:5, reason:'נפטר — אחרון בסדר הפינוי', tqMin:null, tqRemaining:null};
   const tqMin=p.tourniquet?.appliedAt ? Math.floor((Date.now()-p.tourniquet.appliedAt)/60000) : null;
@@ -8125,7 +8141,7 @@ function evacuationPriorityRank(p){
   let rank=4, reason='מעקב רגיל';
   if(tqMin!==null && tqRemaining<45){ rank=0; reason=`חסם פעיל · נותרו ${tqRemaining} דק׳ לחלון 120`; }
   else if(tqMin!==null){ rank=1; reason=`חסם פעיל · ${tqMin} דק׳ מתוך 120`; }
-  else if(p.triage==='red' && (['P','U'].includes(p.vitals?.avpu) || (p.txHistory||[]).some(tx=>String(tx.text||'').includes('נתיב אוויר')) || Number(p.vitals?.rr||16)>30 || Number(p.vitals?.rr||16)<8)){ rank=2; reason='אדום · הכרה/נשימה/נתיב אוויר בסיכון'; }
+  else if(p.triage==='red' && (['P','U'].includes(p.vitals?.avpu) || (p.txHistory||[]).some(tx=>String(tx.text||'').includes('נתיב אוויר')) || rrAtRiskForEvac(p))){ rank=2; reason='אדום · הכרה/נשימה/נתיב אוויר בסיכון'; }
   else if(p.triage==='yellow' && ['observing','stabilizing'].includes(p.patientStatus)){ rank=3; reason='צהוב מיוצב'; }
   return {rank, reason, tqMin, tqRemaining};
 }
@@ -9810,7 +9826,7 @@ function goTo(screen){
   }
   if(screen==='step2')     { const b=document.querySelector('#screen-step2 .btn-back'); if(b) b.setAttribute('onclick', `goTo('${state.triage==='black'?'step5':state.flowMode==='quick'?'step6':'step7'}')`); }
   if(screen==='step3')     { const b=document.querySelector('#screen-step3 .btn-back'); if(b) b.setAttribute('onclick', "goTo('step1')"); }
-  if(screen==='step4')     { setVitalsModeView(); setDeviceLabels(); checkStep4(); }
+  if(screen==='step4')     { setVitalsModeView(); setDeviceLabels(); renderRrBracketGrid(); checkStep4(); }
   if(screen==='step5')     showMstartSuggestion();
   if(screen==='step7')     { applyMarchUpdateChrome(); renderTourniquetReminder(); renderLocalStockPanel(); updatePediatricTreatmentUi(); resetMarchOpenLetter(); renderMarchProgress(); setDeviceLabels(); checkStep7(); }
   if(screen==='step8')     renderSummary();
@@ -10346,6 +10362,18 @@ function startSweepCasualtyMarker(){
   saveDemoState();
   renderMstartSweep();
   if(document.getElementById('screen-commander')?.classList.contains('active')) renderCommander();
+}
+// Sweep age (owner 2026-12-10): מבוגר / ילד / תינוק, same bands as the full form (AGE_BAND_*), so
+// the child breathing bands, warnings and dose guard apply on this phone. Not yet sent to the
+// server: database/093 reads the age only from the create event, which the sweep sends on its
+// first tap (pending an owner-approved server change).
+function setSweepAgeBand(band){
+  const p=activeSweepPatient(); if(!p || !AGE_BAND_TO_GROUP[band]) return;
+  p.patientAgeBand=band;
+  p.patientAgeGroup=AGE_BAND_TO_GROUP[band];
+  p.patientAge=AGE_BAND_DEFAULT_AGE[band];
+  saveDemoState();
+  renderMstartSweep();
 }
 function activeSweepPatient(){
   return patients.find(p=>p.id===activeSweepPatientId) || null;
@@ -11222,6 +11250,8 @@ function renderMstartSweep(){
       ${autoChips?`<div style="margin-bottom:12px">${autoChips}</div>`:''}
       ${p.sweepWarning?`<div class="sweep-warning">${p.sweepWarning}</div>`:''}
       ${p.tourniquetTriageNote?`<div class="sweep-warning">${p.tourniquetTriageNote}</div>`:''}
+      <div class="field-label">גיל</div>
+      <div class="tap-grid tap-grid-3" id="sweep-age-grid" style="margin-bottom:12px">${['adult','child','infant'].map(b=>`<button class="tap-btn ${p.patientAgeBand===b?'selected':''}" onclick="setSweepAgeBand('${b}')">${{adult:'מבוגר',child:'ילד',infant:'תינוק'}[b]}</button>`).join('')}</div>
       <div class="field-label">הולך?</div>
       <div class="tap-grid tap-grid-2" style="margin-bottom:12px">${btn('walking','yes','הולך','triage-green')}${btn('walking','no','לא הולך')}</div>
       <div class="field-label">נשימה</div>
@@ -11278,8 +11308,8 @@ function tourniquetRecordFromState(){
   }
   return null;
 }
-function detectDeterioration(prev,next){
-  return C5Rules.detectDeterioration(prev,next);
+function detectDeterioration(prev,next,patient){
+  return C5Rules.detectDeterioration(prev,next,patient);
 }
 function minutesUntilEscalation(alert){
   if(!alert?.escalatesTo || !alert.escalateAfterMin) return null;
@@ -12576,7 +12606,7 @@ function openPatient(id){
     ${patientTourniquetFixHtml(p)}
     <div class="summary-card">
       <div style="font-weight:700;font-size:14px;margin-bottom:12px">מגמת מדדים</div>
-      ${buildTrendChart(p.vitalsHistory)}
+      ${buildTrendChart(p.vitalsHistory, p)}
     </div>
     ${ageBandOf(p)==='elderly'?`<div class="summary-card" style="border-color:var(--orange);background:rgba(255,107,53,0.08)"><div style="font-weight:700;font-size:12px;color:var(--orange)">⚠ קשיש</div><div style="font-size:12px;margin-top:3px">מדדים תקינים לא שוללים הלם — פרפוזיה עלולה להיפגע ללא עלייה בדופק (חוסמי בטא, שינויים אוטונומיים). אל תסתמך על דופק/לחץ דם תקינים לבד.</div></div>`:''}
     <div class="summary-card">
@@ -13123,7 +13153,7 @@ function renderGaugeArc({value, min, max, zones, needleColor, size=92, label, va
     ${label?`<div style="font-size:${valueSize>16?12:10}px;color:var(--muted)">${label}</div>`:''}
   </div>`;
 }
-function buildTrendChart(history){
+function buildTrendChart(history, patient){
   if(!history||history.length<1) return '<div style="color:var(--muted);font-size:12px;text-align:center;padding:12px 0">אין מדידות עדיין</div>';
   const fmt=t=>{const d=new Date(t);return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');};
   if(history.length<2) return `<div style="color:var(--muted);font-size:12px;text-align:center;padding:8px 0">נדרשות לפחות 2 מדידות לגרף</div>${buildVitalsTable(history)}`;
@@ -13178,7 +13208,7 @@ function buildTrendChart(history){
   const rrNumbers = rrVals.map(([,v])=>v);
   const g3 = rrVals.length >= 2
     ? miniChart('נשימות (/דקה)', '#f4a261', rrVals,
-        Math.min(...rrNumbers), Math.max(...rrNumbers), 30, '30')
+        Math.min(...rrNumbers), Math.max(...rrNumbers), ...(C5Rules.isPediatricPatient(patient||{}) ? [45, '45'] : [30, '30'])) // child band top (WP-46)
     : `<div style="color:var(--muted);font-size:11px;margin-bottom:12px;font-family:var(--mono)">נשימות — אין נתונים מספיקים</div>`;
 
   return g1 + g2 + g3 + buildVitalsTable(history);
@@ -13952,6 +13982,20 @@ function showMstartSuggestion(){
 // ═══════════════════════════════════════════════
 //  COUNT-BASED VITALS
 // ═══════════════════════════════════════════════
+// Quick breathing buttons follow the casualty's band (owner 2026-12-10): adults <10 / 10-30 / >30,
+// children under 8 <15 / 15-45 / >45 (JumpSTART). The value each sets sits inside its band.
+function renderRrBracketGrid(){
+  const grid=document.getElementById('rr-bracket-grid'); if(!grid) return;
+  const child=C5Rules.isPediatricPatient(state||{});
+  const [lo,hi,slow,ok,fast]=child?[15,45,12,30,50]:[10,30,9,16,35];
+  const sub=t=>`<br><span style="font-size:11px;color:var(--muted)">${t}</span>`;
+  const btns=grid.querySelectorAll('.tap-btn');
+  if(btns.length!==4) return;
+  btns[1].setAttribute('onclick',`setVitalRR(this,${slow})`); btns[1].innerHTML=`&lt;${lo}${sub(child?'איטי לילד':'איטי מאוד')}`;
+  btns[2].setAttribute('onclick',`setVitalRR(this,${ok})`);   btns[2].innerHTML=`${lo}-${hi}${sub(child?'תקין לילד':'תקין')}`;
+  btns[3].setAttribute('onclick',`setVitalRR(this,${fast})`); btns[3].innerHTML=`&gt;${hi}${sub(child?'מהיר לילד':'מהיר')}`;
+  grid.dataset.band=child?'child':'adult';
+}
 function vitalRangeWarning(key, value, patient){
   if(value==null || value==='') return ''; // not counted / not measured: no value, no warning (Number(null) is 0)
   const v=Number(value);
@@ -14592,7 +14636,7 @@ async function saveModalVitals(){
   if(modalSpo2Unavailable){ obs.spo2={at:savedAt, src:'sheet', unavailable:true}; next.spo2_unavailable=true; }
 
   // ── Deterioration detection ──────────────────
-  const flags=detectDeterioration(prev,next);
+  const flags=detectDeterioration(prev,next,p);
   // WP-46: a counted 0 on a living casualty brings the alert back on every device, as a black
   // recommendation did before; a black / deceased casualty gets no apnoea flag.
   const apnoeaFlag='⛔ לא נושם — פתח נתיב אוויר ובדוק שוב';

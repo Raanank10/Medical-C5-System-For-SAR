@@ -276,6 +276,19 @@ assert.deepEqual(rules.detectDeterioration({ rr: 13 }, { rr: 21 }), ["⬆ נשי
 assert.deepEqual(rules.detectDeterioration({ rr: 28 }, { rr: 18 }), []);   // falling is not this flag
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: null }), []); // not counted this time
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // apnoea -> breathing: MSTART's call
+// Rising rate for children under 8 (owner 2026-12-10): the adult rule (rise 8, ending 21+) scaled
+// by 1.5 like the band, rise 12 ending 32+.
+{
+  const kid = { patientAge: 4 };
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 32 }, kid), ["⬆ נשימות 20→32"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 31 }, kid), []);  // rise 11
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 30 }, kid), []);  // ends below 32
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, kid), []);  // adult flag, normal for a child
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);           // adult unchanged
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAge: 30 }), ["⬆ נשימות 16→24"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 0 }, kid), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+}
+
 // WP-46: a newly counted rate of 0 is a deterioration (it no longer suggests black by itself).
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
 assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);

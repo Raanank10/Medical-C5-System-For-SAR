@@ -11,6 +11,9 @@
 //    cancel too, two confirmations make them black/deceased. Sweep "אשר חשד", sweep override,
 //    patient-screen override, immediate screen save.
 // 7. Children (JumpSTART, owner 2026-11-29): the patient-flow suggestion uses 15-45.
+// 8. Owner 2026-12-10: sweep age buttons (מבוגר / ילד / תינוק); the flow's quick breathing buttons,
+//    the evacuation order and the breathing chart follow the child band; a counted 0 ranks as
+//    breathing at risk; the "0" button is red.
 // 5. Vitals sheet: a red casualty re-counted at 0 raises a deterioration ("לא נושם — פתח נתיב
 //    אוויר"), and a black casualty gets no "black -> red" recommendation from vitals.
 // No JumpSTART rescue breaths for children (owner 2026-11-29): covered in tests/domain-rules.test.js.
@@ -230,6 +233,60 @@ async function childBreathingBand(browser) {
   await context.close();
 }
 
+async function childBandEverywhere(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(() => {
+    const out = {};
+    goTo('sweep');
+    startSweepCasualtyMarker();
+    const p = activeSweepPatient();
+    const ageBtn = (label) => [...document.querySelectorAll('#sweep-age-grid .tap-btn')].find((b) => b.innerText.trim() === label);
+    out.ageButtons = [...document.querySelectorAll('#sweep-age-grid .tap-btn')].map((b) => b.innerText.trim());
+    ageBtn('ילד').click();
+    out.child = { group: p.patientAgeGroup, band: p.patientAgeBand, selected: !!document.querySelector('#sweep-age-grid .tap-btn.selected') };
+    ageBtn('תינוק').click();
+    out.infant = { group: p.patientAgeGroup, band: p.patientAgeBand };
+    ageBtn('מבוגר').click();
+    out.adult = { group: p.patientAgeGroup, band: p.patientAgeBand };
+
+    // evacuation order
+    const rank = (age, rr) => evacuationPriorityRank({ triage: 'red', patientAge: age, patientAgeGroup: age < 8 ? 'pediatric' : 'adult', vitals: { rr, avpu: 'A' } }).rank;
+    out.evac = { child40: rank(5, 40), adult40: rank(30, 40), child12: rank(5, 12), adult12: rank(30, 12), adult0: rank(30, 0) };
+
+    // chart reference line
+    const hist = [{ t: Date.now() - 600000, rr: 20 }, { t: Date.now(), rr: 30 }];
+    out.chartChild = buildTrendChart(hist, { patientAge: 4 }).includes('>45<');
+    out.chartAdult = buildTrendChart(hist, { patientAge: 30 }).includes('>30<');
+
+    // the flow's quick breathing buttons
+    const labels = () => [...document.querySelectorAll('#rr-bracket-grid .tap-btn')].map((b) => b.innerText.replace(/\s+/g, ' ').trim());
+    startNewPatient('extended');
+    state.patientAge = 5; state.patientAgeGroup = 'pediatric'; state.patientAgeBand = 'child';
+    goTo('step4');
+    out.childBrackets = labels();
+    out.zeroIsRed = document.querySelector('#rr-bracket-grid .tap-btn').classList.contains('triage-red');
+    [...document.querySelectorAll('#rr-bracket-grid .tap-btn')][3].click();
+    out.childFastRange = flowVitals.rr_range;
+    out.childFastTriage = triageVitalsFromFlow().rr;
+    startNewPatient('extended');
+    goTo('step4');
+    out.adultBrackets = labels();
+    return out;
+  });
+  assert(JSON.stringify(r.ageButtons) === JSON.stringify(['מבוגר', 'ילד', 'תינוק']), `sweep age buttons (got ${JSON.stringify(r.ageButtons)})`);
+  assert(r.child.group === 'pediatric' && r.child.band === 'child' && r.child.selected, `sweep "ילד" (got ${JSON.stringify(r.child)})`);
+  assert(r.infant.group === 'pediatric' && r.infant.band === 'infant', `sweep "תינוק" (got ${JSON.stringify(r.infant)})`);
+  assert(r.adult.group === 'adult' && r.adult.band === 'adult', `sweep "מבוגר" (got ${JSON.stringify(r.adult)})`);
+  assert(r.evac.child40 !== 2 && r.evac.adult40 === 2 && r.evac.child12 === 2 && r.evac.adult12 !== 2 && r.evac.adult0 === 2, `evacuation order follows the band, 0 is at risk (got ${JSON.stringify(r.evac)})`);
+  assert(r.chartChild && r.chartAdult, `chart reference line 45 for a child, 30 for an adult (got ${r.chartChild}, ${r.chartAdult})`);
+  assert(r.childBrackets[1].startsWith('<15') && r.childBrackets[2].startsWith('15-45') && r.childBrackets[3].startsWith('>45'), `child quick buttons (got ${JSON.stringify(r.childBrackets)})`);
+  assert(r.childFastRange === '>45' && r.childFastTriage > 45, `child ">45" is kept as the range ">45" and triaged above 45 (got ${r.childFastRange}, ${r.childFastTriage})`);
+  assert(r.zeroIsRed, 'the "0" quick button is red, not black');
+  assert(r.adultBrackets[1].startsWith('<10') && r.adultBrackets[2].startsWith('10-30') && r.adultBrackets[3].startsWith('>30'), `adult quick buttons back to adult (got ${JSON.stringify(r.adultBrackets)})`);
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
 async function quickModeAirwayNote(browser) {
   const { context, page, errors } = await freshPage(browser);
   const text = await page.evaluate(() => {
@@ -390,7 +447,8 @@ async function vitalsRecheck(browser) {
     await vitalsRecheck(browser);
     await blackNeedsTwoConfirmations(browser);
     await childBreathingBand(browser);
-    console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals, every path to black needs 2/2, children use 15-45');
+    await childBandEverywhere(browser);
+    console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals, every path to black needs 2/2, children use 15-45 (suggestion, warnings, quick buttons, deterioration, evacuation order, chart), sweep age buttons');
   } finally {
     await browser.close();
   }

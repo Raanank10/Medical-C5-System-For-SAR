@@ -446,7 +446,7 @@
     return "yellow";
   }
 
-  function detectDeterioration(prev = {}, next = {}) {
+  function detectDeterioration(prev = {}, next = {}, patient) {
     const flags = [];
     if (next.spo2 && prev.spo2 && next.spo2 <= prev.spo2 - 5) {
       flags.push(`⬇ SpO₂ ${prev.spo2}→${next.spo2}%`);
@@ -462,8 +462,13 @@
     // missed breath is 2/min; 8 is four extra breaths in 30 s, past counting noise. 21+ is where the
     // NEWS2 score starts (21-24 scores 2, 25+ scores 3). A rise that ends at 20 or below (10 -> 18)
     // is a return towards normal, not a deterioration. Above 30 the casualty is red anyway (MSTART).
+    // Children under 8 (JumpSTART band 15-45 is the adult 10-30 times 1.5, owner 2026-12-10): the
+    // same rule scaled by 1.5, a rise of 12/min or more ending at 32 or above.
+    const child = patient && isPediatricPatient(patient);
+    const riseMin = child ? RR_RISE_FLAG_PER_MIN_CHILD : RR_RISE_FLAG_PER_MIN;
+    const floor = child ? RR_RISE_FLAG_FLOOR_CHILD : RR_RISE_FLAG_FLOOR;
     if (Number.isFinite(next.rr) && Number.isFinite(prev.rr) && prev.rr > 0
-        && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= RR_RISE_FLAG_FLOOR) {
+        && next.rr - prev.rr >= riseMin && next.rr >= floor) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
     }
     // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
@@ -476,6 +481,8 @@
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
+  const RR_RISE_FLAG_PER_MIN_CHILD = 12;
+  const RR_RISE_FLAG_FLOOR_CHILD = 32;
 
   function isRoutineAlert(patient, nowMs = Date.now()) {
     return isVitalsOverdue(patient, nowMs);
