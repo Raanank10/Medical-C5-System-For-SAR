@@ -242,7 +242,9 @@ async function childBandEverywhere(browser) {
     const p = activeSweepPatient();
     const ageBtn = (label) => [...document.querySelectorAll('#sweep-age-grid .tap-btn')].find((b) => b.innerText.trim() === label);
     out.ageButtons = [...document.querySelectorAll('#sweep-age-grid .tap-btn')].map((b) => b.innerText.trim());
+    const ob = getOutbox().length;
     ageBtn('ילד').click();
+    out.ageEvent = getOutbox().slice(ob).find((e) => e.type === 'PATIENT_AGE_RECORDED')?.payload_json || null;
     out.child = { group: p.patientAgeGroup, band: p.patientAgeBand, selected: !!document.querySelector('#sweep-age-grid .tap-btn.selected') };
     ageBtn('תינוק').click();
     out.infant = { group: p.patientAgeGroup, band: p.patientAgeBand };
@@ -271,10 +273,30 @@ async function childBandEverywhere(browser) {
     startNewPatient('extended');
     goTo('step4');
     out.adultBrackets = labels();
+
+    // a range picked as an adult is dropped when the age changes to child (it was read as 35, normal for a child)
+    [...document.querySelectorAll('#rr-bracket-grid .tap-btn')][3].click(); // ">30"
+    out.capture = vitalsCapturePayload('flow').respiratory_rate;
+    goTo('step1');
+    document.querySelector('#age-grid .tap-btn[onclick*="\'elderly\'"]').click(); // adult -> elderly: same band, kept
+    out.keptSameBand = flowVitals.rr_range;
+    document.querySelector('#age-grid .tap-btn[onclick*="\'child\'"]').click();
+    out.droppedOnChild = flowVitals.rr_range === undefined;
+    goTo('step4');
+    out.noBracketSelected = !document.querySelector('#rr-bracket-grid .tap-btn.selected');
+
+    // evacuation order reads a range too
+    out.evacRangeChild = evacuationPriorityRank({ triage: 'red', patientAge: 5, patientAgeGroup: 'pediatric', vitals: { rr: null, rr_range: '>45', avpu: 'A' } }).rank;
+    out.evacRangeAdult = evacuationPriorityRank({ triage: 'red', patientAge: 30, patientAgeGroup: 'adult', vitals: { rr: null, rr_range: '10-30', avpu: 'A' } }).rank;
+
+    // sweep "לא נושם" is red
+    goTo('sweep'); startSweepCasualtyMarker();
+    out.sweepNotBreathingRed = [...document.querySelectorAll('#sweep-breathing-grid .tap-btn')].find((b) => b.innerText.trim() === 'לא נושם')?.classList.contains('triage-red');
     return out;
   });
   assert(JSON.stringify(r.ageButtons) === JSON.stringify(['מבוגר', 'ילד', 'תינוק']), `sweep age buttons (got ${JSON.stringify(r.ageButtons)})`);
   assert(r.child.group === 'pediatric' && r.child.band === 'child' && r.child.selected, `sweep "ילד" (got ${JSON.stringify(r.child)})`);
+  assert(r.ageEvent && r.ageEvent.patient_age_group === 'pediatric' && r.ageEvent.patient_age_band === 'child', `sweep age is queued as PATIENT_AGE_RECORDED for the server (got ${JSON.stringify(r.ageEvent)})`);
   assert(r.infant.group === 'pediatric' && r.infant.band === 'infant', `sweep "תינוק" (got ${JSON.stringify(r.infant)})`);
   assert(r.adult.group === 'adult' && r.adult.band === 'adult', `sweep "מבוגר" (got ${JSON.stringify(r.adult)})`);
   assert(r.evac.child40 !== 2 && r.evac.adult40 === 2 && r.evac.child12 === 2 && r.evac.adult12 !== 2 && r.evac.adult0 === 2, `evacuation order follows the band, 0 is at risk (got ${JSON.stringify(r.evac)})`);
@@ -282,6 +304,10 @@ async function childBandEverywhere(browser) {
   assert(r.childBrackets[1].startsWith('<15') && r.childBrackets[2].startsWith('15-45') && r.childBrackets[3].startsWith('>45'), `child quick buttons (got ${JSON.stringify(r.childBrackets)})`);
   assert(r.childFastRange === '>45' && r.childFastTriage > 45, `child ">45" is kept as the range ">45" and triaged above 45 (got ${r.childFastRange}, ${r.childFastTriage})`);
   assert(r.zeroIsRed, 'the "0" quick button is red, not black');
+  assert(r.capture.entry_method === 'range' && r.capture.range === '>30' && r.capture.raw_count === undefined, `a range is recorded as a range, no stand-in count (got ${JSON.stringify(r.capture)})`);
+  assert(r.keptSameBand === '>30' && r.droppedOnChild && r.noBracketSelected, `a range picked under another band is dropped on an age change (got ${JSON.stringify([r.keptSameBand, r.droppedOnChild, r.noBracketSelected])})`);
+  assert(r.evacRangeChild === 2 && r.evacRangeAdult !== 2, `evacuation order reads a range (got ${r.evacRangeChild}, ${r.evacRangeAdult})`);
+  assert(r.sweepNotBreathingRed, 'the sweep\'s "לא נושם" button is red');
   assert(r.adultBrackets[1].startsWith('<10') && r.adultBrackets[2].startsWith('10-30') && r.adultBrackets[3].startsWith('>30'), `adult quick buttons back to adult (got ${JSON.stringify(r.adultBrackets)})`);
   assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
   await context.close();

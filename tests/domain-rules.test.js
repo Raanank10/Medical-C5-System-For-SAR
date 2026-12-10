@@ -287,6 +287,11 @@ assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // ap
   assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);           // adult unchanged
   assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAge: 30 }), ["⬆ נשימות 16→24"]);
   assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 0 }, kid), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 19 }, { rr: 31 }, kid), []);  // rise 12 but ends below 32
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 32 }, { patientAge: 7 }), ["⬆ נשימות 20→32"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAge: 7 }), []);
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAge: 8 }), ["⬆ נשימות 16→24"]); // 8 = adult
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAgeGroup: "pediatric" }), []);
 }
 
 // WP-46: a newly counted rate of 0 is a deterioration (it no longer suggests black by itself).

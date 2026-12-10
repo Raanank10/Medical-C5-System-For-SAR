@@ -3704,7 +3704,7 @@ function mapServerRole(role){ return SERVER_ROLE_TO_CLIENT_ROLE[role] || role; }
 // and (server only) DEAD_MAN_SWITCH_ESCALATED. Enum values stay. Types still listed but not yet
 // written are in the contract's server_accepts_unused.
 const SYNC_ELIGIBLE_EVENT_TYPES = new Set([
-  'PATIENT_CREATED','QUICK_PATIENT_CREATED','PATIENT_INJURY_UPDATED',
+  'PATIENT_CREATED','QUICK_PATIENT_CREATED','PATIENT_INJURY_UPDATED','PATIENT_AGE_RECORDED',
   'PATIENT_LOCATION_UPDATED','PATIENT_ACCESS_UPDATED','PATIENT_TRIAGE_UPDATED','PATIENT_STATUS_UPDATED',
   'PATIENT_EVAC_POINT_ARRIVED','PATIENT_EXTRACTED',
   // A medic's incident-type pick / disagreement (WP-25, database/089-090). The server decides: it
@@ -5280,6 +5280,7 @@ let modalSpo2Unavailable = false;
 const RR_RANGES = {9:'<10', 16:'10-30', 35:'>30', 12:'<15', 30:'15-45', 50:'>45'};
 const PULSE_RANGES = {50:'<60', 80:'60-100', 110:'101-120', 135:'>120'};
 const RR_RANGE_FOR_TRIAGE = {'<10':9, '10-30':16, '>30':35, '<15':12, '15-45':30, '>45':50};
+const RR_RANGE_BAND = {'<10':'adult', '10-30':'adult', '>30':'adult', '<15':'child', '15-45':'child', '>45':'child'};
 function triageVitalsFromFlow(){
   const v={...flowVitals};
   if(v.rr==null && v.rr_range) v.rr=RR_RANGE_FOR_TRIAGE[v.rr_range]??null;
@@ -8124,12 +8125,14 @@ function showRoleDrilldown(key){
 // untouched - only pulled out so PC/CC full patient-list sorting can reuse the same ranking.
 // Deceased (status deceased, or black) always last in the evacuation order, below everyone still
 // in care and below not-yet-sorted, whatever else is recorded (owner, 2026-10-23). The server's
-// get_rescue_patient_board() applies the same rule (database/074).
+// get_rescue_patient_board() applies the same rule (database/074), except the child breathing band
+// (WP-46): until the server change is approved, the board ranks a child with adult values.
 function isDeceasedForEvac(p={}){ return p.patientStatus==='deceased' || triageKey(p.triage)==='black'; }
 // Breathing at risk for the evacuation order: adults below 8 or above 30, children under 8 below 15
 // or above 45 (JumpSTART, owner 2026-12-10), and a counted 0 (WP-46; it was read as 16 before).
 function rrAtRiskForEvac(p){
-  const rr=p.vitals?.rr;
+  let rr=p.vitals?.rr;
+  if(!Number.isFinite(rr) && p.vitals?.rr_range) rr=RR_RANGE_FOR_TRIAGE[p.vitals.rr_range]; // a quick range button
   if(!Number.isFinite(rr)) return false;
   if(rr===0) return true;
   return C5Rules.isPediatricPatient(p) ? (rr<15 || rr>45) : (rr<8 || rr>30);
@@ -10364,14 +10367,18 @@ function startSweepCasualtyMarker(){
   if(document.getElementById('screen-commander')?.classList.contains('active')) renderCommander();
 }
 // Sweep age (owner 2026-12-10): מבוגר / ילד / תינוק, same bands as the full form (AGE_BAND_*), so
-// the child breathing bands, warnings and dose guard apply on this phone. Not yet sent to the
-// server: database/093 reads the age only from the create event, which the sweep sends on its
-// first tap (pending an owner-approved server change).
+// the child breathing bands, warnings and dose guard apply on this phone. PATIENT_AGE_RECORDED
+// carries it to the server (database/102: the age trigger also fires on it), so other phones and
+// the rescue board see a child too. Deploy 102 and sync-log before this client.
 function setSweepAgeBand(band){
   const p=activeSweepPatient(); if(!p || !AGE_BAND_TO_GROUP[band]) return;
   p.patientAgeBand=band;
   p.patientAgeGroup=AGE_BAND_TO_GROUP[band];
   p.patientAge=AGE_BAND_DEFAULT_AGE[band];
+  p.events=p.events||[];
+  p.events.unshift({type:'PATIENT_AGE_RECORDED',time:nowT(),detail:`גיל בסריקה: ${AGE_BAND_LABELS[band]}`,warn:false});
+  saveLocalEvent({type:'PATIENT_AGE_RECORDED',detail:`${p.id} · גיל: ${AGE_BAND_LABELS[band]}`,warn:false,patient_id:p.id,
+    payload_json:{patient_id:p.id,patient_age_group:p.patientAgeGroup,patient_age_band:band,patient_age:p.patientAge,source:'mstart_sweep'}});
   saveDemoState();
   renderMstartSweep();
 }
@@ -11255,7 +11262,7 @@ function renderMstartSweep(){
       <div class="field-label">הולך?</div>
       <div class="tap-grid tap-grid-2" style="margin-bottom:12px">${btn('walking','yes','הולך','triage-green')}${btn('walking','no','לא הולך')}</div>
       <div class="field-label">נשימה</div>
-      <div id="sweep-breathing-grid" class="tap-grid tap-grid-2" style="margin-bottom:12px">${btn('breathing','yes','נושם')}${btn('breathing','no','לא נושם','triage-black')}</div>
+      <div id="sweep-breathing-grid" class="tap-grid tap-grid-2" style="margin-bottom:12px">${btn('breathing','yes','נושם')}${btn('breathing','no','לא נושם','triage-red')}</div>
       ${p.sweepAutofillNote?`<div style="font-size:12px;color:var(--accent);margin:-6px 0 12px;line-height:1.5">${p.sweepAutofillNote}</div>`:''}
       ${airwayPrompt}
       ${blackContinuation}
@@ -13314,6 +13321,13 @@ function selectAgeBand(btn, band){
   state.patientAgeBand = band;
   state.patientAgeGroup = AGE_BAND_TO_GROUP[band];
   state.patientAge = AGE_BAND_DEFAULT_AGE[band];
+  // WP-46: a breathing range is judged against the age band it was picked under (adult ">30" is
+  // normal for a child). A change of band drops it, so the medic picks it again on the new buttons.
+  if(flowVitals.rr_range && !(RR_RANGE_BAND[flowVitals.rr_range]===(C5Rules.isPediatricPatient(state)?'child':'adult'))){
+    delete flowVitals.rr_range;
+    markBracketSelected('rr-bracket-grid', null);
+    toast('הגיל שונה — בחר/י שוב את טווח הנשימה');
+  }
   if(state.patientAgeGroup==='pediatric') applyPediatricSafeDefaults();
   else { doses.morphine=5; const el=document.getElementById('dose-morphine'); if(el) el.textContent='5'; }
   updatePediatricEstimatePanel();
@@ -14146,16 +14160,20 @@ function vitalsCapturePayload(scope='flow'){
   const pulseKey=scope==='modal'?'mpulse15':'pulse15';
   const rrKey=scope==='modal'?'mrr30':'rr30';
   const rrMethod=counts[rrKey]===0 ? 'clinical_override' : 'stepper';
+  // A quick range button is a range, not a count: no stand-in numbers in the record (owner 2026-10-23).
+  const rrRange=scope==='flow' ? flowVitals.rr_range : null;
   return {
     capture_mode: state.flowMode === 'quick' && scope === 'flow' ? 'rapid_binary' : 'counted',
     rapid_avpu_binary: state.flowMode === 'quick' && scope === 'flow',
     heart_rate:{raw_count:counts[pulseKey], window_seconds:15, calculated_bpm:counts[pulseKey]*4, entry_method:'stepper'},
-    respiratory_rate:{raw_count:counts[rrKey], window_seconds:30, calculated_per_min:counts[rrKey]*2, entry_method:rrMethod}
+    respiratory_rate: rrRange
+      ? {range:rrRange, entry_method:'range'}
+      : {raw_count:counts[rrKey], window_seconds:30, calculated_per_min:counts[rrKey]*2, entry_method:rrMethod}
   };
 }
 function vitalsCaptureLabel(scope='flow'){
   const payload=vitalsCapturePayload(scope);
-  return `HR ${payload.heart_rate.entry_method}: ${payload.heart_rate.raw_count}/15s · RR ${payload.respiratory_rate.entry_method}: ${payload.respiratory_rate.raw_count}/30s`;
+  return `HR ${payload.heart_rate.entry_method}: ${payload.heart_rate.raw_count}/15s · RR ${payload.respiratory_rate.entry_method==='range' ? `טווח ${payload.respiratory_rate.range}` : `${payload.respiratory_rate.entry_method}: ${payload.respiratory_rate.raw_count}/30s`}`;
 }
 function buildIntStr(){
   const labels={...INT_LABELS, morphine:`מורפיום ${doses.morphine}mg`, fluids:`נוזלים ${doses.fluids}ml`};
