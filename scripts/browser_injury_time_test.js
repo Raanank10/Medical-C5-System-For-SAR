@@ -292,7 +292,7 @@ async function checkFile(browser, file) {
   const id = await m1.page.evaluate(() => { siteData.currentZone = 'קומה 2'; createImmediateInterventionPatient('airway'); return patients[0].id; });
   const t0Hhmm = await m1.page.evaluate((t) => tourniquetHhmm(Date.parse(t)), T0);
   let row = await rowText(m1.page, id);
-  assert(row.includes('שעת פציעה (משוערת)') && row.includes(t0Hhmm) && row.includes('משוערת · שעת ההתראה'),
+  assert(row.includes('שעת פציעה (משוערת)') && row.includes(t0Hhmm) && row.includes('משוערת · תחילת האירוע'),
     `${rel}: before an entry the patient screen shows the alert time as an estimate (got "${row}")`);
   await syncAll(m1.page); await syncAll(m1.page);
   let sp = SERVER.patients.find((p) => p.id === id);
@@ -318,10 +318,17 @@ async function checkFile(browser, file) {
   assert(sp.t_injury_source === 'entered' && Date.parse(sp.t_injury) === entered50 && sp.t_injury_set_by_role === 'medic',
     `${rel}: the server marks the time entered by the medic`);
 
-  // Golden Hour on the command watchdog counts from the injury time: 50 min = amber.
-  const golden = await m1.page.evaluate((pid) => computeWatchdogRows(patients).find((r) => r.patient === pid && r.name === 'Golden Hour'), id);
-  assert(golden && golden.state === 'amber' && golden.detail.startsWith('50 דק׳') && golden.detail.includes('מאז הפציעה') && !golden.detail.includes('משוערת'),
-    `${rel}: Golden Hour counts from the entered injury time (got ${JSON.stringify(golden)})`);
+  // Golden Hour on the command watchdog counts from the earliest of the incident's alert, its opening
+  // and the entered injury time (owner 2026-11-27: "the earlier beats everything else"). Here the
+  // entered 50 minutes is earlier than the incident, so it counts. The entered time also drives MIST.
+  const golden = await m1.page.evaluate((pid) => {
+    const p = patients.find((x) => x.id === pid);
+    const startMs = incidentAlertTimeMs(p);
+    const earliest = Math.min(...[startMs, p.tInjury].filter((t) => Number.isFinite(t)));
+    return { row: computeWatchdogRows(patients).find((r) => r.patient === pid && r.name === 'Golden Hour'), expected: Math.floor((Date.now() - earliest) / 60000), enteredFirst: earliest === p.tInjury };
+  }, id);
+  assert(golden.row && golden.row.detail.startsWith(`${golden.expected} דק׳`) && golden.row.detail.includes(golden.enteredFirst ? 'מאז הפציעה' : 'מאז תחילת האירוע'),
+    `${rel}: Golden Hour counts from the earliest of incident start and entered injury time (got ${JSON.stringify(golden)})`);
 
   // MIST: the injury time is said; mechanism and injuries are no longer the same text.
   const mist = await m1.page.evaluate((pid) => mistTextForPatient(patients.find((p) => p.id === pid)), id);
@@ -383,6 +390,17 @@ async function checkFile(browser, file) {
   const table = ((await cc.page.textContent('.aar-table')) || '').replace(/\s+/g, ' ');
   assert(box.includes('אחרי 60 דק׳ 1') && box.includes('חציון 72 דק׳') && table.includes('מפציעה עד מסירה') && table.includes('72'),
     `${rel}: the stored report shows golden-hour figures (got "${box}" / "${table}")`);
+  // A version built after database/099 (owner 2026-11-27/28): figures from the earliest start,
+  // labelled so, with each row's start source; a version from before 099 keeps "מפציעה" (above).
+  await cc.page.evaluate((r) => { _incidentReports = r; _incidentReportVersion = 1; renderIncidentReport(); }, report({ basis: 'earliest_start_to_handover', start_from_alert: 1, start_from_opened: 0, start_from_entered: 0, start_from_registration: 1, start_unknown: 0, injury_time_entered: 1, injury_time_estimated: 1, handed_over_within_60: 0, handed_over_after_60: 2,
+    median_minutes_injury_to_handover: 80, red_median_minutes_injury_to_handover: 80, median_minutes_start_to_handover: 80, red_median_minutes_start_to_handover: 80, not_handed_over_past_60: 0,
+    patient_rows: [{ visual_id: 'P001', triage: 'red', injury_time_source: 'entered', start_source: 'alert', minutes_injury_to_handover: 80, minutes_start_to_handover: 80 }] }));
+  const box099 = ((await cc.page.textContent('#aar-golden-hour')) || '').replace(/\s+/g, ' ');
+  const table099 = ((await cc.page.textContent('.aar-table')) || '').replace(/\s+/g, ' ');
+  assert(box099.includes('מתחילת האירוע עד מסירה') && !box099.includes('מפציעה עד מסירה') && box099.includes('לפחות מהרישום 1') && box099.includes('אחרי 60 דק׳ 2'),
+    `${rel}: a report built after 099 is labelled from the incident start, with start sources (got "${box099}")`);
+  assert(table099.includes('מתחילת האירוע עד מסירה') && table099.includes('80') && table099.includes('(מההתראה)'),
+    `${rel}: a report built after 099 labels its rows by start source (got "${table099}")`);
   await cc.page.evaluate((r) => { _incidentReports = r; renderIncidentReport(); }, report(null));
   assert(((await cc.page.textContent('#aar-golden-hour')) || '').includes('לא נכלל בגרסה זו'), `${rel}: an older report says it has no golden-hour part`);
 

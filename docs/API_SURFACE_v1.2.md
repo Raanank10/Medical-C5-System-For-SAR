@@ -274,7 +274,7 @@ When a medic completes `מסירת מצב רפואי לפינוי`, the client w
 
 **Implemented, both paths.** `handover_method:'mist_logged_local'` (`handoverPatient()`) is the primary offline-first path: no token fields, no external verification, MIST is read/spoken aloud to the receiving crew. `handover_method:'secure_qr_token'` (`generateQrHandover()`) is the secure-link path this section describes below: the client generates a random secret and its SHA-256 hash entirely offline (no live call needed to "issue" a token - the hash rides through the normal sync-log push like any other event field), then shows a link encoding `{token_hash, secret}` for the receiving unit. A separate, anon-callable Edge Function, `supabase/functions/handover-consume`, is the "backend endpoint" a receiving unit consumes the token through: it looks the row up by `token_hash` (unique), recomputes `SHA-256(secret)` and compares, checks `expires_at`/`consumed_at`, and returns a plain HTML MIST summary page - no Supabase account needed on the receiving side. One deliberate scope cut: the QR is rendered as a copyable/shareable link, not a scannable QR-code image - no QR-encoding library was added (`docs/DEVELOPMENT.md`'s no-new-dependency rule), and a real QR pointed at the same URL would behave identically once scanned. `token_signature` is HMAC-SHA256 over `token_hash` using the (intentionally public, `docs/THREAT_MODEL.md` T7) Supabase anon key as key material - defense-in-depth, not the actual security boundary, which is proof of possession of the random secret itself.
 
-The UI may explain this as `מסירת מצב רפואי לפינוי` / MIST: mechanism, injuries, signs, and treatment. The receiving unit may scan a secure QR link, but the QR must contain a temporary encrypted token/signature, not embedded clinical files.
+The UI may explain this as `מסירת מצב רפואי לפינוי` / MIST: mechanism, injuries, signs, and treatment. `mist_summary` also carries the injury time (`injury_time`, `injury_time_estimated`, and since V2.99.96 `injury_time_source`: `entered`, `incident_open` or `event_time`). The receiving page (`handover-consume` v3) shows it as "שעת פציעה: HH:MM", with "(משוערת)" for an estimate, and as "לא ידועה (נרשם HH:MM)" when the only time is the registration (`event_time`). The receiving unit may scan a secure QR link, but the QR must contain a temporary encrypted token/signature, not embedded clinical files.
 
 Example payload:
 
@@ -300,7 +300,10 @@ Example payload:
           "mechanism": "Blast injury, structure collapse",
           "injuries": "Amputation right lower limb, blast lung",
           "signs": "HR 128, RR 26, AVPU=V",
-          "treatment": "TQ x1 right thigh at 21:02, Morphine 10mg IV at 21:10"
+          "treatment": "TQ x1 right thigh at 21:02, Morphine 10mg IV at 21:10",
+          "injury_time": "2026-05-19T20:55:00.000Z",
+          "injury_time_estimated": false,
+          "injury_time_source": "entered"
         },
         "active_tourniquets_at_handover": 1,
         "device_telemetry": {
@@ -484,7 +487,7 @@ Fallback sync runs every 60–90 seconds with exponential retry:
 
 # 5. Command Dashboard APIs
 
-These are not mobile operational APIs. They are service-role backed read models for חוג״ד / מ״פ רפואה / Chamal / Log-O dashboards.
+These are not mobile operational APIs. They are service-role backed read models for חוג״ד / מ״פ רפואה / Medical Chamal / Log-O dashboards.
 
 ```http
 GET /command/incidents/:incidentId/dashboard-state
