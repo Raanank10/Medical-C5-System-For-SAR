@@ -519,7 +519,10 @@ assert.equal(rules.rescueExtractionRequirement("pending", 10), "medic_check");
 assert.equal(rules.rescueExtractionRequirement(undefined, null), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("not_urgent", 60), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 90), "medic_present");
-assert.equal(rules.rescueExtractionRequirement("urgent", NaN), null);
+// Owner 2026-11-29: sorted but the entrapment time cannot be known: a medic's check first.
+assert.equal(rules.rescueExtractionRequirement("urgent", NaN), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("not_urgent", null), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 0), null);
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
@@ -539,6 +542,43 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.reliefOverdueMinutes(NaN, now), null);
   assert.equal(rules.reliefOverdueMinutes(now + 60000, now), null); // a clock ahead is not overdue
   assert.equal(rules.RELIEF_OVERDUE_MS, 30 * 60000);
+}
+
+// Incident clock (owner 2026-11-27): earlier of T0 and the opening time; never a guess.
+{
+  const t0 = Date.parse("2026-11-27T10:00:00Z"), opened = Date.parse("2026-11-27T10:07:00Z");
+  assert.equal(rules.incidentClockStartMs(t0, opened), t0);          // alert first
+  assert.equal(rules.incidentClockStartMs(opened, t0), t0);          // order does not matter
+  assert.equal(rules.incidentClockStartMs(NaN, opened), opened);     // no T0: when it was opened
+  assert.equal(rules.incidentClockStartMs(t0, undefined), t0);
+  assert.ok(Number.isNaN(rules.incidentClockStartMs(NaN, NaN)));     // neither: unknown, not "now"
+  assert.ok(Number.isNaN(rules.incidentClockStartMs(0, null)));
+}
+
+// Golden-hour start (owner 2026-11-27): the earliest known time wins, never a future one.
+{
+  const now = Date.parse("2026-11-27T09:45:00Z");
+  const at = (hhmm) => Date.parse(`2026-11-27T${hhmm}:00Z`);
+  assert.equal(rules.goldenHourStartMs([at("09:05"), at("09:07"), at("08:40")], now), at("08:40")); // entered earlier than the alert: entered
+  assert.equal(rules.goldenHourStartMs([at("09:05"), at("09:07"), at("09:30")], now), at("09:05")); // entered later: the alert, never shorter
+  assert.equal(rules.goldenHourStartMs([NaN, at("09:07"), undefined], now), at("09:07"));
+  assert.equal(rules.goldenHourStartMs([at("10:30"), at("09:20")], now), at("09:20"));             // a T0 in the future is not used
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([at("10:30")], now)));                             // only a future time: unknown
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([], now)));
+  assert.equal(rules.goldenHourStartMs([now + 60000], now), now + 60000);   // the 1-minute tolerance edge: kept
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([now + 60001], now)));     // past it: a wrong clock
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([0, -5, "x", null], now)));
+}
+
+// Long-running incident warning (owner 2026-11-28): over 12 hours since the incident began.
+{
+  const now = Date.parse("2026-11-29T20:00:00Z");
+  assert.equal(rules.LONG_RUNNING_INCIDENT_HOURS, 12);
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000, now), false);     // exactly 12 h: not yet
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000 - 1, now), true);
+  assert.equal(rules.isLongRunningIncident(now - 3 * 86400000, now), true);
+  assert.equal(rules.isLongRunningIncident(NaN, now), false);
+  assert.equal(rules.isLongRunningIncident(0, now), false);
 }
 
 // WP-40 (owner 2026-11-19): waiting for a vehicle after leaving for the נאפ״ל, from when the patient was sent.
