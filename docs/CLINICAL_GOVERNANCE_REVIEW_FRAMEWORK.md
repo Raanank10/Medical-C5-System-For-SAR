@@ -40,9 +40,7 @@ Current rules (exact, from `src/domain/rules.js`):
 
 **Questions for the reviewer**: these specific numbers were set explicitly by product direction earlier in this project's history (not derived from a cited doctrine source in the code itself) — does a real tourniquet-timing doctrine source exist that should be cited here, and do these numbers match it? A prior version of this code had 40-minute/60-minute thresholds that were corrected — worth double-checking there isn't a *third* number that's actually correct.
 
-### Converting a tourniquet to direct pressure
-
-`TOURNIQUET_CONVERSION_LIMIT_MS` / `tourniquetConversionAllowed`: medic and PC up to 120 minutes after application, paramedic and physician (and admin, the test profile) up to 6 hours; other roles never; an unknown application time blocks every role. Owner product direction (2026-10-26 / 27, 2026-11-08; the paramedic raised from 4 to 6 hours on 2026-11-26), checked on the phone only, not by `sync-log`. **Question for the reviewer**: are these windows right for each role's training and authorization, and should the server enforce them?
+**Conversion and typo-cancel limits** (owner decisions, not doctrine-sourced): conversion to direct pressure allowed up to 120 minutes after application for medic and PC, 6 hours for paramedic (owner 2026-11-26; 4 hours before that), physician and admin; never with an unknown application time. A typo-cancel ("recorded by mistake") within 10 minutes of recording, by the cancelling phone's clock (owner 2026-11-28/29); after that the only way out is a conversion within the role's limit. The server checks the role on every release and the limits on a release that names its tourniquet (`database/100` + `101`); a release that fails is logged, not applied, and the tourniquet keeps alarming (owner 2026-11-29). Questions for the reviewer: is 120 minutes the right ceiling for a medic to convert without a senior, and is 6 hours right for a paramedic; is a 10-minute typo window long enough under load.
 
 ## 4. Pediatric Detection and High-Risk Medication Dosing
 
@@ -61,6 +59,22 @@ Current rules (exact, from `src/domain/rules.js`):
 `DEVICE_SILENCE_MS = 10 minutes`. Not itself a clinical parameter, but it gates a safety-relevant alert (a medic who's gone silent for 10 minutes triggers a command-visible watchdog).
 
 **Question for the reviewer**: is 10 minutes an operationally appropriate silence threshold for this environment, balancing "catch a real emergency quickly" against "false alarms from normal signal gaps in a collapsed structure"?
+
+## 7. MARCH Completion (WP-31)
+
+`marchStatus(review, avpu)`, `mergeMarchReviews(entries)` and `marchSeenFrom(entries)` in `src/domain/rules.js` (V2.99.97). Criteria set by the owner, a medic platoon commander, on 2026-11-23, with follow-ups on 2026-11-25 and 2026-11-26 after review. That is owner product direction, not a doctrine citation:
+
+| Rule | Current behaviour |
+|---|---|
+| Treated letter (M, A, R, C, H) | Not complete until a reassessment tap ("בדיקה חוזרת: הטיפול יעיל", value `effective`) confirms the treatment worked. A new treatment in the letter needs a new reassessment. |
+| "Checked, nothing needed" | Completes a letter with no vitals, R and C included. It never closes or hides a treatment. |
+| H | Also needs an AVPU on record (the newest one measured). |
+| M from outside the MARCH screen | Every active tourniquet counts as an M treatment, and so does recorded continued bleeding (an ineffective tourniquet, "bleeding continues", active bleeding). Each needs a reassessment (owner 2026-11-25). The tourniquet's own "דימום נשלט" check counts as the reassessment for that tourniquet (not for a dressing in M), each new "bleeding continues" check reopens M, and correcting its time or limb does not reopen M (owner 2026-11-26). A tourniquet converted to direct pressure or removed stays an M treatment until a reassessment (criterion 1); conversion is a new treatment that needs its own reassessment, even after "דימום נשלט" (owner 2026-11-26). |
+| Several phones | A treatment is closed only by a reassessment from the same phone stamped after it, or by one whose `march_seen` says it saw that treatment. Phone clocks are never compared across phones to decide open or closed (owner 2026-11-25, "treated wins across phones"). |
+| PAWS | Not judged: documented or not documented. |
+| Effect | Shown on the letter strip, the patient card and the PC's "MARCH לא הושלם" debt row (red and yellow at the site). It never blocks a save, a handover or a triage. |
+
+**Questions for the reviewer**: Is a single "effective" tap enough as the reassessment, or should each letter name what was checked (for example distal pulse absent for a tourniquet, chest rise after a chest seal)? Should "nothing needed" for R and C require a measured rate or pulse? Should continued bleeding also raise an alert, or is reopening M on the strip and the debt row enough?
 
 ## What the System Already Does to Support Human Override
 
