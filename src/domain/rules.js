@@ -574,6 +574,35 @@
     return { level: ms >= EVAC_POINT_WAIT_CRITICAL_MS ? "critical" : "warning", minutes: Math.floor(ms / 60000) };
   }
 
+  // Incident clock (owner 2026-11-27): the golden hour of a casualty with no injury time entered
+  // starts when the incident began: the alert time (T0) or when anyone opened the incident,
+  // whichever came first. Never the time a phone registered the casualty, which can be late or
+  // the sync time. NaN when neither time is known, so the caller shows "unknown" instead of a clock.
+  function incidentClockStartMs(tZeroMs, openedAtMs) {
+    const times = [Number(tZeroMs), Number(openedAtMs)].filter((t) => Number.isFinite(t) && t > 0);
+    return times.length ? Math.min(...times) : NaN;
+  }
+
+  // Golden-hour start (owner 2026-11-27: "the earlier beats everything else"): the earliest of the
+  // times that say when the casualty could have been injured: the incident's alert time (T0), when
+  // anyone opened it, and an injury time entered in the field. Earliest, so the clock never runs
+  // short; an entered time later than the incident start does not shorten it. A time in the future
+  // (wrong clock) is not used. NaN when none is known; the caller then uses the registration time
+  // only as a lower limit ("לפחות").
+  function goldenHourStartMs(times, nowMs = Date.now()) {
+    const valid = (times || []).map(Number).filter((t) => Number.isFinite(t) && t > 0 && t <= nowMs + 60000);
+    return valid.length ? Math.min(...valid) : NaN;
+  }
+
+  // Long-running incident (owner 2026-11-28): every drill or new event opens its own incident,
+  // because the injury timers run from the incident's start ("the earlier beats all"). An incident
+  // that began more than 12 hours ago is flagged when someone is about to work in it.
+  const LONG_RUNNING_INCIDENT_HOURS = 12;
+  function isLongRunningIncident(startMs, nowMs = Date.now()) {
+    const t = Number(startMs);
+    return Number.isFinite(t) && t > 0 && nowMs - t > LONG_RUNNING_INCIDENT_HOURS * 3600000;
+  }
+
   // Relief not confirmed (WP-27, owner 2026-11-22/23): after a handover or a release, the leaving
   // company's medical staff keep recording until each confirms "הוחלפתי - מסרתי". Still waiting
   // 30 minutes later: the site's PC and the CC are alerted, so nobody keeps writing on a site he
@@ -600,9 +629,14 @@
   // over unsorted, since it asks for more. trappedMinutes counts from the incident's start unless
   // recorded otherwise. database/086 applies the same rule on the server.
   const LONG_ENTRAPMENT_MINUTES = 60;
+  // Owner 2026-11-29: a sorted trapped casualty whose entrapment time cannot be known (no usable
+  // time at all, or only a time in the future) is not released without a medic's check either
+  // ("medic_check_unknown_time"): releasing a crush casualty unprepared can kill; an unneeded check
+  // only costs time.
   function rescueExtractionRequirement(priority, trappedMinutes) {
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
+    if (!Number.isFinite(trappedMinutes)) return "medic_check_unknown_time";
     return null;
   }
 
@@ -635,6 +669,10 @@
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,
     evacPointWaitAlert,
+    incidentClockStartMs,
+    goldenHourStartMs,
+    LONG_RUNNING_INCIDENT_HOURS,
+    isLongRunningIncident,
     reliefOverdueMinutes,
     RELIEF_OVERDUE_MS,
     isCriticalAlert,
