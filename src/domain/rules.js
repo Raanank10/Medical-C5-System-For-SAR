@@ -463,13 +463,11 @@
     // missed breath is 2/min; 8 is four extra breaths in 30 s, past counting noise. 21+ is where the
     // NEWS2 score starts (21-24 scores 2, 25+ scores 3). A rise that ends at 20 or below (10 -> 18)
     // is a return towards normal, not a deterioration. Above 30 the casualty is red anyway (MSTART).
-    // Children under 8 (JumpSTART band 15-45 is the adult 10-30 times 1.5, owner 2026-12-10): the
-    // same rule scaled by 1.5, a rise of 12/min or more ending at 32 or above.
-    const child = patient && isPediatricPatient(patient);
-    const riseMin = child ? RR_RISE_FLAG_PER_MIN_CHILD : RR_RISE_FLAG_PER_MIN;
-    const floor = child ? RR_RISE_FLAG_FLOOR_CHILD : RR_RISE_FLAG_FLOOR;
+    // Children under 8 (owner 2026-12-11, WP-48): the same rise of 8 (counting noise does not change
+    // with age), ending above the top of normal for the age (rrRiseFloor).
+    const floor = rrRiseFloor(patient);
     if (Number.isFinite(next.rr) && Number.isFinite(prev.rr) && prev.rr > 0
-        && next.rr - prev.rr >= riseMin && next.rr >= floor) {
+        && next.rr - prev.rr >= RR_RISE_FLAG_PER_MIN && next.rr >= floor) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
     }
     // WP-48: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
@@ -482,8 +480,22 @@
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
-  const RR_RISE_FLAG_PER_MIN_CHILD = 12;
-  const RR_RISE_FLAG_FLOOR_CHILD = 32;
+  // Where a rising breathing rate counts as a deterioration for a child under 8 (owner 2026-12-11,
+  // WP-48): one above the top of the normal resting rate for the age, as the adult 21 is one above
+  // the adult normal 20. PALS 2015: infant under 1: 30-53, 1-2 y: 22-37, 3-5 y: 20-28, 6-11 y: 18-25.
+  // The app records an age band, never an exact age (infant / child; the band default age, 1 or 7,
+  // also reaches other phones), so a toddler and a 7-year-old cannot be told apart: every child gets
+  // the 6-11 y floor, 26 (an extra alert for a toddler rather than a missed one for an older child).
+  // An infant's floor (PALS 54) is capped at JumpSTART's red line: over 45 is red anyway, so 46.
+  const RR_RISE_FLOOR_INFANT = 46;
+  const RR_RISE_FLOOR_CHILD = 26;
+
+  function rrRiseFloor(patient) {
+    if (!patient || !isPediatricPatient(patient)) return RR_RISE_FLAG_FLOOR;
+    const infant = patient.patientAgeBand === "infant"
+      || (patient.patientAgeBand == null && patient.patientAge != null && patient.patientAge !== "" && Number(patient.patientAge) < 1.5);
+    return infant ? RR_RISE_FLOOR_INFANT : RR_RISE_FLOOR_CHILD;
+  }
 
   function isRoutineAlert(patient, nowMs = Date.now()) {
     return isVitalsOverdue(patient, nowMs);
@@ -802,6 +814,7 @@
     canWritePreEvacuationReport,
     computeMstartTriage,
     detectDeterioration,
+    rrRiseFloor,
     elapsedMinutes,
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,

@@ -253,7 +253,14 @@ async function childBandEverywhere(browser) {
 
     // evacuation order
     const rank = (age, rr) => evacuationPriorityRank({ triage: 'red', patientAge: age, patientAgeGroup: age < 8 ? 'pediatric' : 'adult', vitals: { rr, avpu: 'A' } }).rank;
-    out.evac = { child40: rank(5, 40), adult40: rank(30, 40), child12: rank(5, 12), adult12: rank(30, 12), adult0: rank(30, 0) };
+    out.evac = { child40: rank(5, 40), adult40: rank(30, 40), child12: rank(5, 12), adult12: rank(30, 12), adult0: rank(30, 0), adult9: rank(30, 9), adult10: rank(30, 10) };
+    // adult breathing below 10 warns like MSTART's red (owner 2026-12-11; was below 8)
+    out.warnAdult9 = vitalRangeWarning('rr', 9, { patientAge: 30 });
+    out.warnAdult10 = vitalRangeWarning('rr', 10, { patientAge: 30 });
+    // a child's rising breathing rate on the vitals sheet: 18 -> 29 flags (the old 12/32 rule missed it), 16 -> 24 does not
+    const kidFlags = (a, b) => detectDeterioration({ rr: a }, { rr: b }, { patientAgeGroup: 'pediatric', patientAgeBand: 'child', patientAge: 7 });
+    out.kidRise = { r18to29: kidFlags(18, 29), r16to24: kidFlags(16, 24) };
+    out.babyRise = detectDeterioration({ rr: 30 }, { rr: 40 }, { patientAgeGroup: 'pediatric', patientAgeBand: 'infant', patientAge: 1 });
 
     // chart reference line
     const hist = [{ t: Date.now() - 600000, rr: 20 }, { t: Date.now(), rr: 30 }];
@@ -300,6 +307,9 @@ async function childBandEverywhere(browser) {
   assert(r.infant.group === 'pediatric' && r.infant.band === 'infant', `sweep "תינוק" (got ${JSON.stringify(r.infant)})`);
   assert(r.adult.group === 'adult' && r.adult.band === 'adult', `sweep "מבוגר" (got ${JSON.stringify(r.adult)})`);
   assert(r.evac.child40 !== 2 && r.evac.adult40 === 2 && r.evac.child12 === 2 && r.evac.adult12 !== 2 && r.evac.adult0 === 2, `evacuation order follows the band, 0 is at risk (got ${JSON.stringify(r.evac)})`);
+  assert(r.evac.adult9 === 2 && r.evac.adult10 !== 2, `an adult below 10 is breathing at risk, 10 is not (got ${JSON.stringify(r.evac)})`);
+  assert(r.warnAdult9.includes('10') && !r.warnAdult10, `the adult breathing warning starts below 10 (got "${r.warnAdult9}" / "${r.warnAdult10}")`);
+  assert(r.kidRise.r18to29.length === 1 && r.kidRise.r16to24.length === 0 && r.babyRise.length === 0, `child rising-rate flag by age band (got ${JSON.stringify([r.kidRise, r.babyRise])})`);
   assert(r.chartChild && r.chartAdult, `chart reference line 45 for a child, 30 for an adult (got ${r.chartChild}, ${r.chartAdult})`);
   assert(r.childBrackets[1].startsWith('<15') && r.childBrackets[2].startsWith('15-45') && r.childBrackets[3].startsWith('>45'), `child quick buttons (got ${JSON.stringify(r.childBrackets)})`);
   assert(r.childFastRange === '>45' && r.childFastTriage > 45, `child ">45" is kept as the range ">45" and triaged above 45 (got ${r.childFastRange}, ${r.childFastTriage})`);
