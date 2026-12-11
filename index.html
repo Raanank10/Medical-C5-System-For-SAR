@@ -8181,7 +8181,7 @@ function rescueRequestExtractionMedic(patientId){
   if(!need) return;
   const role=rescueCmdRole();
   createMedicalResourceRequest({resourceType:'extraction_medic', reasonCodes:[need==='medic_present'?'long_entrapment':need==='medic_check_unknown_time'?'unknown_entrapment_time':'unsorted_trapped'],
-    urgency:need==='medic_present'?'immediate':'high', siteId:p.siteId||'SITE_A', targetLocation:`${p.visualId||p.id} · ${p.location||'אזור לא תועד'}`,
+    urgency:(need==='medic_present'||need==='medic_check_unknown_time')?'immediate':'high', siteId:p.siteId||'SITE_A', targetLocation:`${p.visualId||p.id} · ${p.location||'אזור לא תועד'}`,
     linkedPatientIds:[p.id], requestedByRole:role, requestedByName:currentUser?.display_name||rescueReporterLabel(role)});
   saveDemoState();
   toast('בקשה לחובש נשלחה');
