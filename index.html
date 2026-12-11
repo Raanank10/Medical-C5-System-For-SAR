@@ -8859,8 +8859,9 @@ function chamalSiteCardHtml(site){
     if(inj.futureEntered) gh.future++;
     if(Number.isFinite(inj.ms) && inj.ms>Date.now()+60000){ if(!inj.futureEntered) gh.future++; return; }
     if(!Number.isFinite(inj.ms)){ gh.unknown++; return; }
-    // No injury or incident time: the registration time is a lower limit, so they are counted on it
-    // (a casualty registered 70 minutes ago is at least 70 minutes from injury) and named.
+    // No injury or incident time: the earlier of the registration and the site's opening is a lower
+    // limit, so they are counted on it (registered 70 minutes ago = at least 70 minutes from injury) and
+    // named: "נספרו מהרישום (לפחות)" or "נספרו מפתיחת המוקד (לפחות)".
     if(inj.source==='site_open') gh.siteLower=(gh.siteLower||0)+1;
     else if(isLowerLimitInjurySource(inj.source)) gh.lower++;
     else if(inj.estimated) gh.estimated++;
@@ -19838,7 +19839,8 @@ function incidentAlertTimeMs(p){
     return C5Rules.incidentClockStartMs(incidentMs, Date.parse(inc.official_t0||''));
   }
   // Signed out, the site's T0 only: the site's opening there is a medic's arrival, after the alarm and
-  // the injury, so it is only a lower limit and used only when nothing else is known (siteOpenedLowerLimitMs).
+  // the injury, so it is only a lower limit, used beside the casualty's first record (the earlier of the
+  // two) when there is no incident time (siteOpenedLowerLimitMs).
   const s=siteAuthority?.[p?.siteId||'SITE_A'];
   return C5Rules.incidentClockStartMs(Date.parse(s?.t0||''), NaN);
 }
@@ -19877,7 +19879,8 @@ function patientInjuryTime(p){
   return {ms:NaN, source:'unknown', estimated:true};
 }
 // Owner 2026-12-11, "use the opening site time if unknown": signed out, when a casualty has no incident
-// time and no record of its own, the site's opening (a medic's first arrival there) as a lower limit.
+// time, the site's opening (a medic's first arrival there) is a lower limit; the earlier of it and the
+// casualty's first record counts.
 // Not in the future, not older than 12 h (an earlier drill, LONG_RUNNING_INCIDENT_HOURS), per site.
 function siteOpenedLowerLimitMs(p){
   if(currentUser) return NaN;
