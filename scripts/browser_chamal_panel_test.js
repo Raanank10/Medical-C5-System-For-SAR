@@ -296,9 +296,17 @@ async function checkGoldenHourClock(browser) {
     const noneRow = computeWatchdogRows(patients).find((x) => x.patient === 'gh-none' && x.name === 'Golden Hour');
     startRoleDashboard('chamal');
     const noneCard = document.querySelector('[data-chamal-site="SITE_A"] [data-chamal-golden]')?.textContent || '';
-    const none = { src: patientInjuryTime(pNone).source, row: noneRow, card: noneCard, mist: mistInjuryTimeText(pNone),
+    const vitRow = computeWatchdogRows(patients).find((x) => x.patient === 'gh-none' && /^Reassessment/.test(x.name));
+    const none = { vit: vitRow, src: patientInjuryTime(pNone).source, row: noneRow, card: noneCard, mist: mistInjuryTimeText(pNone),
       short: injuryTimeShortLabel(pNone), rowHtml: patientInjuryTimeRowHtml(pNone), payload: mistSummaryPayload(pNone).injury_time };
     patients.splice(patients.indexOf(pNone), 1);
+    // Clinical review 2026-12-11: a casualty made on this phone has no createdAt until the first pull;
+    // its last change (90 min ago) is still a true lower limit, so the row stays red, never "unknown".
+    patients.push({ ...base, id: 'gh-local', visualId: 'A-48', createdAt: undefined, lastModifiedAt: ago(90), trapStatus: 'trapped' });
+    const localRows = computeWatchdogRows(patients).filter((x) => x.patient === 'gh-local');
+    none.local = { src: patientInjuryTime(patients.find((x) => x.id === 'gh-local')).source,
+      gh: localRows.find((x) => x.name === 'Golden Hour'), crush: localRows.find((x) => x.name !== 'Golden Hour' && /Crush/i.test(x.name)) };
+    patients.splice(patients.findIndex((x) => x.id === 'gh-local'), 1);
     // Signed in: the active incident (T0 70 min ago) and another incident (no T0 known, opened 50 min
     // ago; and one whose T0 is earlier than its opening).
     currentUser = { id: 'USR-CHAMAL-TEST', role: 'chamal', email: 'chamal@example.test' };
@@ -400,6 +408,8 @@ async function checkGoldenHourClock(browser) {
     return { none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.none.src === 'unknown' && r.none.row && r.none.row.state === 'prompt' && r.none.row.detail.includes('לא ידועה'), `no alert, opening or registration time: the start is unknown and waiting, never "ok" from now: ${JSON.stringify(r.none.row)} / ${r.none.src}`);
+  assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
+  assert(r.none.vit && r.none.vit.state === 'prompt' && r.none.vit.detail.includes('אין מדדים'), `no vitals and no record time: the reassessment row waits, never "ok" from now: ${JSON.stringify(r.none.vit)}`);
   assert(r.none.card.includes('1 ללא שעה'), `site card names a casualty with no start ("ללא שעה"): ${r.none.card}`);
   assert(r.none.mist === 'לא ידועה' && r.none.short === 'לא ידועה' && r.none.rowHtml.includes('לא ידועה') && !/Invalid|NaN/.test(r.none.rowHtml + r.none.mist + r.none.short) && r.none.payload === null, `no start: MIST, label and patient row say "לא ידועה", no Invalid Date, payload time null: ${r.none.mist} / ${r.none.short} / ${r.none.payload}`);
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);

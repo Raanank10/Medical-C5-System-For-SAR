@@ -15559,10 +15559,13 @@ function computeWatchdogRows(pts){
       rows.push({patient:p.id, name:'Tourniquet Warning', trigger:'Tourniquet per limb', threshold:`+${tqWarnMin}m`, state:tqMin>=tqWarnMin?'amber':'ok', detail:`${p.tourniquet.limb||'גפה לא צוינה'} · ${tqMin} דק׳`});
       rows.push({patient:p.id, name:'Tourniquet Critical', trigger:'Tourniquet per limb', threshold:`+${tqCriticalMin}m`, state:tqMin>=tqCriticalMin?'red':'ok', detail:`${p.tourniquet.limb||'גפה לא צוינה'} · ${tqMin} דק׳`});
     }
-    const vitalsMin=Math.floor((now-(p.lastVitalsAt||patientClockStart(p)))/60000);
+    // From the last vitals, else the casualty's first record; with neither, unknown: waiting, never "ok"
+    // from now (clinical review 2026-12-11; the routed alert already treats no vitals as overdue).
+    const vitalsFrom=p.lastVitalsAt||patientFirstRecordMs(p);
+    const vitalsMin=Number.isFinite(vitalsFrom) ? Math.floor((now-vitalsFrom)/60000) : NaN;
     if(['red','yellow','green'].includes(p.triage)){
       const intervalMin=Math.round(C5Rules.vitalsIntervalMsFor(p.triage)/60000);
-      rows.push({patient:p.id, name:`Reassessment ${p.triage.toUpperCase()}`, trigger:`Triage = ${p.triage.toUpperCase()}`, threshold:`Every ${intervalMin}m`, state:vitalsMin>=intervalMin?'prompt':'ok', detail:`מדדים אחרונים ${vitalsMin} דק׳`});
+      rows.push({patient:p.id, name:`Reassessment ${p.triage.toUpperCase()}`, trigger:`Triage = ${p.triage.toUpperCase()}`, threshold:`Every ${intervalMin}m`, state:!Number.isFinite(vitalsMin)||vitalsMin>=intervalMin?'prompt':'ok', detail:Number.isFinite(vitalsMin)?`מדדים אחרונים ${vitalsMin} דק׳`:'אין מדדים ואין זמן רישום'});
     }
   });
   const devices=new Map();
@@ -19799,7 +19802,7 @@ function applyEvacPointArrivals(rows){
 // server the newest entry by phone time wins, so an older entry pushed late does not overwrite a
 // newer correction. Other phones read patients.t_injury with its own query (pullInjuryTimes).
 const INJURY_TIME_EDIT_ROLES=new Set(['medic','paramedic','physician','pc','admin']);
-const INJURY_TIME_SOURCE_LABELS={entered:'הוזנה בשטח', incident_open:'משוערת · תחילת האירוע', event_time:'משוערת · שעת הרישום', unknown:'לא ידועה'};
+const INJURY_TIME_SOURCE_LABELS={entered:'הוזנה בשטח', incident_open:'משוערת · תחילת האירוע', event_time:'משוערת · שעת הרישום', unknown:'אין שעת התראה, פתיחה או רישום'};
 // HH:MM of an injury-timer start, or "לא ידועה" when there is none (source 'unknown').
 function injuryHhmm(ms){ return Number.isFinite(ms) ? tourniquetHhmm(ms) : 'לא ידועה'; }
 function injuryTimeRole(){ return currentUser?.role || activeRoleDashboard; }
@@ -19831,6 +19834,14 @@ function incidentAlertTimeMs(p){
 // (incidentAlertTimeMs), then the registration time as source 'event_time', which the watchdog and
 // the חמ״ל רפואי card treat as "no clock". A stored 'event_time' (rows from before 088) is itself
 // only the registration time, so the incident's start is tried before it (owner 2026-11-27).
+// The earliest record of a casualty on this phone: registration (createdAt, set by the server pull),
+// else its last change or last vitals. Each is a true lower limit: the injury happened before any
+// record existed (clinical review 2026-12-11: casualties created on this phone have no createdAt
+// until the first pull, so dropping the other two lost a true red). NaN when there is none; never now.
+function patientFirstRecordMs(p){
+  const times=[Date.parse(p?.createdAt||''), Date.parse(p?.lastModifiedAt||''), Number(p?.lastVitalsAt)].filter(t=>Number.isFinite(t) && t>0);
+  return times.length ? Math.min(...times) : NaN;
+}
 function patientInjuryTime(p){
   const own=Number(p?.tInjury);
   if(Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && INJURY_TIME_SOURCE_LABELS[p.tInjurySource]) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered'};
@@ -19838,7 +19849,7 @@ function patientInjuryTime(p){
   // 2026-11-28): a T0 set after the casualty was registered, or in the future, cannot be when the
   // injury happened; then the registration is the estimate, as a lower limit.
   const alertMs=incidentAlertTimeMs(p);
-  const registered=Date.parse(p?.createdAt||'');
+  const registered=patientFirstRecordMs(p);
   const alertOk=Number.isFinite(alertMs) && alertMs>0 && alertMs<=Date.now()+60000;
   if(alertOk && !(Number.isFinite(registered) && registered<alertMs)) return {ms:alertMs, source:'incident_open', estimated:true};
   if(Number.isFinite(registered) && registered>0) return {ms:registered, source:'event_time', estimated:true};
@@ -19868,7 +19879,7 @@ function injuryTimerClock(p){
   const incidentMs=incidentAlertTimeMs(p);
   const own=Number(p?.tInjury);
   const ownKnown=Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
-  const registered=Date.parse(p?.createdAt||'');
+  const registered=patientFirstRecordMs(p);
   const start=C5Rules.goldenHourStartMs([incidentMs, ownKnown?own:NaN, registered], now);
   const futureEntered=ownKnown && p.tInjurySource==='entered' && own>now+60000;
   if(!Number.isFinite(start)) return {...patientInjuryTime(p), futureEntered};
