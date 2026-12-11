@@ -87,7 +87,11 @@ function handle(server, req) {
     if (req.name === 'get_incident_aar_reports') {
       if (!(member || ['pc', 'rcc', 'cc', 'chamal', 'physician', 'admin'].includes(u.role))) return { data: null, error: { code: '42501', message: 'access denied to the reports' } };
       const late = server.events.filter((e) => e.after_close).length;
-      return { data: { incident_id: INC, status: inc.status, closed_at: inc.closed_at, late_records_after_close: late, reports: clone(server.reports).reverse() }, error: null };
+      // database/105: rpc / rcc get each report reduced to the header and the rescue counts.
+      const keep = ['kind', 'version', 'generated_at', 'closed_at', 'incident', 'rescue'];
+      const reports = clone(server.reports).reverse().map((x) => (['rpc', 'rcc'].includes(u.role)
+        ? { ...x, report: Object.fromEntries(Object.entries(x.report || {}).filter(([k]) => keep.includes(k))) } : x));
+      return { data: { incident_id: INC, status: inc.status, closed_at: inc.closed_at, late_records_after_close: late, reports }, error: null };
     }
     if (req.name === 'get_incident_command_state') return { data: { incident_id: INC, status: inc.status, state_json: {} }, error: null };
     if (req.name === 'join_incident') { if (!server.members.includes(u.id)) server.members.push(u.id); return { data: { id: INC }, error: null }; }
@@ -275,9 +279,22 @@ async function checkFile(browser, file) {
       assert(!shown.rescueOnly && shown.text.includes('P105') && shown.text.includes('חסמי עורקים'), `${rel}: a PC must still see the full report (got ${shown.text.slice(0, 160)})`);
     } else {
       assert(shown.rescueOnly && shown.rescueBox && shown.text.includes('INC-R105') && shown.text.includes('חולצו 2'), `${rel}: ${role} must see the header and the rescue counts (got ${shown.text.slice(0, 200)})`);
-      const leak = shown.text.match(/P105|חס[םמ]|אדום|ירוק|שעת זהב|צריכת ציוד|בקשות אספקה|פצועים לפי|מד״א/);
+      const leak = shown.text.match(/P105|חס[םמ]|אדום|ירוק|שעת זהב|צריכת ציוד|בקשות רפואיות|התראות|דיווחים חיצוניים|פינוי לפי יעד|פצועים לפי|מד״א/);
       assert(!leak, `${rel}: ${role} must see no clinical or supply data in the report ("${leak && leak[0]}")`);
     }
+  }
+
+  // The shape the live server sends an rpc / rcc since 105, and an old report with no rescue part.
+  for (const [name, report] of [['reduced', { kind: 'incident_aar_statistics', version: 1, incident: { visual_id: 'INC-R105' }, rescue: { total: 1, extracted: 1 } }],
+                                ['no rescue part', { kind: 'incident_aar_statistics', version: 1, incident: { visual_id: 'INC-R105' } }]]) {
+    const out = await logo.page.evaluate((rep) => {
+      currentUser = { id: 'stub-rcc', email: 'rcc@test', role: 'rcc' };
+      _incidentReports = { reports: [{ version: 1, generated_at: '2026-12-01T10:00:00Z', report: rep }] }; _incidentReportVersion = null;
+      renderIncidentReport();
+      const el = document.getElementById('incident-report-body');
+      return { text: el.innerText, rescueOnly: !!el.querySelector('[data-aar-rescue-only]') };
+    }, report);
+    assert(out.rescueOnly && out.text.includes('INC-R105'), `${rel}: rcc with the ${name} report must render the header only (got ${out.text.slice(0, 160)})`);
   }
 
   const errors = [...m1.errors, ...adm.errors, ...cc.errors, ...logo.errors];

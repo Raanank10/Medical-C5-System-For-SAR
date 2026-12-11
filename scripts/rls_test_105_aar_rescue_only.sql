@@ -9,6 +9,11 @@ declare
   CC   uuid := (select id from profiles where role = 'cc' and is_active order by created_at limit 1);
   RCC  uuid := (select id from profiles where role = 'rcc' and is_active order by created_at limit 1);
   RPC  uuid := (select id from profiles where role = 'rpc' and is_active order by created_at limit 1);
+  M1   uuid := (select id from profiles where role = 'medic' and is_active order by created_at limit 1);
+  M2   uuid := (select id from profiles where role = 'medic' and is_active order by created_at offset 1 limit 1);
+  PHY  uuid := (select id from profiles where role = 'physician' and is_active order by created_at limit 1);
+  CHM  uuid := (select id from profiles where role = 'chamal' and is_active order by created_at limit 1);
+  ADM  uuid := (select id from profiles where role = 'admin' and is_active order by created_at limit 1);
   X uuid := gen_random_uuid();
   CA uuid; A1 uuid;
   pc_co uuid; pc_pl uuid; rcc_co uuid; rcc_pl uuid; rpc_pl uuid; rpc_co uuid;
@@ -42,11 +47,15 @@ begin
     values (X, 'TEST105-X', now(), now(), 'TEST105 X', 'active', now(), CA, A1);
   -- The rpc reads stored reports through his membership (the function's role list has no rpc).
   insert into incident_memberships (incident_id, profile_id, role_at_incident, assigned_by) values (X, RPC, 'rpc', CC);
+  -- A medic member reads the full report; a medic whose access the CC ended is refused (096).
+  insert into incident_memberships (incident_id, profile_id, role_at_incident, assigned_by) values (X, M1, 'medic', CC);
+  insert into incident_memberships (incident_id, profile_id, role_at_incident, assigned_by, access_ended_at) values (X, M2, 'medic', CC, now());
   insert into aar_reports (incident_id, report_json) values (X, full_report);
 
-  foreach who in array array['rpc','rcc','pc','cc'] loop
+  foreach who in array array['rpc','rcc','pc','cc','medic','physician','chamal','admin','ended_medic'] loop
     perform set_config('request.jwt.claims', json_build_object('sub',
-      case who when 'rpc' then RPC when 'rcc' then RCC when 'pc' then PC else CC end, 'role', 'authenticated')::text, true);
+      case who when 'rpc' then RPC when 'rcc' then RCC when 'pc' then PC when 'cc' then CC when 'medic' then M1 when 'physician' then PHY
+               when 'chamal' then CHM when 'admin' then ADM else M2 end, 'role', 'authenticated')::text, true);
     execute 'set local role authenticated';
     begin
       j := get_incident_aar_reports(X);
@@ -56,10 +65,13 @@ begin
                || ' (want closed_at,generated_at,incident,kind,rescue,version); '
                || who || ' forbidden keys=' || (select count(*) from unnest(forbidden) f where rep ? f) || ' (want 0); '
                || who || ' rescue.extracted=' || coalesce(rep->'rescue'->>'extracted', 'null') || ' (want 1); ';
+      elsif who = 'ended_medic' then
+        r := r || 'FAIL ended medic read the reports; ';
       else
         r := r || who || ' full report=' || (rep = full_report) || ' (want true); ';
       end if;
-    exception when others then r := r || who || ' ERROR ' || sqlerrm || '; ';
+    exception when others then
+      r := r || who || case when who = 'ended_medic' and sqlerrm like 'access denied%' then ' refused (want refused); ' else ' ERROR ' || sqlerrm || '; ' end;
     end;
     execute 'reset role';
   end loop;
