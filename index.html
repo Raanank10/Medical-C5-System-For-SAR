@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99100</div>
+      <div class="demo-kicker">Demo V2.99101</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1171,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99100</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99101</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1181,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99100</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99101</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3746,7 +3746,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.100';
+const APP_VERSION = '2.99.101';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -13008,6 +13008,7 @@ function mistInjuriesText(p){
 }
 function mistInjuryTimeText(p){
   const it=patientInjuryTime(p);
+  if(!Number.isFinite(it.ms)) return 'לא ידועה';
   const minutes=Math.max(0, Math.floor((Date.now()-it.ms)/60000));
   // No injury or incident time: say so, with the registration as a lower limit (owner 2026-11-27).
   if(it.source==='event_time') return `לא ידועה (נרשם ${tourniquetHhmm(it.ms)}, לפני לפחות ${tourniquetAgoText(minutes)})`;
@@ -15527,6 +15528,8 @@ function computeWatchdogRows(pts){
     const lowerBound=(level)=>level==='ok'?'prompt':level;
     const clockRow=(clock)=>{
       const noClock=clock.source==='event_time';
+      // No start at all (owner 2026-12-11): named and waiting, never "ok" and never counted from now.
+      if(!Number.isFinite(clock.ms)) return {state:'prompt', detail:'שעת התחלה לא ידועה · אין שעת התראה, פתיחה או רישום · בדוק את האירוע'};
       // A start in the future is a wrong clock: shown and waiting, never "ok" (clinical review).
       if(clock.ms>now+60000) return {state:'prompt', detail:`שעת התחלה בעתיד (${tourniquetHhmm(clock.ms)}) · בדוק שעון`};
       const ageMin=Math.max(0, Math.floor((now-clock.ms)/60000));
@@ -15556,10 +15559,13 @@ function computeWatchdogRows(pts){
       rows.push({patient:p.id, name:'Tourniquet Warning', trigger:'Tourniquet per limb', threshold:`+${tqWarnMin}m`, state:tqMin>=tqWarnMin?'amber':'ok', detail:`${p.tourniquet.limb||'גפה לא צוינה'} · ${tqMin} דק׳`});
       rows.push({patient:p.id, name:'Tourniquet Critical', trigger:'Tourniquet per limb', threshold:`+${tqCriticalMin}m`, state:tqMin>=tqCriticalMin?'red':'ok', detail:`${p.tourniquet.limb||'גפה לא צוינה'} · ${tqMin} דק׳`});
     }
-    const vitalsMin=Math.floor((now-(p.lastVitalsAt||patientClockStart(p)))/60000);
+    // From the last vitals, else the casualty's first record; with neither, unknown: waiting, never "ok"
+    // from now (clinical review 2026-12-11; the routed alert already treats no vitals as overdue).
+    const vitalsFrom=p.lastVitalsAt||patientFirstRecordMs(p);
+    const vitalsMin=Number.isFinite(vitalsFrom) ? Math.floor((now-vitalsFrom)/60000) : NaN;
     if(['red','yellow','green'].includes(p.triage)){
       const intervalMin=Math.round(C5Rules.vitalsIntervalMsFor(p.triage)/60000);
-      rows.push({patient:p.id, name:`Reassessment ${p.triage.toUpperCase()}`, trigger:`Triage = ${p.triage.toUpperCase()}`, threshold:`Every ${intervalMin}m`, state:vitalsMin>=intervalMin?'prompt':'ok', detail:`מדדים אחרונים ${vitalsMin} דק׳`});
+      rows.push({patient:p.id, name:`Reassessment ${p.triage.toUpperCase()}`, trigger:`Triage = ${p.triage.toUpperCase()}`, threshold:`Every ${intervalMin}m`, state:!Number.isFinite(vitalsMin)||vitalsMin>=intervalMin?'prompt':'ok', detail:Number.isFinite(vitalsMin)?`מדדים אחרונים ${vitalsMin} דק׳`:'אין מדדים ואין זמן רישום'});
     }
   });
   const devices=new Map();
@@ -19796,7 +19802,9 @@ function applyEvacPointArrivals(rows){
 // server the newest entry by phone time wins, so an older entry pushed late does not overwrite a
 // newer correction. Other phones read patients.t_injury with its own query (pullInjuryTimes).
 const INJURY_TIME_EDIT_ROLES=new Set(['medic','paramedic','physician','pc','admin']);
-const INJURY_TIME_SOURCE_LABELS={entered:'הוזנה בשטח', incident_open:'משוערת · תחילת האירוע', event_time:'משוערת · שעת הרישום'};
+const INJURY_TIME_SOURCE_LABELS={entered:'הוזנה בשטח', incident_open:'משוערת · תחילת האירוע', event_time:'משוערת · שעת הרישום', unknown:'אין שעת התראה, פתיחה או רישום'};
+// HH:MM of an injury-timer start, or "לא ידועה" when there is none (source 'unknown').
+function injuryHhmm(ms){ return Number.isFinite(ms) ? tourniquetHhmm(ms) : 'לא ידועה'; }
 function injuryTimeRole(){ return currentUser?.role || activeRoleDashboard; }
 function canEditInjuryTime(){ return INJURY_TIME_EDIT_ROLES.has(injuryTimeRole()); }
 // Signed in, the account's own name (currentMedicName() is the local demo medic).
@@ -19826,6 +19834,14 @@ function incidentAlertTimeMs(p){
 // (incidentAlertTimeMs), then the registration time as source 'event_time', which the watchdog and
 // the חמ״ל רפואי card treat as "no clock". A stored 'event_time' (rows from before 088) is itself
 // only the registration time, so the incident's start is tried before it (owner 2026-11-27).
+// The earliest record of a casualty on this phone: registration (createdAt, set by the server pull),
+// else its last change or last vitals. Each is a true lower limit: the injury happened before any
+// record existed (clinical review 2026-12-11: casualties created on this phone have no createdAt
+// until the first pull, so dropping the other two lost a true red). NaN when there is none; never now.
+function patientFirstRecordMs(p){
+  const times=[Date.parse(p?.createdAt||''), Date.parse(p?.lastModifiedAt||''), Number(p?.lastVitalsAt)].filter(t=>Number.isFinite(t) && t>0);
+  return times.length ? Math.min(...times) : NaN;
+}
 function patientInjuryTime(p){
   const own=Number(p?.tInjury);
   if(Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && INJURY_TIME_SOURCE_LABELS[p.tInjurySource]) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered'};
@@ -19833,12 +19849,15 @@ function patientInjuryTime(p){
   // 2026-11-28): a T0 set after the casualty was registered, or in the future, cannot be when the
   // injury happened; then the registration is the estimate, as a lower limit.
   const alertMs=incidentAlertTimeMs(p);
-  const registered=Date.parse(p?.createdAt||'');
+  const registered=patientFirstRecordMs(p);
   const alertOk=Number.isFinite(alertMs) && alertMs>0 && alertMs<=Date.now()+60000;
   if(alertOk && !(Number.isFinite(registered) && registered<alertMs)) return {ms:alertMs, source:'incident_open', estimated:true};
   if(Number.isFinite(registered) && registered>0) return {ms:registered, source:'event_time', estimated:true};
   if(Number.isFinite(alertMs) && alertMs>0) return {ms:alertMs, source:'incident_open', estimated:true};
-  return {ms:patientClockStart(p), source:'event_time', estimated:true};
+  // Owner 2026-12-11: the golden hour starts when the alert came in or the incident was opened. With
+  // neither and no registration either, the start is unknown: never "now" (it was patientClockStart,
+  // which ends in Date.now() and read as "within 45 minutes"). Callers show "לא ידועה" and never "ok".
+  return {ms:NaN, source:'unknown', estimated:true};
 }
 function injuryClockStart(p){ return patientInjuryTime(p).ms; }
 // Clock of every injury timer, the Golden Hour and Crush rows and the חמ״ל רפואי golden-hour line
@@ -19860,7 +19879,7 @@ function injuryTimerClock(p){
   const incidentMs=incidentAlertTimeMs(p);
   const own=Number(p?.tInjury);
   const ownKnown=Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
-  const registered=Date.parse(p?.createdAt||'');
+  const registered=patientFirstRecordMs(p);
   const start=C5Rules.goldenHourStartMs([incidentMs, ownKnown?own:NaN, registered], now);
   const futureEntered=ownKnown && p.tInjurySource==='entered' && own>now+60000;
   if(!Number.isFinite(start)) return {...patientInjuryTime(p), futureEntered};
@@ -19868,9 +19887,10 @@ function injuryTimerClock(p){
   if(ownKnown && start===own) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered' && p.tInjurySource!=='incident_open', futureEntered};
   return {ms:start, source:'event_time', estimated:true, futureEntered};
 }
-function injuryTimeHhmm(p){ return tourniquetHhmm(injuryClockStart(p)); }
+function injuryTimeHhmm(p){ return injuryHhmm(injuryClockStart(p)); }
 function injuryTimeShortLabel(p){
   const it=patientInjuryTime(p);
+  if(!Number.isFinite(it.ms)) return 'לא ידועה';
   return `${tourniquetHhmm(it.ms)}${it.estimated?' (משוערת)':''}`;
 }
 function patientInjuryTimeRowHtml(p){
@@ -19880,7 +19900,7 @@ function patientInjuryTimeRowHtml(p){
   const btn=canEditInjuryTime()
     ? `<button class="demo-mini-btn" data-injury-time-edit="${escAttr(p.id)}" style="width:100%;margin-top:8px" onclick="openInjuryTimeEntry('${escAttr(p.id)}')">${it.estimated?'הזן שעת פציעה':'תקן שעת פציעה'}</button>`
     : '';
-  return `<div class="summary-row" data-injury-time-row="${escAttr(p.id)}"><span class="summary-key">שעת פציעה${it.estimated?' (משוערת)':''}</span><span class="summary-val"><span style="font-family:var(--mono);font-weight:800">${tourniquetHhmm(it.ms)}</span> · לפני ${tourniquetAgoText(minutes)}<div style="font-size:11px;color:${it.estimated?'var(--orange)':'var(--muted)'}">${INJURY_TIME_SOURCE_LABELS[it.source]}${by}</div></span></div>${btn}`;
+  return `<div class="summary-row" data-injury-time-row="${escAttr(p.id)}"><span class="summary-key">שעת פציעה${it.estimated?' (משוערת)':''}</span><span class="summary-val"><span style="font-family:var(--mono);font-weight:800">${injuryHhmm(it.ms)}</span>${Number.isFinite(it.ms)?` · לפני ${tourniquetAgoText(minutes)}`:''}<div style="font-size:11px;color:${it.estimated?'var(--orange)':'var(--muted)'}">${INJURY_TIME_SOURCE_LABELS[it.source]}${by}</div></span></div>${btn}`;
 }
 let _injuryTimeEntry=null; // {patientId}
 function openInjuryTimeEntry(patientId){
@@ -19897,7 +19917,7 @@ function openInjuryTimeEntry(patientId){
   const it=patientInjuryTime(p);
   el.innerHTML=`<div class="tq-time-entry-card" role="dialog" aria-label="שעת פציעה">
     <div style="font-size:16px;font-weight:900">${it.estimated?'הזן שעת פציעה':'תקן שעת פציעה'}</div>
-    <div style="font-size:13px;color:var(--muted);margin-top:4px">${escAttr(p.visualId||p.id)} · כעת ${tourniquetHhmm(it.ms)} (${INJURY_TIME_SOURCE_LABELS[it.source]}) · 4 ספרות</div>
+    <div style="font-size:13px;color:var(--muted);margin-top:4px">${escAttr(p.visualId||p.id)} · כעת ${injuryHhmm(it.ms)} (${INJURY_TIME_SOURCE_LABELS[it.source]}) · 4 ספרות</div>
     <input type="text" id="injury-time-entry-input" inputmode="numeric" maxlength="4" placeholder="למשל 0910" value="${it.estimated?'':escAttr(p.tInjuryCode||'')}"
       style="width:100%;margin-top:12px;font-family:var(--mono);font-size:22px;letter-spacing:6px;text-align:center" autocomplete="off">
     <div id="injury-time-entry-error" style="min-height:18px;font-size:12px;color:var(--orange);margin-top:6px"></div>
@@ -19950,7 +19970,7 @@ function applyInjuryEnteredTime(p, value, injuryMs){
   p.tInjurySetByLabel=injuryTimeActorName();
   p.tInjuryHistory=p.tInjuryHistory||[];
   p.tInjuryHistory.push({at:now, from:previous.ms, fromSource:previous.source, to:injuryMs, by:injuryTimeActorName(), role:injuryTimeRole()});
-  const detail=`שעת פציעה ${value.slice(0,2)}:${value.slice(2)} (לפני ${tourniquetAgoText(Math.max(0,Math.floor((now-injuryMs)/60000)))}) · קודם ${tourniquetHhmm(previous.ms)}${previous.estimated?' משוערת':''}`;
+  const detail=`שעת פציעה ${value.slice(0,2)}:${value.slice(2)} (לפני ${tourniquetAgoText(Math.max(0,Math.floor((now-injuryMs)/60000)))}) · קודם ${injuryHhmm(previous.ms)}${previous.estimated?' משוערת':''}`;
   p.events=p.events||[];
   p.events.unshift({type:'PATIENT_T_INJURY_UPDATED',time:nowT(),detail,warn:false});
   saveLocalEvent({type:'PATIENT_T_INJURY_UPDATED',detail:`${p.visualId||p.id} · ${detail}`,warn:false,patient_id:p.id,
