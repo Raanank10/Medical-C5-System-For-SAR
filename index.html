@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99102</div>
+      <div class="demo-kicker">Demo V2.99104</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1172,7 +1172,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99102</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99104</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1182,7 +1182,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99102</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99104</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3747,7 +3747,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.102';
+const APP_VERSION = '2.99.104';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -18458,15 +18458,29 @@ function renderIncidentReport(){
     ? `<div class="aar-box" id="aar-golden-hour"><div class="aar-k">${ghTitle}</div><div class="demo-strip-sub">תוך 60 דק׳ ${gh.handed_over_within_60??0} · אחרי 60 דק׳ ${gh.handed_over_after_60??0} · חציון ${gh.median_minutes_injury_to_handover??'—'} דק׳ · אדומים ${gh.red_median_minutes_injury_to_handover??'—'} דק׳</div><div class="demo-strip-sub">לא נמסרו ועברו 60 דק׳ ${ghEarliest?'מתחילת האירוע':'מהפציעה'}: ${gh.not_handed_over_past_60??0}</div>${ghStartLine}<div class="demo-strip-sub">שעת פציעה הוזנה ל-${gh.injury_time_entered??0} · משוערת ל-${gh.injury_time_estimated??0}</div></div>`
     : `<div class="aar-box" id="aar-golden-hour"><div class="aar-k">שעת זהב · מפציעה עד מסירה</div><div class="demo-strip-sub">לא נכלל בגרסה זו של הדוח</div></div>`;
   const rows=(rep.patient_rows||[]).map(r=>`<tr><td>${escAttr(r.visual_id||'')}</td><td>${escAttr(TRIAGE_LABELS[r.triage]||r.triage||'')}</td><td>${escAttr(AAR_STATUS_LABELS[r.status]||r.status||'')}</td><td>${r.minutes_from_open??'—'}</td><td>${r.minutes_to_handover??'—'}</td><td>${ghCell(r)}</td><td>${escAttr(r.evacuation_destination||'—')}</td><td>${escAttr(r.mda_classification||'—')}</td><td>${r.tourniquets||0}</td></tr>`).join('');
+  // database/105 (owner 2026-12-10): the rescue chain (rpc / rcc) gets only the incident header and
+  // the rescue counts of a stored report. Show just those, never medical boxes reading 0 or "not included".
+  const rescueOnly=!!currentUser && RESCUE_PANEL_ROLES.has(mapServerRole(currentUser.role));
+  const headHtml=`<div class="aar-head"><div><strong>${escAttr(inc.visual_id||'')} · ${escAttr(inc.location_name||'')}</strong>${incidentTypesRowLabel(inc)?`<div class="demo-strip-sub" data-aar-incident-types>סוג אירוע: ${escAttr(incidentTypesRowLabel(inc))}</div>`:''}<div class="demo-strip-sub">נפתח ${fmt(inc.opened_at)} · נסגר ${fmt(inc.closed_at)} · ${inc.duration_minutes??'—'} דקות${inc.false_alarm?' · אזעקת שווא':''}${inc.closed_with_override?' · נסגר בעקיפה':''}</div></div><div>${versionPicker}</div></div>`;
+  const lateHtml=`${late>0?`<div class="aar-warn">${late} רשומות הגיעו לשרת אחרי הסגירה ואינן בדוח זה. פתיחה וסגירה מחדש של האירוע תשמור גרסה מלאה.</div>`:''}`;
+  const rescueBox=`${rep.rescue?`<div class="aar-box" data-aar-rescue><div class="aar-k">חילוץ</div><div class="demo-strip-sub">סה״כ באירוע ${rep.rescue.total??0} · היו לכודים ${rep.rescue.ever_trapped??0} · חולצו ${rep.rescue.extracted??0} · לכודים בסגירה ${rep.rescue.trapped_at_close??0} · בנאפ״ל בסגירה ${rep.rescue.at_evac_point_at_close??0} · פונו ${rep.rescue.evacuated??0}</div></div>`:''}`;
+  if(rescueOnly){
+    el.innerHTML=`
+    ${headHtml}
+    ${lateHtml}
+    <div class="aar-note" data-aar-rescue-only>דוח חילוץ: ספירות בלבד. המידע הרפואי שמור לצוות הרפואי.</div>
+    <div class="aar-grid">${rescueBox||'<div class="aar-box"><div class="demo-strip-sub">אין חלק חילוץ בגרסה זו של הדוח</div></div>'}</div>`;
+    return;
+  }
   el.innerHTML=`
-    <div class="aar-head"><div><strong>${escAttr(inc.visual_id||'')} · ${escAttr(inc.location_name||'')}</strong>${incidentTypesRowLabel(inc)?`<div class="demo-strip-sub" data-aar-incident-types>סוג אירוע: ${escAttr(incidentTypesRowLabel(inc))}</div>`:''}<div class="demo-strip-sub">נפתח ${fmt(inc.opened_at)} · נסגר ${fmt(inc.closed_at)} · ${inc.duration_minutes??'—'} דקות${inc.false_alarm?' · אזעקת שווא':''}${inc.closed_with_override?' · נסגר בעקיפה':''}</div></div><div>${versionPicker}</div></div>
-    ${late>0?`<div class="aar-warn">${late} רשומות הגיעו לשרת אחרי הסגירה ואינן בדוח זה. פתיחה וסגירה מחדש של האירוע תשמור גרסה מלאה.</div>`:''}
+    ${headHtml}
+    ${lateHtml}
     <div class="aar-note">דוח סטטיסטי בלבד: ללא שמות וללא פרטים מזהים. פצועים מוצגים לפי מספר זמני.</div>
     <div class="aar-grid">
       <div class="aar-box"><div class="aar-k">פצועים</div><div class="aar-v">${pt.total??0}</div><div>${aarCountChips(pt.by_triage, TRIAGE_LABELS)}</div></div>
       <div class="aar-box"><div class="aar-k">מצב בסגירה</div><div>${aarCountChips(pt.by_status, AAR_STATUS_LABELS)}</div><div class="demo-strip-sub">נמסרו ${pt.handed_over??0} · חציון עד מסירה ${pt.median_minutes_open_to_handover??'—'} דק׳ · ילדים ${pt.pediatric??0} · עם מדדים ${pt.with_vitals??0} · ממתינים להערכה מלאה ${pt.still_needing_full_assessment??0}</div></div>
       ${ghBox}
-      ${rep.rescue?`<div class="aar-box" data-aar-rescue><div class="aar-k">חילוץ</div><div class="demo-strip-sub">סה״כ באירוע ${rep.rescue.total??0} · היו לכודים ${rep.rescue.ever_trapped??0} · חולצו ${rep.rescue.extracted??0} · לכודים בסגירה ${rep.rescue.trapped_at_close??0} · בנאפ״ל בסגירה ${rep.rescue.at_evac_point_at_close??0} · פונו ${rep.rescue.evacuated??0}</div></div>`:''}
+      ${rescueBox}
       <div class="aar-box"><div class="aar-k">חסמי עורקים</div><div class="aar-v">${tq.total??0}</div><div class="demo-strip-sub">פעילים בסגירה ${tq.active_at_close??0} · מקסימום ${tq.max_minutes??'—'} דק׳ · מעל 120 דק׳: ${tq.over_120_minutes??0}</div></div>
       <div class="aar-box"><div class="aar-k">פינוי לפי יעד</div><div>${aarCountChips(rep.evacuations_by_destination)}</div></div>
       <div class="aar-box"><div class="aar-k">מד״א מול מיון שטח</div><div>${(rep.mda_vs_field||[]).length?(rep.mda_vs_field||[]).map(x=>`<span class="aar-chip">${escAttr(TRIAGE_LABELS[x.field_triage]||x.field_triage)} → ${escAttr(x.mda_classification)}: <b>${x.count}</b></span>`).join(''):'<span class="demo-strip-sub">אין</span>'}</div></div>
