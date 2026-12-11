@@ -5,7 +5,7 @@
 -- Written against the live text after 103 (read-only 2026-12-11, md5 4dc8cf096a3dafb9abaa59e0e4cb52b8);
 -- the only change is "vit.rr < 8" -> "vit.rr < 10". create or replace keeps owner, grants,
 -- SECURITY DEFINER and search_path.
--- DRAFT - NOT APPLIED: apply only after the owner approves it in the conversation.
+-- Approved by the owner 2026-12-12 and applied live with apply_migration (104_rescue_board_adult_rr_below_10).
 -- No begin/commit: apply_migration runs it in its own transaction.
 
 CREATE OR REPLACE FUNCTION public.get_rescue_patient_board(p_incident_id uuid)

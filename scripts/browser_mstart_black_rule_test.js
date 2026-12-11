@@ -269,6 +269,8 @@ async function childBandEverywhere(browser) {
     out.sliderToddler = C5Rules.rrRiseFloor(state);
     setPediatricAge(4);
     out.sliderPreschool = C5Rules.rrRiseFloor(state);
+    // owner 2026-12-12: the slider is an age estimated from appearance, not a known age
+    out.sliderTitle = document.querySelector('#peds-estimate-panel .risk-panel-title').textContent.trim();
 
     // chart reference line
     const hist = [{ t: Date.now() - 600000, rr: 20 }, { t: Date.now(), rr: 30 }];
@@ -318,6 +320,7 @@ async function childBandEverywhere(browser) {
   assert(r.evac.adult9 === 2 && r.evac.adult10 !== 2, `an adult below 10 is breathing at risk, 10 is not (got ${JSON.stringify(r.evac)})`);
   assert(r.warnAdult9.includes('10') && !r.warnAdult10, `the adult breathing warning starts below 10 (got "${r.warnAdult9}" / "${r.warnAdult10}")`);
   assert(r.remoteAge0 === 0, `a remote age of 0 is kept (got ${r.remoteAge0})`);
+  assert(r.sliderTitle.includes('גיל משוער לפי מראה'), `the age slider says it is an estimate from appearance (got "${r.sliderTitle}")`);
   assert(r.sliderToddler === 38 && r.sliderPreschool === 29, `the age slider sets the floor (got ${r.sliderToddler}, ${r.sliderPreschool})`);
   assert(r.kidRise.r18to29.length === 1 && r.kidRise.r16to24.length === 0 && r.babyRise.length === 0, `child rising-rate flag by age band (got ${JSON.stringify([r.kidRise, r.babyRise])})`);
   assert(r.chartChild && r.chartAdult, `chart reference line 45 for a child, 30 for an adult (got ${r.chartChild}, ${r.chartAdult})`);
