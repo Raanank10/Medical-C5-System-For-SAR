@@ -49,7 +49,7 @@ Decision use: highlights who needs immediate reassessment.
 
 ### Golden Hour Compliance
 
-Elapsed time from `t_injury` to handover.
+Elapsed time from the golden-hour start (the earliest of the site's official T0, the incident's T0 and opening, an entered injury time and the registration; `database/099`) to handover. Report versions built before 099 count from `t_injury`; the analytics package still uses `t_injury` (to be aligned).
 
 Decision use: command-level patient flow and evacuation pressure.
 
