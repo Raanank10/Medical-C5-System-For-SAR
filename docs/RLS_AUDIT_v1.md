@@ -497,6 +497,14 @@ Known and left as is:
 - `app.can_write_incident_event()` (`017`) still counts a read-only membership. Checked live 2026-11-25: no policy and no function references it (read-only query on `pg_policies` and `pg_get_functiondef`), so this is latent. Any new policy must use `can_access_incident()` for writes, not this function.
 - `device_presence` writes stay full-access only, so a read-only phone stops showing as working the site.
 
+### `database/105`: the rescue chain reads only the rescue part of a stored report (applied live 2026-12-12)
+
+`get_incident_aar_reports()` (SECURITY DEFINER) gave every member, and an rcc who can see the incident, the full stored `report_json`: `patient_rows` (each patient's triage, status, tourniquets, MDA classification), `tourniquets`, `alerts_by_type`, `mda_vs_field`, `golden_hour`, supply consumed and requested. For rpc / rcc it now returns per report only `kind`, `version`, `generated_at`, `closed_at`, `incident` and `rescue` (counts: total, ever trapped, extracted, trapped at close, at the evacuation point at close, evacuated). Every other role: unchanged. The `aar_reports` table itself was already closed to them (`aar_read_command`: `app.is_command_role()`). `scripts/rls_test_105_aar_rescue_only.sql`, rolled back, 8/8 live; advisors unchanged. The report screen shows rpc / rcc only the header and the rescue box (`browser_incident_close_report_test.js`).
+
+### `database/102`: the rescue chain reads no supply data (applied live 2026-12-10)
+
+Owner 2026-11-29. Five paths closed for rpc / rcc: `SUPPLY_REQUEST_*` events (`events_read_authenticated`'s rescue allowlist; logistics keeps them), `supply_requests_read_authenticated`, `get_supply_request_queue()`, `inventory_ledger_v12_read` and `inventory_read_authenticated` on `inventory_ledger_v11_archived` (a ledger row can name a patient and the item used on them, the `074` boundary itself), and `get_incident_stock_movements()`. Views over these tables are `security_invoker`; each table has one SELECT policy. `scripts/rls_test_102_rescue_no_supply.sql`, rolled back, 28/28 live (rpc / rcc 0 on every path, tactical reads unchanged; logistics and pc unchanged); advisors unchanged. `scripts/rls_test_074_role_clinical_scope.sql` expects 0 supply events for rpc since `102`.
+
 ### `database/101`: time limits only on named releases (applied live 2026-11-29)
 
 Redefines `app.tourniquet_release_refusal()` only (`create or replace`; execute still revoked from `public`, `anon` and `authenticated`, checked live). A release without a row name gets the role check only; a named one also gets `TOURNIQUET_CLOCK_BEHIND` for a phone clock more than 5 minutes behind. No table, policy, trigger or grant change. Live body matches the repo (md5 without comments and whitespace); a rolled-back synthetic-patient block passed and left nothing behind; advisors unchanged. Found by `clinical-rules-reviewer` on #173.
