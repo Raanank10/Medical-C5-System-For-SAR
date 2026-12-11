@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.9998</div>
+      <div class="demo-kicker">Demo V2.9999</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1171,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9998</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9999</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1181,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.9998</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.9999</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3746,7 +3746,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.98';
+const APP_VERSION = '2.99.99';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -18327,11 +18327,21 @@ function renderIncidentReport(){
   const late=Number(data.late_records_after_close||0);
   // Golden hour (WP-23, database/088): minutes from injury to handover. Reports stored before 088
   // have no golden_hour part; the box says so instead of showing zeros.
+  // database/099 (owner 2026-11-27/28): a version built after 099 says basis
+  // 'earliest_start_to_handover': its minutes run from the earliest of the site's official T0, the
+  // incident's T0 and opening, a real injury time and the registration. Older versions keep their
+  // "from injury" meaning and label; stored versions are never rebuilt.
   const gh=rep.golden_hour||null;
+  const ghEarliest=gh?.basis==='earliest_start_to_handover';
+  const GH_START_LABELS={alert:'מההתראה', opened:'מפתיחת האירוע', entered:'משעת הפציעה', registration:'לפחות, מהרישום'};
+  const ghTitle=ghEarliest?'שעת זהב · מתחילת האירוע עד מסירה':'שעת זהב · מפציעה עד מסירה';
   const ghByVisual=new Map((gh?.patient_rows||[]).map(r=>[r.visual_id, r]));
-  const ghCell=r=>{ const g=ghByVisual.get(r.visual_id); if(!g) return '—'; const v=g.minutes_injury_to_handover??'—'; return g.injury_time_source==='entered' ? `${v}` : `${v} <span class="demo-strip-sub">(משוערת)</span>`; };
+  const ghCell=r=>{ const g=ghByVisual.get(r.visual_id); if(!g) return '—';
+    if(ghEarliest){ const v=g.minutes_start_to_handover??g.minutes_injury_to_handover??'—'; const src=GH_START_LABELS[g.start_source]; return src?`${v} <span class="demo-strip-sub">(${src})</span>`:`${v}`; }
+    const v=g.minutes_injury_to_handover??'—'; return g.injury_time_source==='entered' ? `${v}` : `${v} <span class="demo-strip-sub">(משוערת)</span>`; };
+  const ghStartLine=ghEarliest?`<div class="demo-strip-sub" data-gh-start-sources>התחלה: מההתראה ${gh.start_from_alert??0} · מפתיחה ${gh.start_from_opened??0} · משעת פציעה ${gh.start_from_entered??0} · לפחות מהרישום ${gh.start_from_registration??0}${gh.start_unknown?` · לא ידוע ${gh.start_unknown}`:''}</div>`:'';
   const ghBox=gh
-    ? `<div class="aar-box" id="aar-golden-hour"><div class="aar-k">שעת זהב · מפציעה עד מסירה</div><div class="demo-strip-sub">תוך 60 דק׳ ${gh.handed_over_within_60??0} · אחרי 60 דק׳ ${gh.handed_over_after_60??0} · חציון ${gh.median_minutes_injury_to_handover??'—'} דק׳ · אדומים ${gh.red_median_minutes_injury_to_handover??'—'} דק׳</div><div class="demo-strip-sub">לא נמסרו ועברו 60 דק׳ מהפציעה: ${gh.not_handed_over_past_60??0}</div><div class="demo-strip-sub">שעת פציעה הוזנה ל-${gh.injury_time_entered??0} · משוערת ל-${gh.injury_time_estimated??0}</div></div>`
+    ? `<div class="aar-box" id="aar-golden-hour"><div class="aar-k">${ghTitle}</div><div class="demo-strip-sub">תוך 60 דק׳ ${gh.handed_over_within_60??0} · אחרי 60 דק׳ ${gh.handed_over_after_60??0} · חציון ${gh.median_minutes_injury_to_handover??'—'} דק׳ · אדומים ${gh.red_median_minutes_injury_to_handover??'—'} דק׳</div><div class="demo-strip-sub">לא נמסרו ועברו 60 דק׳ ${ghEarliest?'מתחילת האירוע':'מהפציעה'}: ${gh.not_handed_over_past_60??0}</div>${ghStartLine}<div class="demo-strip-sub">שעת פציעה הוזנה ל-${gh.injury_time_entered??0} · משוערת ל-${gh.injury_time_estimated??0}</div></div>`
     : `<div class="aar-box" id="aar-golden-hour"><div class="aar-k">שעת זהב · מפציעה עד מסירה</div><div class="demo-strip-sub">לא נכלל בגרסה זו של הדוח</div></div>`;
   const rows=(rep.patient_rows||[]).map(r=>`<tr><td>${escAttr(r.visual_id||'')}</td><td>${escAttr(TRIAGE_LABELS[r.triage]||r.triage||'')}</td><td>${escAttr(AAR_STATUS_LABELS[r.status]||r.status||'')}</td><td>${r.minutes_from_open??'—'}</td><td>${r.minutes_to_handover??'—'}</td><td>${ghCell(r)}</td><td>${escAttr(r.evacuation_destination||'—')}</td><td>${escAttr(r.mda_classification||'—')}</td><td>${r.tourniquets||0}</td></tr>`).join('');
   el.innerHTML=`
@@ -18354,7 +18364,7 @@ function renderIncidentReport(){
       <div class="aar-box"><div class="aar-k">בעיות סנכרון</div><div>${aarCountChips(rep.sync_problems)}</div></div>
       <div class="aar-box"><div class="aar-k">פצועים לפי יחידה</div><div>${aarCountChips(rep.patients_by_unit)}</div></div>
     </div>
-    <div class="aar-table-wrap"><table class="aar-table"><thead><tr><th>מספר</th><th>מיון</th><th>מצב</th><th>דקות מפתיחה</th><th>דקות עד מסירה</th><th>מפציעה עד מסירה</th><th>יעד פינוי</th><th>מד״א</th><th>חסמים</th></tr></thead><tbody>${rows||'<tr><td colspan="9">אין פצועים</td></tr>'}</tbody></table></div>`;
+    <div class="aar-table-wrap"><table class="aar-table"><thead><tr><th>מספר</th><th>מיון</th><th>מצב</th><th>דקות מפתיחה</th><th>דקות עד מסירה</th><th>${ghEarliest?'מתחילת האירוע עד מסירה':'מפציעה עד מסירה'}</th><th>יעד פינוי</th><th>מד״א</th><th>חסמים</th></tr></thead><tbody>${rows||'<tr><td colspan="9">אין פצועים</td></tr>'}</tbody></table></div>`;
 }
 
 // ── Incident close guard (database/040_close_incident_guard.sql) ──
