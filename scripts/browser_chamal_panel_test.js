@@ -86,6 +86,10 @@ async function checkPanel(browser, viewport) {
       clinicalRect: clinical.getBoundingClientRect().toJSON(),
       qualityRect: quality.getBoundingClientRect().toJSON(),
       devices: body.querySelectorAll('[data-chamal-device]').length,
+      deviceNames: [...body.querySelectorAll('[data-chamal-device] .device-name')].map((e) => e.textContent),
+      unknownSilent: !!body.querySelector('[data-chamal-device="UNKNOWN"].offline'),
+      devicesHeader: [...body.querySelectorAll('.role-section-title, .role-section h3, .role-section-head')].map((e) => e.textContent).find((t) => t.includes('מכשירים')) || body.innerText.split('\n').find((t) => t.includes('מכשירים ·')) || '',
+      pageText: document.body.innerText,
       goldenA: body.querySelector('[data-chamal-site="SITE_A"] [data-chamal-golden]')?.textContent || '',
       title: document.querySelector('#screen-role-dashboard .header-title, #screen-role-dashboard h1, #role-dashboard-title')?.textContent || document.getElementById('screen-role-dashboard').innerText.slice(0, 200),
       golden: body.querySelector('[data-chamal-site="SITE_B"] [data-chamal-golden]')?.textContent || '',
@@ -108,11 +112,17 @@ async function checkPanel(browser, viewport) {
   assert(info.externalLine.includes('אין'), `${tag}: site A has no external report, line says: ${info.externalLine}`);
   assert(!info.responsibilitiesShown && info.hasChip, `${tag}: responsibilities must sit behind the chip, not at the top`);
   assert(info.devices >= 1, `${tag}: no device rows`);
+  // Owner 2026-12-11: no raw English id for casualties with no known device; this phone is marked.
+  assert(!info.deviceNames.includes('UNKNOWN') && info.deviceNames.includes('ללא מכשיר מזוהה'), `${tag}: casualties with no known device are shown in Hebrew: ${info.deviceNames}`);
+  assert(info.deviceNames.some((n) => n.endsWith('(מכשיר זה)')), `${tag}: this phone is marked in the device list: ${info.deviceNames}`);
+  // The no-device group is not a device: never silent, not counted (2026-12-11).
+  assert(!info.unknownSilent && /מכשירים · 0 שקטים מתוך 1/.test(info.devicesHeader), `${tag}: the no-device group must not count as a silent device: ${info.devicesHeader} / silent ${info.unknownSilent}`);
+  assert(!/V2\.995[^0-9]/.test(info.pageText), `${tag}: a stale version number (V2.995) is on screen`);
   assert(info.title.includes('חמ״ל רפואי'), `${tag}: the role is shown as חמ״ל רפואי: ${info.title}`);
   assert(info.goldenA.includes('בדוק שעון'), `${tag}: a future injury time must be named on the golden-hour line: ${info.goldenA}`);
   assert(info.pendingB.includes('ממתינים למיון: 1'), `${tag}: site B has one casualty waiting for triage, card says: ${info.pendingB}`);
   // Site B: B-01, B-02, B-04..B-08 have no injury time and the demo has no incident time; B-03 (black, 90 min) is left out.
-  assert(info.golden.includes('אף פצוע לא מעל 45') && info.golden.includes('7 ללא שעת פציעה'), `${tag}: golden-hour line must leave out the 90-min black casualty and name the 7 casualties with no known injury time: ${info.golden}`);
+  assert(info.golden.includes('אף פצוע לא מעל 45') && info.golden.includes('7 נספרו מהרישום (לפחות)'), `${tag}: golden-hour line must leave out the 90-min black casualty and name the 7 casualties with no known injury time: ${info.golden}`);
   assert(!info.rawKey, `${tag}: a raw missing-data key is on screen`);
   assert(!info.overflowX, `${tag}: the page scrolls sideways: ${info.overflowX}`);
 
@@ -188,7 +198,7 @@ async function checkPanel(browser, viewport) {
       goTo('commander'); renderCommander();
       const full = [...document.querySelectorAll('#cmd-device-panel .device-name')].map((e) => e.textContent).sort();
       startRoleDashboard('chamal');
-      const panel = [...document.querySelectorAll('[data-chamal-device]')].map((e) => e.dataset.chamalDevice).sort();
+      const panel = [...document.querySelectorAll('[data-chamal-device] .device-name')].map((e) => e.textContent).sort();
       const silent = [...document.querySelectorAll('[data-chamal-device].offline')].map((e) => e.dataset.chamalDevice);
       return { full, panel, silent };
     });
@@ -376,7 +386,7 @@ async function checkGoldenHourClock(browser) {
     return { reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
-  assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו לפחות מהרישום'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
+  assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו מהרישום (לפחות)') && !r.card.includes('ללא שעת פציעה ושעת אירוע'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
