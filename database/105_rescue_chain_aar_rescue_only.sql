@@ -1,8 +1,9 @@
--- 103: the rescue chain (rpc / rcc) reads only the rescue part of a stored after-action report
+-- 105: the rescue chain (rpc / rcc) reads only the rescue part of a stored after-action report
 -- (owner 2026-12-10).
 --
--- DRAFT, NOT APPLIED. Needs the owner's approval in the conversation before anything runs live.
--- Take the next free number from main right before merging.
+-- Owner approved 2026-12-12 in the conversation; applied live 2026-12-12 with apply_migration as
+-- 105_rescue_chain_aar_rescue_only (103-104 are held by #172, already live). Base re-read live the
+-- same day: get_incident_aar_reports unchanged since 2026-12-10 (md5 compared).
 --
 -- Why. get_incident_aar_reports() (SECURITY DEFINER, last rebuilt by database/096) returns the
 -- full stored report_json to any member of the incident and to an rcc who can see it. A stored
@@ -50,7 +51,7 @@ begin
           or (v_role in ('pc','rcc','cc','chamal','physician','admin') and app.can_view_incident(p_incident_id))) then
     raise exception 'access denied to the reports of incident %', p_incident_id using errcode = '42501';
   end if;
-  -- 103: the rescue chain gets the rescue part of each report only (owner 2026-12-10).
+  -- 105: the rescue chain gets the rescue part of each report only (owner 2026-12-10).
   v_rescue := v_role in ('rpc','rcc');
   return jsonb_build_object(
     'incident_id', p_incident_id,
