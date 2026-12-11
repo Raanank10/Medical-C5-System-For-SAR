@@ -10368,8 +10368,8 @@ function startSweepCasualtyMarker(){
 }
 // Sweep age (owner 2026-12-10): מבוגר / ילד / תינוק, same bands as the full form (AGE_BAND_*), so
 // the child breathing bands, warnings and dose guard apply on this phone. PATIENT_AGE_RECORDED
-// carries it to the server (database/102: the age trigger also fires on it), so other phones and
-// the rescue board see a child too. Deploy 102 and sync-log before this client.
+// carries it to the server (database/103: its own trigger sets is_pediatric, latest recorded wins, clinical roles only), so other phones and
+// the rescue board see a child too. Deploy 103 and sync-log before this client.
 function setSweepAgeBand(band){
   const p=activeSweepPatient(); if(!p || !AGE_BAND_TO_GROUP[band]) return;
   p.patientAgeBand=band;

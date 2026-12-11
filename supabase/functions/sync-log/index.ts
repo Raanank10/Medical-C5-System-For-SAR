@@ -69,7 +69,7 @@ const CLINICAL_EVENTS = [
   // Arrival at the site's evacuation point (database/076-077, WP-18): the same roles that set
   // status 'evacuating'.
   "PATIENT_EVAC_POINT_ARRIVED",
-  // The MSTART sweep's age buttons (database/102, WP-46): the server sets is_pediatric from it.
+  // The MSTART sweep's age buttons (database/103, WP-46): the server sets is_pediatric from it.
   "PATIENT_AGE_RECORDED",
 ];
 const FIRST_RESPONDER_EVENTS = ["FIRST_RESPONDER_REPORT"];
