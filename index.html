@@ -8757,14 +8757,14 @@ function chamalSiteCardHtml(site){
   </div>`;
 }
 function chamalDevicesHtml(pts){
-  // 'UNKNOWN' groups casualties no device is known for (local demo data): not a device, so never
-  // "silent" and not counted among the devices (2026-12-11: it read as a silent phone).
-  const rows=commandDeviceRows(pts).map(d=>({...d, unattributed:d.id==='UNKNOWN', silent:d.id!=='UNKNOWN' && C5Rules.isDeviceSilent(d.last)}))
-    .sort((a,b)=>(a.unattributed-b.unattributed) || (b.silent-a.silent) || (b.unsynced-a.unsynced) || (a.last-b.last));
-  const devices=rows.filter(d=>!d.unattributed);
-  const silent=devices.filter(d=>d.silent).length;
-  const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name"${d.unattributed?' style="font-family:inherit;letter-spacing:0"':''}>${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים${d.unattributed?'':` · ${d.unsynced} ממתינים לשליחה`}</div></div>${d.unattributed?'':`<div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div>`}</div>`).join('');
-  return roleSection(`מכשירים · ${silent} שקטים מתוך ${devices.length}`, list);
+  // 'UNKNOWN' groups casualties no device is known for. It keeps the silence rule like any device:
+  // it also appears signed in when no device presence has loaded (offline, cold start, an error),
+  // and then casualties nobody's phone updates are exactly what "שקט" is for (review 2026-12-11).
+  const rows=commandDeviceRows(pts).map(d=>({...d, silent:C5Rules.isDeviceSilent(d.last)}))
+    .sort((a,b)=>(b.silent-a.silent) || (b.unsynced-a.unsynced) || (a.last-b.last));
+  const silent=rows.filter(d=>d.silent).length;
+  const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name"${d.id==='UNKNOWN'?' style="font-family:inherit;letter-spacing:0"':''}>${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} ממתינים לשליחה</div></div><div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div></div>`).join('');
+  return roleSection(`מכשירים · ${silent} שקטים מתוך ${rows.length}`, list);
 }
 function renderChamalPanel(ctx){
   const sites=allSites.filter(s=>s.id!=='ALL');
@@ -15210,7 +15210,7 @@ function computeWatchdogRows(pts){
   devices.forEach((last,id)=>{
     const silentMin=Math.floor((now-last)/60000);
     const deviceSilenceMin=Math.round(C5Rules.DEVICE_SILENCE_MS/60000);
-    rows.push({patient:id, name:"Dead Man's Switch", trigger:'Medic inactivity', threshold:`>${deviceSilenceMin}m no heartbeat`, state:C5Rules.isDeviceSilent(last,now)?'red':'ok', detail:`פעילות אחרונה ${silentMin} דק׳`});
+    rows.push({patient:id, label:commandDeviceLabel(id), name:"Dead Man's Switch", trigger:'Medic inactivity', threshold:`>${deviceSilenceMin}m no heartbeat`, state:C5Rules.isDeviceSilent(last,now)?'red':'ok', detail:`פעילות אחרונה ${silentMin} דק׳`});
   });
   return rows;
 }
@@ -16035,11 +16035,10 @@ function renderCommandOperationalPanels(pts, site){
   // patients' lastTouchedBy — the previous behavior, unchanged for the offline demo story.
   const deviceMap=new Map(commandDeviceRows(pts).map(d=>[d.id,d]));
   document.getElementById('cmd-device-panel').innerHTML=[...deviceMap.values()].map(d=>{
-    const silent=d.id!=='UNKNOWN' && C5Rules.isDeviceSilent(d.last); // the no-device group is not a device (chamalDevicesHtml)
+    const silent=C5Rules.isDeviceSilent(d.last);
     return `<div class="device-row ${silent?'offline':''}"><div><div class="device-name">${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} unsynced</div></div><div class="sync-pill ${silent?'offline':''}">${silent?'SILENT':timeAgoLabel(d.last)}</div></div>`;
   }).join('');
-  const realDevices=[...deviceMap.values()].filter(d=>d.id!=='UNKNOWN');
-  setCmdPanelMeta('devices', `${realDevices.filter(d=>C5Rules.isDeviceSilent(d.last)).length} שקטים מתוך ${realDevices.length} מכשירים`);
+  setCmdPanelMeta('devices', `${[...deviceMap.values()].filter(d=>C5Rules.isDeviceSilent(d.last)).length} שקטים מתוך ${deviceMap.size} מכשירים`);
 
   // Real command-dashboard read: incident_command_state via get_incident_command_state RPC
   // (database/014_command_dashboard_state_rpc.sql). This numeric snapshot is a genuine
@@ -16108,8 +16107,9 @@ function renderCommandOperationalPanels(pts, site){
 }
 // One row per field device: real device_presence signed in, inferred from patients in the local demo.
 // Shared by the full command screen's device panel and the חמ״ל רפואי panel (V2.99.96).
-// A device row's name on screen: casualties no device is known for are grouped under 'UNKNOWN'
-// (demo / local data), shown in Hebrew; this phone is marked. The raw id stays in data attributes.
+// A device row's name on screen (device lists and the Dead Man's Switch row): casualties no device is
+// known for are grouped under 'UNKNOWN' (local data, or signed in before any device presence has
+// loaded), shown in Hebrew; this phone is marked. The raw id stays in data attributes.
 function commandDeviceLabel(id){
   if(id==='UNKNOWN') return 'ללא מכשיר מזוהה';
   return id===getDeviceId() ? `${id} (מכשיר זה)` : String(id);

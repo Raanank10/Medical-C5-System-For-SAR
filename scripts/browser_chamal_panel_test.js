@@ -88,6 +88,7 @@ async function checkPanel(browser, viewport) {
       devices: body.querySelectorAll('[data-chamal-device]').length,
       deviceNames: [...body.querySelectorAll('[data-chamal-device] .device-name')].map((e) => e.textContent),
       unknownSilent: !!body.querySelector('[data-chamal-device="UNKNOWN"].offline'),
+      dmsLabels: computeWatchdogRows(getSitePatients('ALL')).filter((w) => w.name === "Dead Man's Switch").map((w) => w.label),
       devicesHeader: [...body.querySelectorAll('.role-section-title, .role-section h3, .role-section-head')].map((e) => e.textContent).find((t) => t.includes('מכשירים')) || body.innerText.split('\n').find((t) => t.includes('מכשירים ·')) || '',
       pageText: document.body.innerText,
       goldenA: body.querySelector('[data-chamal-site="SITE_A"] [data-chamal-golden]')?.textContent || '',
@@ -115,8 +116,11 @@ async function checkPanel(browser, viewport) {
   // Owner 2026-12-11: no raw English id for casualties with no known device; this phone is marked.
   assert(!info.deviceNames.includes('UNKNOWN') && info.deviceNames.includes('ללא מכשיר מזוהה'), `${tag}: casualties with no known device are shown in Hebrew: ${info.deviceNames}`);
   assert(info.deviceNames.some((n) => n.endsWith('(מכשיר זה)')), `${tag}: this phone is marked in the device list: ${info.deviceNames}`);
-  // The no-device group is not a device: never silent, not counted (2026-12-11).
-  assert(!info.unknownSilent && /מכשירים · 0 שקטים מתוך 1/.test(info.devicesHeader), `${tag}: the no-device group must not count as a silent device: ${info.devicesHeader} / silent ${info.unknownSilent}`);
+  // The no-device group keeps the silence rule (review 2026-12-11: signed in before device presence
+  // loads, it is a real stale signal); counted with the devices, as on the full screen.
+  assert(info.unknownSilent && /מכשירים · 1 שקטים מתוך 2/.test(info.devicesHeader), `${tag}: the no-device group is still marked silent and counted: ${info.devicesHeader} / silent ${info.unknownSilent}`);
+  // The Dead Man's Switch row uses the same Hebrew name, never the raw id.
+  assert(info.dmsLabels.length >= 1 && !info.dmsLabels.some((l) => !l || l.includes('UNKNOWN')) && info.dmsLabels.some((l) => (l || '').includes('ללא מכשיר מזוהה')), `${tag}: Dead Man's Switch rows must use the device names: ${info.dmsLabels}`);
   assert(!/V2\.995[^0-9]/.test(info.pageText), `${tag}: a stale version number (V2.995) is on screen`);
   assert(info.title.includes('חמ״ל רפואי'), `${tag}: the role is shown as חמ״ל רפואי: ${info.title}`);
   assert(info.goldenA.includes('בדוק שעון'), `${tag}: a future injury time must be named on the golden-hour line: ${info.goldenA}`);
