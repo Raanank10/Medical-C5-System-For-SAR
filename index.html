@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99101</div>
+      <div class="demo-kicker">Demo V2.99102</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1171,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99101</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99102</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1181,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99101</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99102</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3746,7 +3746,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.101';
+const APP_VERSION = '2.99.102';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -12312,6 +12312,8 @@ function arriveAtSite(){
   siteData.currentZone=zone;
   siteData.name=siteData.name || `מוקד — ${address}`;
   siteData.arrivedAt=siteData.arrivedAt || new Date().toISOString();
+  // The site's opening, for the injury timers of every casualty at this site (owner 2026-12-11).
+  { const sa=ensureSiteStatusFields(currentSiteId()); sa.openedAt=sa.openedAt || siteData.arrivedAt; }
   siteData.sweepStatus='active';
   const locParts=[floor,apt].filter(Boolean).join(' · ');
   siteData.description=notes || siteData.description || `מוקד נפתח על ידי חובש בדרך לאירוע${locParts?' · '+locParts:''}`;
@@ -19827,8 +19829,13 @@ function incidentAlertTimeMs(p){
     const incidentMs=C5Rules.incidentClockStartMs(Date.parse(inc.t_zero||''), Date.parse(inc.opened_at||''));
     return C5Rules.incidentClockStartMs(incidentMs, Date.parse(inc.official_t0||''));
   }
-  const s=siteAuthority?.[p?.siteId||'SITE_A'];
-  return C5Rules.incidentClockStartMs(Date.parse(s?.t0||''), NaN);
+  // Signed out (owner 2026-12-11: "use the opening site time"): the site's T0 or, the earlier, its
+  // opening, recorded when a medic confirmed arrival ("מוקד נפתח על ידי חובש"); this phone's own site
+  // also knows it from its own site record. Signed in, the opening is the incident's opened_at above.
+  const siteId=p?.siteId||'SITE_A';
+  const s=siteAuthority?.[siteId];
+  const opened=Date.parse(s?.openedAt||'') || (siteId===currentSiteId() ? Date.parse(siteData?.arrivedAt||'') : NaN);
+  return C5Rules.incidentClockStartMs(Date.parse(s?.t0||''), opened);
 }
 // {ms, source, estimated}: an entered or server time first, then when the casualty's incident began
 // (incidentAlertTimeMs), then the registration time as source 'event_time', which the watchdog and
