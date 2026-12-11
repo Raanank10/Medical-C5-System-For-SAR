@@ -293,11 +293,14 @@ async function checkSiteOpeningOnArrival(browser) {
     // A second arrival keeps the first opening.
     siteData.siteOpenedAt[site] = new Date(Date.now() - 30 * 60000).toISOString(); arriveAtSite();
     const kept = Date.now() - Date.parse(siteData.siteOpenedAt[site]) > 29 * 60000;
-    return { site, opened: Number.isFinite(openedMs) && openedMs >= before - 1000, src: it.source, same: it.ms === openedMs, kept };
+    // An opening older than 12 h (an earlier drill) is replaced by the next arrival.
+    siteData.siteOpenedAt[site] = new Date(Date.now() - 13 * 3600000).toISOString(); arriveAtSite();
+    const replaced = Date.now() - Date.parse(siteData.siteOpenedAt[site]) < 60000;
+    return { site, opened: Number.isFinite(openedMs) && openedMs >= before - 1000, src: it.source, same: it.ms === openedMs, kept, replaced };
   });
   await context.close();
   if (errors.length) throw new Error(`site opening on arrival: page errors: ${errors.join(' | ')}`);
-  assert(r.opened && r.src === 'site_open' && r.same && r.kept, `arriveAtSite records the site's opening (kept on a second arrival) and a casualty with no other time runs on it as a lower limit: ${JSON.stringify(r)}`);
+  assert(r.opened && r.src === 'site_open' && r.same && r.kept && r.replaced, `arriveAtSite records the site's opening (kept on a second arrival) and a casualty with no other time runs on it as a lower limit: ${JSON.stringify(r)}`);
 }
 async function checkGoldenHourClock(browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -348,8 +351,12 @@ async function checkGoldenHourClock(browser) {
     const rowOf = (id) => computeWatchdogRows(patients).find((x) => x.patient === id && x.name === 'Golden Hour');
     const srcOf = (id) => patientInjuryTime(patients.find((x) => x.id === id)).source;
     siteData.siteOpenedAt = { SITE_B: ago(80) };
-    none.site = { reg: srcOf('so-reg'), none: srcOf('so-none'), noneRow: rowOf('so-none'), a: srcOf('so-a'),
+    none.site = { reg: srcOf('so-reg'), regRow: rowOf('so-reg'), none: srcOf('so-none'), noneRow: rowOf('so-none'), a: srcOf('so-a'),
       mist: mistInjuryTimeText(patients.find((x) => x.id === 'so-none')) };
+    startRoleDashboard('chamal');
+    none.site.card = document.querySelector('[data-chamal-site="SITE_B"] [data-chamal-golden]')?.textContent || '';
+    siteData.siteOpenedAt = { SITE_B: ago(3) };
+    none.site.laterOpen = srcOf('so-reg');
     siteData.siteOpenedAt = { SITE_B: ago(20) };
     none.site.recent = rowOf('so-none');
     siteData.siteOpenedAt = { SITE_B: ago(13 * 60) };
@@ -363,6 +370,9 @@ async function checkGoldenHourClock(browser) {
       both: rccTrappedTiming({ t0: ago(30), openedAt: ago(75), pts: [trappedP] }),
       openOnly: rccTrappedTiming({ t0: null, openedAt: ago(75), pts: [trappedP] }),
       neither: rccTrappedTiming({ t0: null, openedAt: null, pts: [trappedP] }),
+      futureOpen: rccTrappedTiming({ t0: null, openedAt: new Date(Date.now() + 5 * 60000).toISOString(), pts: [trappedP] }),
+      lineOpen: rccTrappedLine({ t0: null, openedAt: ago(75), pts: [trappedP] }),
+      lineT0: rccTrappedLine({ t0: ago(80), openedAt: ago(75), pts: [trappedP] }),
     };
 
     // Signed in: the active incident (T0 70 min ago) and another incident (no T0 known, opened 50 min
@@ -468,11 +478,13 @@ async function checkGoldenHourClock(browser) {
   assert(r.none.src === 'unknown' && r.none.row && r.none.row.state === 'prompt' && r.none.row.detail.includes('לא ידועה'), `no alert, opening or registration time: the start is unknown and waiting, never "ok" from now: ${JSON.stringify(r.none.row)} / ${r.none.src}`);
   assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
   assert(r.none.vit && r.none.vit.state === 'prompt' && r.none.vit.detail.includes('אין מדדים'), `no vitals and no record time: the reassessment row waits, never "ok" from now: ${JSON.stringify(r.none.vit)}`);
-  assert(r.none.site.reg === 'event_time', `a casualty with its own registration keeps it; the site opening is only for an unknown start: ${r.none.site.reg}`);
+  assert(r.none.site.reg === 'site_open' && r.none.site.regRow?.state === 'red' && r.none.site.regRow.detail.includes('לפחות 80'), `no incident time: the earlier of registration (5 min) and site opening (80 min) is the lower limit: ${JSON.stringify(r.none.site.regRow)}`);
+  assert(r.none.site.laterOpen === 'event_time', `a site opening after the registration: the registration stays the lower limit: ${r.none.site.laterOpen}`);
+  assert(r.none.site.card.includes('נספרו מפתיחת המוקד (לפחות)'), `site card names site-opening lower limits: ${r.none.site.card}`);
   assert(r.none.site.none === 'site_open' && r.none.site.noneRow?.state === 'red' && r.none.site.noneRow.detail.includes('לפחות 80') && r.none.site.noneRow.detail.includes('מפתיחת המוקד') && r.none.site.mist.includes('המוקד נפתח'), `no time at all, site opened 80 min ago: a red lower limit from the site's opening: ${JSON.stringify(r.none.site)}`);
   assert(r.none.site.recent?.state === 'prompt' && r.none.site.recent.detail.includes('לפחות 20'), `site opened 20 min ago: a lower limit is waiting, never "ok": ${JSON.stringify(r.none.site.recent)}`);
   assert(r.none.site.old === 'unknown' && r.none.site.a === 'unknown', `a site opening older than 12 h, or another site's opening, is not used: ${r.none.site.old} / ${r.none.site.a}`);
-  assert(r.none.rcc.both.minutes === 75 && !r.none.rcc.both.atLeast && r.none.rcc.openOnly.minutes === 75 && !r.none.rcc.openOnly.atLeast && r.none.rcc.neither.minutes === 10 && r.none.rcc.neither.atLeast, `rescue trapped time: earlier of T0 and opening, "at least" only from registration: ${JSON.stringify(r.none.rcc)}`);
+  assert(r.none.rcc.both.minutes === 75 && !r.none.rcc.both.atLeast && r.none.rcc.openOnly.minutes === 75 && !r.none.rcc.openOnly.atLeast && r.none.rcc.neither.minutes === 10 && r.none.rcc.neither.atLeast && r.none.rcc.futureOpen.atLeast && r.none.rcc.futureOpen.minutes === 10 && r.none.rcc.lineOpen.includes('(מפתיחת האירוע)') && !r.none.rcc.lineOpen.includes('מ-T0') && r.none.rcc.lineT0.includes('(מ-T0)'), `rescue trapped time: earlier of T0 and opening, "at least" only from registration: ${JSON.stringify(r.none.rcc)}`);
   assert(r.none.card.includes('1 ללא שעה'), `site card names a casualty with no start ("ללא שעה"): ${r.none.card}`);
   assert(r.none.mist === 'לא ידועה' && r.none.short === 'לא ידועה' && r.none.rowHtml.includes('לא ידועה') && !/Invalid|NaN/.test(r.none.rowHtml + r.none.mist + r.none.short) && r.none.payload === null, `no start: MIST, label and patient row say "לא ידועה", no Invalid Date, payload time null: ${r.none.mist} / ${r.none.short} / ${r.none.payload}`);
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
