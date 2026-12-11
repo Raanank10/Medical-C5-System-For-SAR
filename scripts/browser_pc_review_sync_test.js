@@ -526,7 +526,7 @@ async function checkFile(browser, file) {
   const aar = async () => pc.page.evaluate(() => { renderAar(); const v = (k) => document.querySelector(`[data-aar="${k}"] .aar-num`)?.textContent; return { total: v('pc-review-total'), median: v('pc-review-median'), unanswered: v('pc-review-unanswered'), unconfirmed: v('pc-review-unconfirmed'), insight: document.getElementById('aar-insights').innerText }; });
   let a = await aar();
   assert(a.unconfirmed === '1' && a.insight.includes('P003-T') && Number(a.total) >= 4 && a.median !== '—', `${rel}: the AAR flags the priority update that did not happen (got ${JSON.stringify(a)})`);
-  await pc.page.evaluate((id) => { manualTriageOverride(id, 'black'); confirmPanicAction(); confirmPanicAction(); }, P3); // black needs 2/2 (WP-46)
+  await pc.page.evaluate((id) => { manualTriageOverride(id, 'black'); confirmPanicAction(); confirmPanicAction(); }, P3); // black needs 2/2 (WP-48)
   a = await aar();
   assert(a.unconfirmed === '0', `${rel}: a real priority change clears the flag (got ${JSON.stringify(a)})`);
 

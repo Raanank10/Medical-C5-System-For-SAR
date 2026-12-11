@@ -1,4 +1,4 @@
--- WP-46 server part (owner decisions 2026-12-10). DRAFT - NOT APPLIED. Apply only after the owner
+-- WP-48 server part (owner decisions 2026-12-10). DRAFT - NOT APPLIED. Apply only after the owner
 -- approves it in the conversation (CLAUDE.md "No RPC or schema change without approval").
 -- Number: 102 is taken live by PR #174 (102_rescue_chain_no_supply, applied 2026-12-10).
 --

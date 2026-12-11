@@ -435,7 +435,7 @@ If full vitals are not available, the app uses **minimal triage support**, not a
 Rules:
 
 ```text
-No breathing in MCI mode → open the airway and recheck: RED until "not breathing after the airway was opened" is recorded, then BLACK (WP-46)
+No breathing in MCI mode → open the airway and recheck: RED until "not breathing after the airway was opened" is recorded, then BLACK (WP-48)
 Breathing present + major bleeding/tourniquet used → RED suggestion
 Breathing present + pulse present + ambulatory/minor injury → GREEN or YELLOW manual assignment
 Unknown pulse/breathing → PENDING / requires assessment
@@ -471,7 +471,7 @@ IF AVPU = Pain             → YELLOW
 ELSE                       → GREEN
 ```
 
-Black is only for a casualty who does not breathe after the airway was opened (owner 2026-11-28/29, WP-46). A breathing casualty with no palpable pulse is RED (profound shock or a missed pulse), never BLACK. The app never suggests BLACK from a counted rate of 0 unless the airway opening is recorded.
+Black is only for a casualty who does not breathe after the airway was opened (owner 2026-11-28/29, WP-48). A breathing casualty with no palpable pulse is RED (profound shock or a missed pulse), never BLACK. The app never suggests BLACK from a counted rate of 0 unless the airway opening is recorded.
 
 ### MCI BP Override
 
@@ -485,7 +485,7 @@ Reason is mandatory and logged to the Conflict Log.
 
 JumpSTART activates when the Pediatric flag is set.
 
-As built (owner 2026-11-29, WP-46): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART: in particular the AVPU line below (Pain → YELLOW) is **not used** (owner 2026-12-10): any AVPU other than A is red for children too. Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site. Infants get the same 15-45 band (JumpSTART has no separate infant rate band). The sweep asks the age (מבוגר / ילד / תינוק, owner 2026-12-10); a casualty with no recorded age gets the adult bands. A child's rising breathing rate is flagged at a rise of 12/min ending at 32+ (the adult 8 and 21 times 1.5).
+As built (owner 2026-11-29, WP-48): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART: in particular the AVPU line below (Pain → YELLOW) is **not used** (owner 2026-12-10): any AVPU other than A is red for children too. Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site. Infants get the same 15-45 band (JumpSTART has no separate infant rate band). The sweep asks the age (מבוגר / ילד / תינוק, owner 2026-12-10); a casualty with no recorded age gets the adult bands. A child's rising breathing rate is flagged at a rise of 12/min ending at 32+ (the adult 8 and 21 times 1.5).
 
 Algorithm support:
 
@@ -715,7 +715,7 @@ Stored payload includes raw count, window seconds, calculated value, and `entry_
 
 - Adult / Pediatric toggle
 - Algorithmic suggestion
-- Manual assignment: RED / YELLOW / GREEN / BLACK (BLACK asks 2/2 on every path, WP-46)
+- Manual assignment: RED / YELLOW / GREEN / BLACK (BLACK asks 2/2 on every path, WP-48)
 - Mandatory reason for override
 - Conflict chip if override exists
 

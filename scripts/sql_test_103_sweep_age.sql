@@ -1,4 +1,4 @@
--- Local scenario test for database/103 (the sweep's age, WP-46): the PATIENT_AGE_RECORDED trigger.
+-- Local scenario test for database/103 (the sweep's age, WP-48): the PATIENT_AGE_RECORDED trigger.
 -- Runs on a THROWAWAY Postgres (14+), never on the live project: it builds a minimal stub schema
 -- (events, patients, app.can_write_clinical_event), loads database/103 and checks the scenarios.
 -- get_rescue_patient_board() is loaded without body checks (check_function_bodies off) and is

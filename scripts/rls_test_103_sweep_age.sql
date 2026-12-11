@@ -1,4 +1,4 @@
--- Live verification of database/103 (WP-46), AFTER the owner approved and applied it.
+-- Live verification of database/103 (WP-48), AFTER the owner approved and applied it.
 -- Every block runs inside a transaction that is ROLLED BACK: nothing stays in the live project
 -- (drill data is treated as real; CLAUDE.md). Fill the <...> placeholders with real drill ids from
 -- read-only queries first. The trigger logic itself is tested locally by sql_test_103_sweep_age.sql.

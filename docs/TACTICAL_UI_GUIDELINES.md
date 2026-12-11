@@ -114,7 +114,7 @@ Visual requirements:
 
 Black triage must not force the medic through vitals, interventions, or medical handover forms.
 
-Black means deceased: a casualty who does not breathe after the airway was opened (MSTART, owner 2026-11-28/29, WP-46). Expectant is not black. A breathing casualty with no palpable pulse is red, never black; a counted rate of 0 with no recorded airway opening is red ("פתח נתיב אוויר ובדוק שוב"), and the full form's first screen asks for the airway recheck before black. In the sweep, MSTART's black stays a suggestion: the casualty is shown and synced as red until "אשר חשד" passes 2/2. No rescue breaths, no CPR at the site.
+Black means deceased: a casualty who does not breathe after the airway was opened (MSTART, owner 2026-11-28/29, WP-48). Expectant is not black. A breathing casualty with no palpable pulse is red, never black; a counted rate of 0 with no recorded airway opening is red ("פתח נתיב אוויר ובדוק שוב"), and the full form's first screen asks for the airway recheck before black. In the sweep, MSTART's black stays a suggestion: the casualty is shown and synced as red until "אשר חשד" passes 2/2. No rescue breaths, no CPR at the site.
 
 When Black is selected:
 
@@ -152,7 +152,7 @@ The timer must stay visible in:
 - commander row
 - AAR / incident summary
 
-The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (one open exception, WP-46: the server board still ranks a red child's breathing with adult values until an owner-approved change).
+The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (one open exception, WP-48: the server board still ranks a red child's breathing with adult values until an owner-approved change).
 
 The timer is not passive history. It is an active risk clock.
 

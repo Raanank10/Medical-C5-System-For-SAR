@@ -471,7 +471,7 @@
         && next.rr - prev.rr >= riseMin && next.rr >= floor) {
       flags.push(`⬆ נשימות ${prev.rr}→${next.rr}`);
     }
-    // WP-46: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
+    // WP-48: a rate of 0 no longer suggests black by itself, so a red casualty who is not breathing
     // would otherwise raise nothing. Every counted 0 is a deterioration, also a second one in a row
     // (a re-check that confirms apnoea must not switch the alert off): open the airway.
     if (next.rr === 0) {
