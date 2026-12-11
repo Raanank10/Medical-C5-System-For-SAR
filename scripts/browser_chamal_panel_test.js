@@ -86,6 +86,11 @@ async function checkPanel(browser, viewport) {
       clinicalRect: clinical.getBoundingClientRect().toJSON(),
       qualityRect: quality.getBoundingClientRect().toJSON(),
       devices: body.querySelectorAll('[data-chamal-device]').length,
+      deviceNames: [...body.querySelectorAll('[data-chamal-device] .device-name')].map((e) => e.textContent),
+      unknownSilent: !!body.querySelector('[data-chamal-device="UNKNOWN"].offline'),
+      dmsLabels: computeWatchdogRows(getSitePatients('ALL')).filter((w) => w.name === "Dead Man's Switch").map((w) => w.label),
+      devicesHeader: [...body.querySelectorAll('.role-section-title, .role-section h3, .role-section-head')].map((e) => e.textContent).find((t) => t.includes('מכשירים')) || body.innerText.split('\n').find((t) => t.includes('מכשירים ·')) || '',
+      pageText: document.body.innerText,
       goldenA: body.querySelector('[data-chamal-site="SITE_A"] [data-chamal-golden]')?.textContent || '',
       title: document.querySelector('#screen-role-dashboard .header-title, #screen-role-dashboard h1, #role-dashboard-title')?.textContent || document.getElementById('screen-role-dashboard').innerText.slice(0, 200),
       golden: body.querySelector('[data-chamal-site="SITE_B"] [data-chamal-golden]')?.textContent || '',
@@ -108,11 +113,20 @@ async function checkPanel(browser, viewport) {
   assert(info.externalLine.includes('אין'), `${tag}: site A has no external report, line says: ${info.externalLine}`);
   assert(!info.responsibilitiesShown && info.hasChip, `${tag}: responsibilities must sit behind the chip, not at the top`);
   assert(info.devices >= 1, `${tag}: no device rows`);
+  // Owner 2026-12-11: no raw English id for casualties with no known device; this phone is marked.
+  assert(!info.deviceNames.includes('UNKNOWN') && info.deviceNames.includes('ללא מכשיר מזוהה'), `${tag}: casualties with no known device are shown in Hebrew: ${info.deviceNames}`);
+  assert(info.deviceNames.some((n) => n.endsWith('(מכשיר זה)')), `${tag}: this phone is marked in the device list: ${info.deviceNames}`);
+  // The no-device group keeps the silence rule (review 2026-12-11: signed in before device presence
+  // loads, it is a real stale signal); counted with the devices, as on the full screen.
+  assert(info.unknownSilent && /מכשירים · 1 שקטים מתוך 2/.test(info.devicesHeader), `${tag}: the no-device group is still marked silent and counted: ${info.devicesHeader} / silent ${info.unknownSilent}`);
+  // The Dead Man's Switch row uses the same Hebrew name, never the raw id.
+  assert(info.dmsLabels.length >= 1 && !info.dmsLabels.some((l) => !l || l.includes('UNKNOWN')) && info.dmsLabels.some((l) => (l || '').includes('ללא מכשיר מזוהה')), `${tag}: Dead Man's Switch rows must use the device names: ${info.dmsLabels}`);
+  assert(!/V2\.995[^0-9]/.test(info.pageText), `${tag}: a stale version number (V2.995) is on screen`);
   assert(info.title.includes('חמ״ל רפואי'), `${tag}: the role is shown as חמ״ל רפואי: ${info.title}`);
   assert(info.goldenA.includes('בדוק שעון'), `${tag}: a future injury time must be named on the golden-hour line: ${info.goldenA}`);
   assert(info.pendingB.includes('ממתינים למיון: 1'), `${tag}: site B has one casualty waiting for triage, card says: ${info.pendingB}`);
   // Site B: B-01, B-02, B-04..B-08 have no injury time and the demo has no incident time; B-03 (black, 90 min) is left out.
-  assert(info.golden.includes('אף פצוע לא מעל 45') && info.golden.includes('7 ללא שעת פציעה'), `${tag}: golden-hour line must leave out the 90-min black casualty and name the 7 casualties with no known injury time: ${info.golden}`);
+  assert(info.golden.includes('אף פצוע לא מעל 45') && info.golden.includes('7 נספרו מהרישום (לפחות)'), `${tag}: golden-hour line must leave out the 90-min black casualty and name the 7 casualties with no known injury time: ${info.golden}`);
   assert(!info.rawKey, `${tag}: a raw missing-data key is on screen`);
   assert(!info.overflowX, `${tag}: the page scrolls sideways: ${info.overflowX}`);
 
@@ -188,7 +202,7 @@ async function checkPanel(browser, viewport) {
       goTo('commander'); renderCommander();
       const full = [...document.querySelectorAll('#cmd-device-panel .device-name')].map((e) => e.textContent).sort();
       startRoleDashboard('chamal');
-      const panel = [...document.querySelectorAll('[data-chamal-device]')].map((e) => e.dataset.chamalDevice).sort();
+      const panel = [...document.querySelectorAll('[data-chamal-device] .device-name')].map((e) => e.textContent).sort();
       const silent = [...document.querySelectorAll('[data-chamal-device].offline')].map((e) => e.dataset.chamalDevice);
       return { full, panel, silent };
     });
@@ -275,6 +289,24 @@ async function checkGoldenHourClock(browser) {
     const demo = computeWatchdogRows(patients).find((x) => x.patient === 'gh-demo' && x.name === 'Golden Hour');
     startRoleDashboard('chamal');
     const card = document.querySelector('[data-chamal-site="SITE_A"] [data-chamal-golden]')?.textContent || '';
+    // Owner 2026-12-11: the golden hour starts at the alert or the incident's opening. A casualty with
+    // neither and no registration either has no start: never counted from now ("within 45").
+    patients.push({ ...base, id: 'gh-none', visualId: 'A-49', createdAt: undefined, lastModifiedAt: undefined, lastVitalsAt: undefined });
+    const pNone = patients.find((x) => x.id === 'gh-none');
+    const noneRow = computeWatchdogRows(patients).find((x) => x.patient === 'gh-none' && x.name === 'Golden Hour');
+    startRoleDashboard('chamal');
+    const noneCard = document.querySelector('[data-chamal-site="SITE_A"] [data-chamal-golden]')?.textContent || '';
+    const vitRow = computeWatchdogRows(patients).find((x) => x.patient === 'gh-none' && /^Reassessment/.test(x.name));
+    const none = { vit: vitRow, src: patientInjuryTime(pNone).source, row: noneRow, card: noneCard, mist: mistInjuryTimeText(pNone),
+      short: injuryTimeShortLabel(pNone), rowHtml: patientInjuryTimeRowHtml(pNone), payload: mistSummaryPayload(pNone).injury_time };
+    patients.splice(patients.indexOf(pNone), 1);
+    // Clinical review 2026-12-11: a casualty made on this phone has no createdAt until the first pull;
+    // its last change (90 min ago) is still a true lower limit, so the row stays red, never "unknown".
+    patients.push({ ...base, id: 'gh-local', visualId: 'A-48', createdAt: undefined, lastModifiedAt: ago(90), trapStatus: 'trapped' });
+    const localRows = computeWatchdogRows(patients).filter((x) => x.patient === 'gh-local');
+    none.local = { src: patientInjuryTime(patients.find((x) => x.id === 'gh-local')).source,
+      gh: localRows.find((x) => x.name === 'Golden Hour'), crush: localRows.find((x) => x.name !== 'Golden Hour' && /Crush/i.test(x.name)) };
+    patients.splice(patients.findIndex((x) => x.id === 'gh-local'), 1);
     // Signed in: the active incident (T0 70 min ago) and another incident (no T0 known, opened 50 min
     // ago; and one whose T0 is earlier than its opening).
     currentUser = { id: 'USR-CHAMAL-TEST', role: 'chamal', email: 'chamal@example.test' };
@@ -373,10 +405,15 @@ async function checkGoldenHourClock(browser) {
     renderIncidentContext();
     const stripNew = stripLong && stripLong.style.display !== 'none' ? stripLong.textContent : '';
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
+  assert(r.none.src === 'unknown' && r.none.row && r.none.row.state === 'prompt' && r.none.row.detail.includes('לא ידועה'), `no alert, opening or registration time: the start is unknown and waiting, never "ok" from now: ${JSON.stringify(r.none.row)} / ${r.none.src}`);
+  assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
+  assert(r.none.vit && r.none.vit.state === 'prompt' && r.none.vit.detail.includes('אין מדדים'), `no vitals and no record time: the reassessment row waits, never "ok" from now: ${JSON.stringify(r.none.vit)}`);
+  assert(r.none.card.includes('1 ללא שעה'), `site card names a casualty with no start ("ללא שעה"): ${r.none.card}`);
+  assert(r.none.mist === 'לא ידועה' && r.none.short === 'לא ידועה' && r.none.rowHtml.includes('לא ידועה') && !/Invalid|NaN/.test(r.none.rowHtml + r.none.mist + r.none.short) && r.none.payload === null, `no start: MIST, label and patient row say "לא ידועה", no Invalid Date, payload time null: ${r.none.mist} / ${r.none.short} / ${r.none.payload}`);
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
-  assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו לפחות מהרישום'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
+  assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו מהרישום (לפחות)') && !r.card.includes('ללא שעת פציעה ושעת אירוע'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);

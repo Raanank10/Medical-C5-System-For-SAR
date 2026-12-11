@@ -213,6 +213,21 @@ async function checkDemo(browser, rel, file) {
   const demoTrap = await page.evaluate(() => document.querySelector('[data-rcc-incident-detail="SITE_A"] [data-rcc-trapped-since]')?.textContent || '');
   assert(demoTrap.includes('לכודים לפחות'), `${rel}: without T0 the trapped time says "at least" (got ${demoTrap})`);
   assert(ov.stripHidden, `${rel}: the English version banner is hidden on the RCC panel`);
+  // No supply request on the RCC screen (owner 2026-11-29): an open tourniquet resupply for an
+  // incident patient must not show, in the overview or the incident view.
+  const supply = await page.evaluate(() => {
+    createResupplyRequest({ items: [{ item: 'tourniquets', quantity: 2 }], linkedPatientId: 'r1', urgency: 'high', reason: 'manual_request' });
+    const open = reinforcementRequests.filter((r) => r.type === 'resupply' && isRequestOpen(r)).length;
+    const scoped = roleScopedRequests('rcc').length;
+    renderRoleDashboard('rcc'); const overview = document.getElementById('screen-role-dashboard').innerText;
+    rccOpenIncident('SITE_A'); const incident = document.getElementById('screen-role-dashboard').innerText;
+    rccShowAllIncidents ? rccShowAllIncidents() : null;
+    return { open, scoped, text: overview + ' ' + incident };
+  });
+  assert(supply.open >= 1, `${rel}: the test needs an open resupply request (got ${supply.open})`);
+  assert(supply.scoped === 0, `${rel}: the RCC is given no supply request (got ${supply.scoped})`);
+  const supplyLeak = supply.text.match(/בקשות אספקה|חס[םמ]|REQ-SUP/);
+  assert(!supplyLeak, `${rel}: the RCC screen shows a supply line ("${supplyLeak && supplyLeak[0]}")`);
   noTriage(await bodyText(page), `${rel} overview`);
   await page.click('[data-rcc-responsibilities]');
   assert(await page.locator('[data-rcc-responsibilities-panel]').isVisible(), `${rel}: the button opens the responsibilities`);
