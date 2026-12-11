@@ -481,20 +481,30 @@
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
   // Where a rising breathing rate counts as a deterioration for a child under 8 (owner 2026-12-11,
-  // WP-48): one above the top of the normal resting rate for the age, as the adult 21 is one above
-  // the adult normal 20. PALS 2015: infant under 1: 30-53, 1-2 y: 22-37, 3-5 y: 20-28, 6-11 y: 18-25.
-  // The app records an age band, never an exact age (infant / child; the band default age, 1 or 7,
-  // also reaches other phones), so a toddler and a 7-year-old cannot be told apart: every child gets
-  // the 6-11 y floor, 26 (an extra alert for a toddler rather than a missed one for an older child).
-  // An infant's floor (PALS 54) is capped at JumpSTART's red line: over 45 is red anyway, so 46.
+  // WP-48): one above the top of the normal resting rate for the age in the PALS 2015 table (infant
+  // under 1: 30-53, 1-2 y: 22-37, 3-5 y: 20-28, 6-11 y: 18-25), as the adult 21 is one above the
+  // adult normal 20. The age is the form's pediatric age slider (0-7, setPediatricAge), or the age
+  // band's default (infant 1, child 7), and it reaches other phones as pediatric_age_years. An
+  // infant's floor (PALS 54) is capped at JumpSTART's red line: over 45 is red anyway, so 46. A child
+  // with no age gets the 6-7 y floor, the lowest.
   const RR_RISE_FLOOR_INFANT = 46;
-  const RR_RISE_FLOOR_CHILD = 26;
+  const RR_RISE_FLOOR_BY_AGE = [
+    { below: 1, floor: RR_RISE_FLOOR_INFANT },  // infant (PALS 53, capped at the red line)
+    { below: 3, floor: 38 },                    // 1-2 y (PALS 22-37)
+    { below: 6, floor: 29 },                    // 3-5 y (PALS 20-28)
+    { below: 8, floor: 26 },                    // 6-7 y (PALS 18-25)
+  ];
+  const RR_RISE_FLOOR_CHILD_NO_AGE = 26;
 
   function rrRiseFloor(patient) {
     if (!patient || !isPediatricPatient(patient)) return RR_RISE_FLAG_FLOOR;
-    const infant = patient.patientAgeBand === "infant"
-      || (patient.patientAgeBand == null && patient.patientAge != null && patient.patientAge !== "" && Number(patient.patientAge) < 1.5);
-    return infant ? RR_RISE_FLOOR_INFANT : RR_RISE_FLOOR_CHILD;
+    // The age decides, not the band: the band stays on the phone that recorded it, the age reaches
+    // every phone (pediatric_age_years), so every phone uses the same floor. The infant band's
+    // default age (1) therefore gets the 1-2 y floor, the more sensitive one; the slider at 0 gets 46.
+    const age = patient.patientAge == null || patient.patientAge === "" ? NaN : Number(patient.patientAge);
+    if (!Number.isFinite(age) || age < 0) return patient.patientAgeBand === "infant" ? RR_RISE_FLOOR_INFANT : RR_RISE_FLOOR_CHILD_NO_AGE;
+    const band = RR_RISE_FLOOR_BY_AGE.find((b) => age < b.below);
+    return band ? band.floor : RR_RISE_FLOOR_CHILD_NO_AGE;
   }
 
   function isRoutineAlert(patient, nowMs = Date.now()) {

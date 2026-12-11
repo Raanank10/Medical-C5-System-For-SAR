@@ -465,7 +465,8 @@ IF RR = 0                  → open the airway and recheck:
                                breathing, or airway opening not recorded → RED
 IF RR > 30                 → RED
 IF RR < 10                 → RED   (was "< 8" here; the code has used 10. The warning and the
-                                     evacuation order follow 10 too since 2026-12-11, WP-48)
+                                     phone's evacuation order follow 10 since 2026-12-11; the
+                                     rescue board with database/104, WP-48)
 IF BP = None               → RED
 IF AVPU = Unresponsive     → RED
 IF AVPU = Pain             → YELLOW
@@ -486,7 +487,7 @@ Reason is mandatory and logged to the Conflict Log.
 
 JumpSTART activates when the Pediatric flag is set.
 
-As built (owner 2026-11-29, WP-48): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART: in particular the AVPU line below (Pain → YELLOW) is **not used** (owner 2026-12-10): any AVPU other than A is red for children too. Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site. Infants get the same 15-45 band (JumpSTART has no separate infant rate band). The sweep asks the age (מבוגר / ילד / תינוק, owner 2026-12-10); a casualty with no recorded age gets the adult bands. A rising breathing rate is flagged at a rise of 8/min or more ending above the top of normal for the age (PALS 2015): adults 21, children under 8 26, infants 46 (owner 2026-12-11; no exact age is recorded, so a toddler gets the child value).
+As built (owner 2026-11-29, WP-48): children under 8 (`isPediatricPatient`) use the JumpSTART breathing bands below (red below 15 or above 45, `rrOutOfMstartBand`); everything else follows MSTART: in particular the AVPU line below (Pain → YELLOW) is **not used** (owner 2026-12-10): any AVPU other than A is red for children too. Not breathing follows the adult airway rule: no rescue breaths, no CPR at the site. Infants get the same 15-45 band (JumpSTART has no separate infant rate band). The sweep asks the age (מבוגר / ילד / תינוק, owner 2026-12-10); a casualty with no recorded age gets the adult bands. A rising breathing rate is flagged at a rise of 8/min or more ending above the top of normal for the age (PALS 2015, owner 2026-12-11): adults 21; children by the form's age slider or band default: infant 46 (slider at 0; capped at the red line), 1-2 y 38, 3-5 y 29, 6-7 y or no age 26; the age decides, not the band, so every phone agrees.
 
 Algorithm support:
 

@@ -26,7 +26,7 @@ Current rules (exact, from `src/domain/rules.js`):
 | AVPU "A" + radial pulse + RR 10-30 (children under 8: 15-45, WP-48) | Green |
 | Anything else (partial/ambiguous data) | Yellow (never auto-Green on incomplete data) |
 
-**Questions for the reviewer**: are these exact numeric cutoffs (RR 10/30, children under 8 RR 15/45 per JumpSTART (owner 2026-11-29), the rising-rate flag at +8 ending above the top of normal for the age, PALS 2015: adult 21, child 26, infant 46 (2026-12-11), adult 'at risk' below 10 like MSTART (2026-12-11), SpO2 94%) the ones this organization's doctrine actually uses? Is "default to yellow on ambiguous data, never green" the correct conservative bias, or should some ambiguous cases default differently? Does the sweep classifier (pre-vitals) and the full classifier (post-vitals) disagree in any scenario in a way that would confuse a medic moving from one screen to the other?
+**Questions for the reviewer**: are these exact numeric cutoffs (RR 10/30, children under 8 RR 15/45 per JumpSTART (owner 2026-11-29), the rising-rate flag at +8 ending above the top of normal for the age, PALS 2015: adult 21, infant 46, 1-2 y 38, 3-5 y 29, 6-7 y 26 (2026-12-11; APLS UK would give infant 41 and 2-5 y 31: an infant's flag at 46 only fires on a rate already red), adult 'at risk' below 10 like MSTART (2026-12-11), SpO2 94%) the ones this organization's doctrine actually uses? Is "default to yellow on ambiguous data, never green" the correct conservative bias, or should some ambiguous cases default differently? Does the sweep classifier (pre-vitals) and the full classifier (post-vitals) disagree in any scenario in a way that would confuse a medic moving from one screen to the other?
 
 ## 2. Vitals Reassessment Cadence
 

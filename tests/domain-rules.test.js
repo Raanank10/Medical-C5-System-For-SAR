@@ -277,31 +277,41 @@ assert.deepEqual(rules.detectDeterioration({ rr: 28 }, { rr: 18 }), []);   // fa
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: null }), []); // not counted this time
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // apnoea -> breathing: MSTART's call
 // Rising rate for children under 8 (owner 2026-12-11): the same rise of 8, ending above the top of
-// normal for the age (PALS 2015): a child 26 (6-11 y top 25; no exact age is recorded), an infant 46
-// (PALS 54 capped at the red line, over 45 is red anyway). Adults unchanged (21).
+// normal for the age (PALS 2015): infant 46 (54 capped at the red line), 1-2 y 38, 3-5 y 29, 6-7 y 26,
+// no age 26. Adults unchanged (21).
 {
-  const kid = { patientAgeGroup: "pediatric", patientAgeBand: "child", patientAge: 7 };
-  const baby = { patientAgeGroup: "pediatric", patientAgeBand: "infant", patientAge: 1 };
-  const remoteKid = { patientAgeGroup: "pediatric", patientAge: 7 };   // from another phone: no band
-  const remoteBaby = { patientAgeGroup: "pediatric", patientAge: 1 };
-  assert.equal(rules.rrRiseFloor(kid), 26);
-  assert.equal(rules.rrRiseFloor(baby), 46);
-  assert.equal(rules.rrRiseFloor(remoteKid), 26);
-  assert.equal(rules.rrRiseFloor(remoteBaby), 46);
-  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric" }), 26);   // no age at all: child
+  const ped = (age, band) => ({ patientAgeGroup: "pediatric", patientAgeBand: band, patientAge: age });
+  assert.equal(rules.rrRiseFloor(ped(1, "infant")), 38);          // infant band default age 1: the age decides, as on other phones
+  assert.equal(rules.rrRiseFloor(ped(3, "infant")), 29);          // infant band, slider moved to 3
+  assert.equal(rules.rrRiseFloor(ped(null, "infant")), 46);       // infant band, no age at all
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 0 }), 46); // age 0 from another phone
+  assert.equal(rules.rrRiseFloor(ped(0, "child")), 46);           // slider at 0
+  assert.equal(rules.rrRiseFloor(ped(1, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(2, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(3, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(5, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(6, "child")), 26);
+  assert.equal(rules.rrRiseFloor(ped(7, "child")), 26);           // also the child band's default
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 1 }), 38); // another phone: more sensitive
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric" }), 26);               // no age
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: "abc" }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: -1 }), 26);
   assert.equal(rules.rrRiseFloor({ patientAge: 30 }), 21);
+  assert.equal(rules.rrRiseFloor({ patientAge: 8 }), 21);          // 8 = adult
   assert.equal(rules.rrRiseFloor(undefined), 21);
-  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 26 }, kid), ["⬆ נשימות 18→26"]); // +8 ending 26
+  const kid = ped(7, "child"), toddler = ped(2, "child"), preschool = ped(4, "child"), baby = ped(0, "infant");
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 26 }, kid), ["⬆ נשימות 18→26"]);
   assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 29 }, kid), ["⬆ נשימות 18→29"]); // the case 12/32 missed
-  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 25 }, kid), []);  // +7
-  assert.deepEqual(rules.detectDeterioration({ rr: 17 }, { rr: 25 }, kid), []);  // ends at 25, still normal
-  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, kid), []);  // adult flag, normal for a child
-  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 40 }, baby), []); // normal infant crying
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 25 }, kid), []);   // +7
+  assert.deepEqual(rules.detectDeterioration({ rr: 17 }, { rr: 25 }, kid), []);   // ends at 25, still normal
+  assert.deepEqual(rules.detectDeterioration({ rr: 22 }, { rr: 30 }, preschool), ["⬆ נשימות 22→30"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 28 }, preschool), []); // top of normal at 3-5
+  assert.deepEqual(rules.detectDeterioration({ rr: 26 }, { rr: 36 }, toddler), []);   // normal toddler
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 38 }, toddler), ["⬆ נשימות 30→38"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 40 }, baby), []);      // crying infant
   assert.deepEqual(rules.detectDeterioration({ rr: 38 }, { rr: 46 }, baby), ["⬆ נשימות 38→46"]);
-  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);           // adult unchanged
-  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAge: 30 }), ["⬆ נשימות 16→24"]);
-  assert.deepEqual(rules.detectDeterioration({ rr: 12 }, { rr: 20 }, { patientAge: 30 }), []);       // adult ends at 20
-  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }, { patientAge: 8 }), ["⬆ נשימות 16→24"]); // 8 = adult
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);          // adult unchanged
+  assert.deepEqual(rules.detectDeterioration({ rr: 12 }, { rr: 20 }, { patientAge: 30 }), []);      // adult ends at 20
   assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 0 }, kid), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
 }
 
