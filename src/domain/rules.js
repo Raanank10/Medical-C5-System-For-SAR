@@ -634,10 +634,14 @@
   // time at all, or only a time in the future) is not released without a medic's check either
   // ("medic_check_unknown_time"): releasing a crush casualty unprepared can kill; an unneeded check
   // only costs time.
-  function rescueExtractionRequirement(priority, trappedMinutes) {
+  // Owner 2026-12-12: the same when the time is only a lower limit under 60 minutes (no incident
+  // time; counted from the registration or the site's opening, "לפחות"): the real entrapment may
+  // already be past 60 minutes. trappedIsLowerLimit is optional; a lower limit of 60 or more is
+  // already "medic_present".
+  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit) {
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
-    if (!Number.isFinite(trappedMinutes)) return "medic_check_unknown_time";
+    if (!Number.isFinite(trappedMinutes) || trappedIsLowerLimit === true) return "medic_check_unknown_time";
     return null;
   }
 
