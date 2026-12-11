@@ -449,6 +449,16 @@ async function checkGoldenHourClock(browser) {
     patients.push({ ...base, id: 'gh-17', visualId: 'A-67', incidentId: 'INC-UNKNOWN', trapStatus: 'trapped', createdAt: ago(20) });
     const p17 = patients.find((x) => x.id === 'gh-17');
     const low = { prio: rescuePriorityOf(p17), req: rescueExtractionRequirementOf(p17), board: rescueExtractionBlockedHtml(p17), needs: rescueExtractionNeedsMedic(p17) };
+    // Its medic request carries the unknown-time reason (clinical review 2026-12-12).
+    { const saved = createMedicalResourceRequest; let a = null; createMedicalResourceRequest = (x) => { a = x; };
+      try { rescueRequestExtractionMedic('gh-17'); } catch (e) { /* render after the request */ }
+      createMedicalResourceRequest = saved; low.reason = a && a.reasonCodes && a.reasonCodes[0]; }
+    // Clock drift: a record time 3 min before the incident's start (a slow phone) is not an earlier
+    // injury; the incident time stays the start and nothing is a lower limit.
+    patients.push({ ...base, id: 'gh-18', visualId: 'A-68', incidentId: 'INC-1', trapStatus: 'trapped', createdAt: undefined, lastModifiedAt: new Date(Date.parse(incidentAlertTimeMs({ incidentId: 'INC-1' }) ? new Date(incidentAlertTimeMs({ incidentId: 'INC-1' })).toISOString() : '') - 3 * 60000).toISOString() });
+    const p18 = patients.find((x) => x.id === 'gh-18');
+    low.drift = { src: injuryTimerClock(p18).source, pit: patientInjuryTime(p18).source };
+    patients.splice(patients.indexOf(p18), 1);
     patients.splice(patients.indexOf(p17), 1);
     const g = (id) => rows.find((x) => x.patient === id && x.name === 'Golden Hour');
     goTo('commander'); renderCommander();
@@ -499,7 +509,7 @@ async function checkGoldenHourClock(browser) {
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
   assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו מהרישום (לפחות)') && !r.card.includes('ללא שעת פציעה ושעת אירוע'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
-  assert(r.low.req === 'medic_check_unknown_time' && r.low.needs && r.low.board.includes('לכוד לפחות 20') && r.low.board.includes('נדרשת בדיקת חובש'), `lower limit under 60 (registration 20 min, no incident time): medic check before extraction: ${JSON.stringify(r.low)}`);
+  assert(r.low.req === 'medic_check_unknown_time' && r.low.needs && r.low.board.includes('לכוד לפחות 20') && r.low.board.includes('נדרשת בדיקת חובש') && r.low.board.includes('החובש מסמן את החילוץ') && r.low.reason === 'unknown_entrapment_time' && r.low.drift.src === 'incident_open' && r.low.drift.pit === 'incident_open', `lower limit under 60 (registration 20 min, no incident time): medic check before extraction: ${JSON.stringify(r.low)}`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
   assert(r.unknownReason === 'unknown_entrapment_time' && r.unknownLabel && r.unknownLabel.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: the medic request has its own reason: ${r.unknownReason} (${r.reqBlockedBy})`);

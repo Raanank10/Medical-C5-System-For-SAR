@@ -8434,7 +8434,7 @@ function rescueExtractionBlockedHtml(p){
     ? `⚕ לכוד ${isLowerLimitInjurySource(injuryTimerClock(p).source)?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
     : need==='medic_check_unknown_time'
       ? (rescueTrappedMinutes(p)!==null
-        ? `⚕ לכוד לפחות ${rescueTrappedMinutes(p)} דק׳ · זמן הלכידה המלא לא ידוע — נדרשת בדיקת חובש לפני חילוץ`
+        ? `⚕ לכוד לפחות ${rescueTrappedMinutes(p)} דק׳ · זמן הלכידה המלא לא ידוע — נדרשת בדיקת חובש; החובש מסמן את החילוץ`
         : '⚕ זמן הלכידה לא ידוע — נדרשת בדיקת חובש לפני חילוץ (בדוק שעון ושעת אירוע)')
       : '⚕ טרם מוין — נדרשת בדיקת חובש לפני חילוץ';
   const req=openExtractionMedicRequest(p);
@@ -19959,6 +19959,13 @@ function incidentAlertTimeMs(p){
 // else its last change or last vitals. Each is a true lower limit: the injury happened before any
 // record existed (clinical review 2026-12-11: casualties created on this phone have no createdAt
 // until the first pull, so dropping the other two lost a true red). NaN when there is none; never now.
+// A phone's own record time (last change, vitals) a few minutes before a known incident time is clock
+// drift between the phone and the server, not an earlier injury: it does not beat the incident time
+// (clinical review 2026-12-12; the same 5-minute tolerance as the tourniquet time code).
+const RECORD_CLOCK_DRIFT_MS=5*60000;
+function recordBeatsIncident(registeredMs, incidentMs){
+  return Number.isFinite(registeredMs) && (!Number.isFinite(incidentMs) || registeredMs < incidentMs - RECORD_CLOCK_DRIFT_MS);
+}
 function patientFirstRecordMs(p){
   const times=[Date.parse(p?.createdAt||''), Date.parse(p?.lastModifiedAt||''), Number(p?.lastVitalsAt)].filter(t=>Number.isFinite(t) && t>0);
   return times.length ? Math.min(...times) : NaN;
@@ -19972,7 +19979,7 @@ function patientInjuryTime(p){
   const alertMs=incidentAlertTimeMs(p);
   const registered=patientFirstRecordMs(p);
   const alertOk=Number.isFinite(alertMs) && alertMs>0 && alertMs<=Date.now()+60000;
-  if(alertOk && !(Number.isFinite(registered) && registered<alertMs)) return {ms:alertMs, source:'incident_open', estimated:true};
+  if(alertOk && !recordBeatsIncident(registered, alertMs)) return {ms:alertMs, source:'incident_open', estimated:true};
   // No incident time (owner 2026-12-11, "use the opening site time if unknown"): the earlier of two
   // lower limits, the casualty's first record and its site's opening (signed out; a medic's first
   // arrival). Both are "לפחות", never "ok"; the earlier only adds minutes (the safe direction).
@@ -20015,7 +20022,8 @@ function injuryTimerClock(p){
   const incidentMs=incidentAlertTimeMs(p);
   const own=Number(p?.tInjury);
   const ownKnown=Number.isFinite(own) && own>0 && !isLowerLimitInjurySource(p.tInjurySource) && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
-  const registered=patientFirstRecordMs(p);
+  const firstRecord=patientFirstRecordMs(p);
+  const registered=recordBeatsIncident(firstRecord, incidentMs) ? firstRecord : NaN; // drift is not earlier
   // No incident time: the site's opening is a second lower limit beside the first record (owner 2026-12-11).
   const siteOpen=Number.isFinite(incidentMs) ? NaN : siteOpenedLowerLimitMs(p);
   const start=C5Rules.goldenHourStartMs([incidentMs, ownKnown?own:NaN, registered, siteOpen], now);
