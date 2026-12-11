@@ -1,5 +1,7 @@
--- WP-48 server part (owner decisions 2026-12-10). DRAFT - NOT APPLIED. Apply only after the owner
--- approves it in the conversation (CLAUDE.md "No RPC or schema change without approval").
+-- WP-48 server part (owner decisions 2026-12-10). APPLIED LIVE 2026-12-11 (owner approval in the
+-- conversation, apply_migration "103_sweep_age_and_child_rescue_board"). Verified live the same day in
+-- a rolled-back block (medic correction wins, stale age ignored, rpc refused, cross-incident untouched,
+-- board: child at rr 40 not ahead, child at "<15" ahead of a red adult); advisors: no new finding.
 -- Number: 102 is taken live by PR #174 (102_rescue_chain_no_supply, applied 2026-12-10).
 --
 -- Inspected live 2026-12-10/11 (read-only; Postgres 17.6):
@@ -28,8 +30,10 @@
 -- Deploy order: this file, then sync-log, then merge PR #172 (the client sends PATIENT_AGE_RECORDED;
 -- an older sync-log quarantines it as FORBIDDEN_ACTOR_ROLE and the phone does not resend it).
 -- Verify: scripts/rls_test_103_sweep_age.sql (rolled back), get_advisors, and the checks at its end.
-
-begin;
+-- No begin/commit: apply_migration runs the file in its own transaction (and records it). For a manual
+-- run, wrap it in begin/commit.
+-- The full form's PATIENT_CREATED age (093) does not set age_recorded_at, so a later sweep age
+-- event of any time overrides it; today a sweep age only goes on sweep-created patients.
 
 alter type public.event_type add value if not exists 'PATIENT_AGE_RECORDED';
 
@@ -45,11 +49,13 @@ set search_path to 'public'
 as $function$
 declare
   v_group text := new.payload_json->>'patient_age_group';
-  v_at timestamptz := coalesce(new.local_timestamp, now());
+  -- never later than the server's clock: a phone running fast cannot lock the age against a later
+  -- correction (rls-sync-reviewer 2026-12-11)
+  v_at timestamptz := least(coalesce(new.local_timestamp, now()), now());
   v_age integer;
   v_pediatric boolean;
 begin
-  if new.patient_id is null or v_group not in ('pediatric', 'adult') then
+  if new.patient_id is null or v_group is null or v_group not in ('pediatric', 'adult') then
     return new;
   end if;
   if not (app.can_write_clinical_event(new.actor_role) or new.actor_role in ('physician', 'admin')) then
@@ -173,5 +179,3 @@ begin
   order by r.score, r.id;
 end;
 $function$;
-
-commit;

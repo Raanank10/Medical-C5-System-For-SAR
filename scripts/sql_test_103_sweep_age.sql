@@ -30,7 +30,9 @@ create function app.can_write_clinical_event(role_in user_role) returns boolean 
 do $$ begin create role anon; exception when others then null; end $$;
 do $$ begin create role authenticated; exception when others then null; end $$;
 set check_function_bodies = off;
+begin;
 \ir ../database/103_sweep_age_and_child_rescue_board.sql
+commit;
 set check_function_bodies = on;
 \set ON_ERROR_STOP 0
 
@@ -57,47 +59,53 @@ create or replace function chk(p_name text, p_got text, p_want text) returns voi
 $$;
 
 -- 1. a medic marks P1 a child, then an adult (later): the later one wins
-select age_ev('a','a1','medic','pediatric',7, '2026-12-11 10:00+02');
+select age_ev('a','a1','medic','pediatric',7, '2026-12-01 10:00+02');
 select chk('medic child sets the flag', ped('a1'), 'true/7');
-select age_ev('a','a1','medic','adult',null, '2026-12-11 10:05+02');
+select age_ev('a','a1','medic','adult',null, '2026-12-01 10:05+02');
 select chk('later adult corrects it', ped('a1'), 'false/null');
 
 -- 2. a stale "ילד" recorded before the correction, arriving after it, is ignored
-select age_ev('a','a1','paramedic','pediatric',7, '2026-12-11 10:02+02');
+select age_ev('a','a1','paramedic','pediatric',7, '2026-12-01 10:02+02');
 select chk('stale child arriving late is ignored', ped('a1'), 'false/null');
 
 -- 3. infant band (age 1) and an age under 8 with group adult both count as pediatric (093's rule)
-select age_ev('a','a2','pc','pediatric',1, '2026-12-11 10:00+02');
+select age_ev('a','a2','pc','pediatric',1, '2026-12-01 10:00+02');
 select chk('infant', ped('a2'), 'true/1');
-select age_ev('a','a3','medic','adult',5, '2026-12-11 10:00+02');
+select age_ev('a','a3','medic','adult',5, '2026-12-01 10:00+02');
 select chk('age under 8 wins over group adult', ped('a3'), 'true/5');
 
 -- 4. non-clinical roles cannot set it (a direct REST insert skipping sync-log)
-select age_ev('a','a4','rpc','pediatric',7, '2026-12-11 10:00+02');
+select age_ev('a','a4','rpc','pediatric',7, '2026-12-01 10:00+02');
 select chk('rpc cannot set it', ped('a4'), 'null/null');
-select age_ev('a','a4','rcc','pediatric',7, '2026-12-11 10:00+02');
-select age_ev('a','a4','cc','pediatric',7, '2026-12-11 10:00+02');
-select age_ev('a','a4','chamal','pediatric',7, '2026-12-11 10:00+02');
-select age_ev('a','a4','logistics_officer','pediatric',7, '2026-12-11 10:00+02');
+select age_ev('a','a4','rcc','pediatric',7, '2026-12-01 10:00+02');
+select age_ev('a','a4','cc','pediatric',7, '2026-12-01 10:00+02');
+select age_ev('a','a4','chamal','pediatric',7, '2026-12-01 10:00+02');
+select age_ev('a','a4','logistics_officer','pediatric',7, '2026-12-01 10:00+02');
 select chk('rcc / cc / chamal / logistics cannot set it', ped('a4'), 'null/null');
-select age_ev('a','a4','physician','pediatric',3, '2026-12-11 10:00+02');
+select age_ev('a','a4','physician','pediatric',3, '2026-12-01 10:00+02');
 select chk('physician can', ped('a4'), 'true/3');
-select age_ev('a','a4','admin','adult',null, '2026-12-11 10:01+02');
+select age_ev('a','a4','admin','adult',null, '2026-12-01 10:01+02');
 select chk('admin can', ped('a4'), 'false/null');
 
 -- 5. an event of incident A cannot change a patient of incident B
-select age_ev('a','b9','medic','pediatric',7, '2026-12-11 10:00+02');
+select age_ev('a','b9','medic','pediatric',7, '2026-12-01 10:00+02');
 select chk('cross-incident patient untouched', ped('b9'), 'null/null');
 
 -- 6. unknown group or no group: no change, no error
-select age_ev('a','a2','medic','toddler',2, '2026-12-11 11:00+02');
+select age_ev('a','a2','medic','toddler',2, '2026-12-01 11:00+02');
 select chk('unknown group ignored', ped('a2'), 'true/1');
 insert into events(incident_id, patient_id, actor_role, type, payload_json, local_timestamp)
   values ('00000000-0000-4000-8000-00000000000a','00000000-0000-4000-8000-0000000000a2','medic','PATIENT_AGE_RECORDED','{}', now());
 select chk('no group ignored', ped('a2'), 'true/1');
 
+-- 6b. a phone with a fast clock (an hour ahead) cannot lock the age: its time counts as "now"
+select age_ev('a','a3','medic','pediatric',4, now() + interval '1 hour');
+select chk('future-dated event applied', ped('a3'), 'true/4');
+select age_ev('a','a3','medic','adult',null, now() + interval '1 second');
+select chk('a correction just after still wins', ped('a3'), 'false/null');
+
 -- 7. the event itself is always stored (append-only log), even when the projection ignores it
-select chk('every age event is in the log', (select count(*)::text from events where type = 'PATIENT_AGE_RECORDED'), '15');
+select chk('every age event is in the log', (select count(*)::text from events where type = 'PATIENT_AGE_RECORDED'), '17');
 
 -- 8. 093's create-event trigger is untouched by this file (no trigger of its name created here)
 select chk('103 adds exactly one trigger', (select count(*)::text from pg_trigger where tgrelid = 'events'::regclass and not tgisinternal), '1');
