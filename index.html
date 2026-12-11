@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.9999</div>
+      <div class="demo-kicker">Demo V2.99100</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1171,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.9999</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99100</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1181,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.9999</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99100</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3746,7 +3746,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.99';
+const APP_VERSION = '2.99.100';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -8852,7 +8852,7 @@ function chamalSiteCardHtml(site){
   // as a lower limit and named "לפחות"),
   // and how many lie in the future (device clock), also left out rather than read as "within the hour".
   const open=pts.filter(p=>evacuationStage(p)!=='evacuated' && !isDeceasedForEvac(p));
-  const gh={amber:0,red:0,estimated:0,unknown:0,future:0};
+  const gh={amber:0,red:0,estimated:0,lower:0,unknown:0,future:0};
   open.forEach(p=>{
     const inj=injuryTimerClock(p);
     // A time in the future is set aside and named; the casualty is still counted on the clock left.
@@ -8861,12 +8861,12 @@ function chamalSiteCardHtml(site){
     if(!Number.isFinite(inj.ms)){ gh.unknown++; return; }
     // No injury or incident time: the registration time is a lower limit, so they are counted on it
     // (a casualty registered 70 minutes ago is at least 70 minutes from injury) and named.
-    if(inj.source==='event_time') gh.unknown++;
+    if(inj.source==='event_time') gh.lower++;
     else if(inj.estimated) gh.estimated++;
     const level=watchdogState(Math.floor((Date.now()-inj.ms)/60000),45,60);
     if(level==='red') gh.red++; else if(level==='amber') gh.amber++;
   });
-  const ghNotes=[gh.estimated?`${gh.estimated} לפי שעה משוערת`:'', gh.unknown?`${gh.unknown} ללא שעת פציעה ושעת אירוע (נספרו לפחות מהרישום)`:'', gh.future?`${gh.future} שעה בעתיד, בדוק שעון`:''].filter(Boolean).join(' · ');
+  const ghNotes=[gh.estimated?`${gh.estimated} לפי שעה משוערת`:'', gh.lower?`${gh.lower} נספרו מהרישום (לפחות)`:'', gh.unknown?`${gh.unknown} ללא שעה`:'', gh.future?`${gh.future} שעה בעתיד, בדוק שעון`:''].filter(Boolean).join(' · ');
   const ghMain=gh.red||gh.amber ? `${gh.red} עברו 60 דק׳ · ${gh.amber} מעל 45 דק׳` : 'אף פצוע לא מעל 45 דק׳';
   const ghLine=`<div class="chamal-site-line" data-chamal-golden style="${gh.red?'color:var(--red);font-weight:800':gh.amber?'color:var(--orange);font-weight:800':''}">⏱ שעת זהב (לא פונו, ללא שחורים): ${ghMain}${ghNotes?` · <span style="color:var(--orange)">${ghNotes}</span>`:''}</div>`;
   const stage=k=>pts.filter(p=>evacuationStage(p)===k).length;
@@ -8887,10 +8887,13 @@ function chamalSiteCardHtml(site){
   </div>`;
 }
 function chamalDevicesHtml(pts){
+  // 'UNKNOWN' groups casualties no device is known for. It keeps the silence rule like any device:
+  // it also appears signed in when no device presence has loaded (offline, cold start, an error),
+  // and then casualties nobody's phone updates are exactly what "שקט" is for (review 2026-12-11).
   const rows=commandDeviceRows(pts).map(d=>({...d, silent:C5Rules.isDeviceSilent(d.last)}))
     .sort((a,b)=>(b.silent-a.silent) || (b.unsynced-a.unsynced) || (a.last-b.last));
   const silent=rows.filter(d=>d.silent).length;
-  const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name">${escAttr(d.id)}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} ממתינים לשליחה</div></div><div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div></div>`).join('');
+  const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name"${d.id==='UNKNOWN'?' style="font-family:inherit;letter-spacing:0"':''}>${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} ממתינים לשליחה</div></div><div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div></div>`).join('');
   return roleSection(`מכשירים · ${silent} שקטים מתוך ${rows.length}`, list);
 }
 function renderChamalPanel(ctx){
@@ -9423,7 +9426,7 @@ function renderRoleDashboard(role=activeRoleDashboard){
   if(header) header.textContent=cfg.title;
   if(sub) sub.textContent=cfg.actor;
   const ctx=document.getElementById('role-context-line');
-  if(ctx) ctx.textContent='כל השמות בדמו פיקטיביים. זהו V2.995: כל פצוע הוא כרטיס פיקודי צבעוני עם מקור סיווג, חוב הערכה ופעולה הבאה.';
+  if(ctx) ctx.textContent='כל השמות בדמו פיקטיביים. כל פצוע הוא כרטיס פיקודי צבעוני עם מקור סיווג, חוב הערכה ופעולה הבאה.';
   // Signed in, the demo title and text are noise above the fold in an operation; only the sync pill stays.
   ctx?.closest('.demo-strip')?.classList.toggle('signed-in-compact', !!currentUser);
   const metrics=[
@@ -15568,7 +15571,7 @@ function computeWatchdogRows(pts){
   devices.forEach((last,id)=>{
     const silentMin=Math.floor((now-last)/60000);
     const deviceSilenceMin=Math.round(C5Rules.DEVICE_SILENCE_MS/60000);
-    rows.push({patient:id, name:"Dead Man's Switch", trigger:'Medic inactivity', threshold:`>${deviceSilenceMin}m no heartbeat`, state:C5Rules.isDeviceSilent(last,now)?'red':'ok', detail:`פעילות אחרונה ${silentMin} דק׳`});
+    rows.push({patient:id, label:commandDeviceLabel(id), name:"Dead Man's Switch", trigger:'Medic inactivity', threshold:`>${deviceSilenceMin}m no heartbeat`, state:C5Rules.isDeviceSilent(last,now)?'red':'ok', detail:`פעילות אחרונה ${silentMin} דק׳`});
   });
   return rows;
 }
@@ -16394,7 +16397,7 @@ function renderCommandOperationalPanels(pts, site){
   const deviceMap=new Map(commandDeviceRows(pts).map(d=>[d.id,d]));
   document.getElementById('cmd-device-panel').innerHTML=[...deviceMap.values()].map(d=>{
     const silent=C5Rules.isDeviceSilent(d.last);
-    return `<div class="device-row ${silent?'offline':''}"><div><div class="device-name">${escAttr(d.id)}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} unsynced</div></div><div class="sync-pill ${silent?'offline':''}">${silent?'SILENT':timeAgoLabel(d.last)}</div></div>`;
+    return `<div class="device-row ${silent?'offline':''}"><div><div class="device-name">${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} unsynced</div></div><div class="sync-pill ${silent?'offline':''}">${silent?'SILENT':timeAgoLabel(d.last)}</div></div>`;
   }).join('');
   setCmdPanelMeta('devices', `${[...deviceMap.values()].filter(d=>C5Rules.isDeviceSilent(d.last)).length} שקטים מתוך ${deviceMap.size} מכשירים`);
 
@@ -16465,6 +16468,13 @@ function renderCommandOperationalPanels(pts, site){
 }
 // One row per field device: real device_presence signed in, inferred from patients in the local demo.
 // Shared by the full command screen's device panel and the חמ״ל רפואי panel (V2.99.96).
+// A device row's name on screen (device lists and the Dead Man's Switch row): casualties no device is
+// known for are grouped under 'UNKNOWN' (local data, or signed in before any device presence has
+// loaded), shown in Hebrew; this phone is marked. The raw id stays in data attributes.
+function commandDeviceLabel(id){
+  if(id==='UNKNOWN') return 'ללא מכשיר מזוהה';
+  return id===getDeviceId() ? `${id} (מכשיר זה)` : String(id);
+}
 function commandDeviceRows(pts){
   const deviceMap=new Map();
   if(currentUser && _remoteDevicePresence.length){
