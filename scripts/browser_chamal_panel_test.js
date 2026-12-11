@@ -357,6 +357,8 @@ async function checkGoldenHourClock(browser) {
     none.site.card = document.querySelector('[data-chamal-site="SITE_B"] [data-chamal-golden]')?.textContent || '';
     siteData.siteOpenedAt = { SITE_B: ago(3) };
     none.site.laterOpen = srcOf('so-reg');
+    // A stored source that is only a lower limit is never trusted as a real injury time.
+    none.site.storedLower = patientInjuryTime({ ...base, siteId: 'SITE_B', tInjury: Date.now() - 2 * 60000, tInjurySource: 'site_open', createdAt: ago(40) }).source;
     siteData.siteOpenedAt = { SITE_B: ago(20) };
     none.site.recent = rowOf('so-none');
     siteData.siteOpenedAt = { SITE_B: ago(13 * 60) };
@@ -479,6 +481,7 @@ async function checkGoldenHourClock(browser) {
   assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
   assert(r.none.vit && r.none.vit.state === 'prompt' && r.none.vit.detail.includes('אין מדדים'), `no vitals and no record time: the reassessment row waits, never "ok" from now: ${JSON.stringify(r.none.vit)}`);
   assert(r.none.site.reg === 'site_open' && r.none.site.regRow?.state === 'red' && r.none.site.regRow.detail.includes('לפחות 80'), `no incident time: the earlier of registration (5 min) and site opening (80 min) is the lower limit: ${JSON.stringify(r.none.site.regRow)}`);
+  assert(r.none.site.storedLower === 'event_time', `a stored lower-limit source (site_open, 2 min) is not an injury time; the registration (40 min) stays the lower limit: ${r.none.site.storedLower}`);
   assert(r.none.site.laterOpen === 'event_time', `a site opening after the registration: the registration stays the lower limit: ${r.none.site.laterOpen}`);
   assert(r.none.site.card.includes('נספרו מפתיחת המוקד (לפחות)'), `site card names site-opening lower limits: ${r.none.site.card}`);
   assert(r.none.site.none === 'site_open' && r.none.site.noneRow?.state === 'red' && r.none.site.noneRow.detail.includes('לפחות 80') && r.none.site.noneRow.detail.includes('מפתיחת המוקד') && r.none.site.mist.includes('המוקד נפתח'), `no time at all, site opened 80 min ago: a red lower limit from the site's opening: ${JSON.stringify(r.none.site)}`);

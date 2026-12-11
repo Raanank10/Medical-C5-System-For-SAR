@@ -19858,7 +19858,7 @@ function patientFirstRecordMs(p){
 }
 function patientInjuryTime(p){
   const own=Number(p?.tInjury);
-  if(Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && INJURY_TIME_SOURCE_LABELS[p.tInjurySource]) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered'};
+  if(Number.isFinite(own) && own>0 && !isLowerLimitInjurySource(p.tInjurySource) && INJURY_TIME_SOURCE_LABELS[p.tInjurySource]) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered'};
   // The estimate is the incident's start, but never later than the registration (owner OK
   // 2026-11-28): a T0 set after the casualty was registered, or in the future, cannot be when the
   // injury happened; then the registration is the estimate, as a lower limit.
@@ -19907,7 +19907,7 @@ function injuryTimerClock(p){
   const now=Date.now();
   const incidentMs=incidentAlertTimeMs(p);
   const own=Number(p?.tInjury);
-  const ownKnown=Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
+  const ownKnown=Number.isFinite(own) && own>0 && !isLowerLimitInjurySource(p.tInjurySource) && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
   const registered=patientFirstRecordMs(p);
   // No incident time: the site's opening is a second lower limit beside the first record (owner 2026-12-11).
   const siteOpen=Number.isFinite(incidentMs) ? NaN : siteOpenedLowerLimitMs(p);
