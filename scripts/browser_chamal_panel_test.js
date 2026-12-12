@@ -269,6 +269,39 @@ async function checkReportWithoutCasualties(browser) {
 // Golden-hour clock (owner 2026-11-27): with no injury time entered it starts when the casualty's own
 // incident began, the earlier of T0 and the opening time; with neither, registration is a lower limit:
 // "לפחות N דק׳", red on it once past 60, "prompt" while under 45, never "ok". The full screen's row says it counts everyone, and shows visual ids.
+// Owner 2026-12-11: the medic's arrival (arriveAtSite) records the site's opening, and a casualty at
+// that site with no other time then runs on it.
+async function checkSiteOpeningOnArrival(browser) {
+  const context = await browser.newContext({ viewport: { width: 412, height: 900 } });
+  const page = await context.newPage();
+  await page.route('**/supabase-js@*/**', (r) => r.fulfill({ contentType: 'application/javascript', body: '' }));
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('dialog', (d) => d.accept());
+  await page.goto('file://' + file, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#screen-pin-gate.active', { timeout: 5000 });
+  await page.fill('#pin-gate-setup-new', PIN); await page.fill('#pin-gate-setup-confirm', PIN); await page.click('#pin-gate-setup-btn');
+  await page.waitForTimeout(300);
+  const r = await page.evaluate(() => {
+    const site = currentSiteId();
+    ensureSiteStatusFields(site).t0 = null; siteData.siteOpenedAt = {};
+    const before = Date.now();
+    arriveAtSite();
+    const openedMs = Date.parse(siteData.siteOpenedAt?.[site] || '');
+    patients.push({ id: 'arr-1', visualId: 'A-46', siteId: site, triage: 'red', vitals: {}, events: [], patientStatus: 'identified' });
+    const it = patientInjuryTime(patients.find((x) => x.id === 'arr-1'));
+    // A second arrival keeps the first opening.
+    siteData.siteOpenedAt[site] = new Date(Date.now() - 30 * 60000).toISOString(); arriveAtSite();
+    const kept = Date.now() - Date.parse(siteData.siteOpenedAt[site]) > 29 * 60000;
+    // An opening older than 12 h (an earlier drill) is replaced by the next arrival.
+    siteData.siteOpenedAt[site] = new Date(Date.now() - 13 * 3600000).toISOString(); arriveAtSite();
+    const replaced = Date.now() - Date.parse(siteData.siteOpenedAt[site]) < 60000;
+    return { site, opened: Number.isFinite(openedMs) && openedMs >= before - 1000, src: it.source, same: it.ms === openedMs, kept, replaced };
+  });
+  await context.close();
+  if (errors.length) throw new Error(`site opening on arrival: page errors: ${errors.join(' | ')}`);
+  assert(r.opened && r.src === 'site_open' && r.same && r.kept && r.replaced, `arriveAtSite records the site's opening (kept on a second arrival) and a casualty with no other time runs on it as a lower limit: ${JSON.stringify(r)}`);
+}
 async function checkGoldenHourClock(browser) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -307,6 +340,43 @@ async function checkGoldenHourClock(browser) {
     none.local = { src: patientInjuryTime(patients.find((x) => x.id === 'gh-local')).source,
       gh: localRows.find((x) => x.name === 'Golden Hour'), crush: localRows.find((x) => x.name !== 'Golden Hour' && /Crush/i.test(x.name)) };
     patients.splice(patients.findIndex((x) => x.id === 'gh-local'), 1);
+    // Owner 2026-12-11: "use the opening site time if unknown". Site B opened (a medic's first arrival)
+    // 80 min ago, no T0. Only a casualty with no time of its own uses it, as a lower limit (never firm,
+    // never "ok"); one registered 5 min ago keeps its registration. 20 min ago: waiting, not ok.
+    // Older than 12 h (an earlier drill): not used. Site A has no opening: unknown.
+    const savedOpened = siteData.siteOpenedAt; const savedBt0 = siteAuthority.SITE_B.t0; siteAuthority.SITE_B.t0 = null;
+    const savedAt0 = siteAuthority.SITE_A.t0; siteAuthority.SITE_A.t0 = null;
+    const mk = (id, siteId, extra) => { patients.push({ ...base, id, visualId: id, siteId, createdAt: undefined, lastModifiedAt: undefined, lastVitalsAt: undefined, ...extra }); return id; };
+    const ids = [mk('so-reg', 'SITE_B', { createdAt: ago(5) }), mk('so-none', 'SITE_B'), mk('so-a', 'SITE_A')];
+    const rowOf = (id) => computeWatchdogRows(patients).find((x) => x.patient === id && x.name === 'Golden Hour');
+    const srcOf = (id) => patientInjuryTime(patients.find((x) => x.id === id)).source;
+    siteData.siteOpenedAt = { SITE_B: ago(80) };
+    none.site = { reg: srcOf('so-reg'), regRow: rowOf('so-reg'), none: srcOf('so-none'), noneRow: rowOf('so-none'), a: srcOf('so-a'),
+      mist: mistInjuryTimeText(patients.find((x) => x.id === 'so-none')) };
+    startRoleDashboard('chamal');
+    none.site.card = document.querySelector('[data-chamal-site="SITE_B"] [data-chamal-golden]')?.textContent || '';
+    siteData.siteOpenedAt = { SITE_B: ago(3) };
+    none.site.laterOpen = srcOf('so-reg');
+    // A stored source that is only a lower limit is never trusted as a real injury time.
+    none.site.storedLower = patientInjuryTime({ ...base, siteId: 'SITE_B', tInjury: Date.now() - 2 * 60000, tInjurySource: 'site_open', createdAt: ago(40) }).source;
+    siteData.siteOpenedAt = { SITE_B: ago(20) };
+    none.site.recent = rowOf('so-none');
+    siteData.siteOpenedAt = { SITE_B: ago(13 * 60) };
+    none.site.old = srcOf('so-none');
+    ids.forEach((id) => patients.splice(patients.findIndex((x) => x.id === id), 1));
+    siteData.siteOpenedAt = savedOpened; siteAuthority.SITE_B.t0 = savedBt0; siteAuthority.SITE_A.t0 = savedAt0;
+    // The rescue commander's trapped-time line: the earlier of T0 and the opening (signed out: the
+    // site's opening), "at least" only when it falls back to the first registration.
+    const trappedP = { ...base, id: 'rt-1', trapStatus: 'trapped', patientStatus: 'identified', createdAt: ago(10) };
+    none.rcc = {
+      both: rccTrappedTiming({ t0: ago(30), openedAt: ago(75), pts: [trappedP] }),
+      openOnly: rccTrappedTiming({ t0: null, openedAt: ago(75), pts: [trappedP] }),
+      neither: rccTrappedTiming({ t0: null, openedAt: null, pts: [trappedP] }),
+      futureOpen: rccTrappedTiming({ t0: null, openedAt: new Date(Date.now() + 5 * 60000).toISOString(), pts: [trappedP] }),
+      lineOpen: rccTrappedLine({ t0: null, openedAt: ago(75), pts: [trappedP] }),
+      lineT0: rccTrappedLine({ t0: ago(80), openedAt: ago(75), pts: [trappedP] }),
+    };
+
     // Signed in: the active incident (T0 70 min ago) and another incident (no T0 known, opened 50 min
     // ago; and one whose T0 is earlier than its opening).
     currentUser = { id: 'USR-CHAMAL-TEST', role: 'chamal', email: 'chamal@example.test' };
@@ -374,6 +444,22 @@ async function checkGoldenHourClock(browser) {
     // minutes are a lower limit and the line says "לפחות" (clinical review 2026-11-28).
     const p11 = patients.find((x) => x.id === 'gh-11'); p11.trapStatus = 'trapped'; p11.createdAt = new Date(Date.now() - 65 * 60000).toISOString();
     const board11 = rescueExtractionBlockedHtml(p11);
+    // Owner 2026-12-12: sorted, trapped, no incident time (incident not loaded), registered 20 min ago:
+    // only a lower limit under 60, so a medic checks before extraction; the board says "לפחות 20".
+    patients.push({ ...base, id: 'gh-17', visualId: 'A-67', incidentId: 'INC-UNKNOWN', trapStatus: 'trapped', createdAt: ago(20) });
+    const p17 = patients.find((x) => x.id === 'gh-17');
+    const low = { prio: rescuePriorityOf(p17), req: rescueExtractionRequirementOf(p17), board: rescueExtractionBlockedHtml(p17), needs: rescueExtractionNeedsMedic(p17) };
+    // Its medic request carries the unknown-time reason (clinical review 2026-12-12).
+    { const saved = createMedicalResourceRequest; let a = null; createMedicalResourceRequest = (x) => { a = x; };
+      try { rescueRequestExtractionMedic('gh-17'); } catch (e) { /* render after the request */ }
+      createMedicalResourceRequest = saved; low.reason = a && a.reasonCodes && a.reasonCodes[0]; }
+    // Clock drift: a record time 3 min before the incident's start (a slow phone) is not an earlier
+    // injury; the incident time stays the start and nothing is a lower limit.
+    patients.push({ ...base, id: 'gh-18', visualId: 'A-68', incidentId: 'INC-1', trapStatus: 'trapped', createdAt: undefined, lastModifiedAt: new Date(Date.parse(incidentAlertTimeMs({ incidentId: 'INC-1' }) ? new Date(incidentAlertTimeMs({ incidentId: 'INC-1' })).toISOString() : '') - 3 * 60000).toISOString() });
+    const p18 = patients.find((x) => x.id === 'gh-18');
+    low.drift = { src: injuryTimerClock(p18).source, pit: patientInjuryTime(p18).source };
+    patients.splice(patients.indexOf(p18), 1);
+    patients.splice(patients.indexOf(p17), 1);
     const g = (id) => rows.find((x) => x.patient === id && x.name === 'Golden Hour');
     goTo('commander'); renderCommander();
     const panel = document.getElementById('cmd-watchdogs').textContent;
@@ -405,16 +491,25 @@ async function checkGoldenHourClock(browser) {
     renderIncidentContext();
     const stripNew = stripLong && stripLong.style.display !== 'none' ? stripLong.textContent : '';
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { low, none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.none.src === 'unknown' && r.none.row && r.none.row.state === 'prompt' && r.none.row.detail.includes('לא ידועה'), `no alert, opening or registration time: the start is unknown and waiting, never "ok" from now: ${JSON.stringify(r.none.row)} / ${r.none.src}`);
   assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
   assert(r.none.vit && r.none.vit.state === 'prompt' && r.none.vit.detail.includes('אין מדדים'), `no vitals and no record time: the reassessment row waits, never "ok" from now: ${JSON.stringify(r.none.vit)}`);
+  assert(r.none.site.reg === 'site_open' && r.none.site.regRow?.state === 'red' && r.none.site.regRow.detail.includes('לפחות 80'), `no incident time: the earlier of registration (5 min) and site opening (80 min) is the lower limit: ${JSON.stringify(r.none.site.regRow)}`);
+  assert(r.none.site.storedLower === 'event_time', `a stored lower-limit source (site_open, 2 min) is not an injury time; the registration (40 min) stays the lower limit: ${r.none.site.storedLower}`);
+  assert(r.none.site.laterOpen === 'event_time', `a site opening after the registration: the registration stays the lower limit: ${r.none.site.laterOpen}`);
+  assert(r.none.site.card.includes('נספרו מפתיחת המוקד (לפחות)'), `site card names site-opening lower limits: ${r.none.site.card}`);
+  assert(r.none.site.none === 'site_open' && r.none.site.noneRow?.state === 'red' && r.none.site.noneRow.detail.includes('לפחות 80') && r.none.site.noneRow.detail.includes('מפתיחת המוקד') && r.none.site.mist.includes('המוקד נפתח'), `no time at all, site opened 80 min ago: a red lower limit from the site's opening: ${JSON.stringify(r.none.site)}`);
+  assert(r.none.site.recent?.state === 'prompt' && r.none.site.recent.detail.includes('לפחות 20'), `site opened 20 min ago: a lower limit is waiting, never "ok": ${JSON.stringify(r.none.site.recent)}`);
+  assert(r.none.site.old === 'unknown' && r.none.site.a === 'unknown', `a site opening older than 12 h, or another site's opening, is not used: ${r.none.site.old} / ${r.none.site.a}`);
+  assert(r.none.rcc.both.minutes === 75 && !r.none.rcc.both.atLeast && r.none.rcc.openOnly.minutes === 75 && !r.none.rcc.openOnly.atLeast && r.none.rcc.neither.minutes === 10 && r.none.rcc.neither.atLeast && r.none.rcc.futureOpen.atLeast && r.none.rcc.futureOpen.minutes === 10 && r.none.rcc.lineOpen.includes('(מפתיחת האירוע)') && !r.none.rcc.lineOpen.includes('מ-T0') && r.none.rcc.lineT0.includes('(מ-T0)'), `rescue trapped time: earlier of T0 and opening, "at least" only from registration: ${JSON.stringify(r.none.rcc)}`);
   assert(r.none.card.includes('1 ללא שעה'), `site card names a casualty with no start ("ללא שעה"): ${r.none.card}`);
   assert(r.none.mist === 'לא ידועה' && r.none.short === 'לא ידועה' && r.none.rowHtml.includes('לא ידועה') && !/Invalid|NaN/.test(r.none.rowHtml + r.none.mist + r.none.short) && r.none.payload === null, `no start: MIST, label and patient row say "לא ידועה", no Invalid Date, payload time null: ${r.none.mist} / ${r.none.short} / ${r.none.payload}`);
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
   assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו מהרישום (לפחות)') && !r.card.includes('ללא שעת פציעה ושעת אירוע'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
+  assert(r.low.req === 'medic_check_unknown_time' && r.low.needs && r.low.board.includes('לכוד לפחות 20') && r.low.board.includes('נדרשת בדיקת חובש') && r.low.board.includes('החובש מסמן את החילוץ') && r.low.reason === 'unknown_entrapment_time' && r.low.drift.src === 'incident_open' && r.low.drift.pit === 'incident_open', `lower limit under 60 (registration 20 min, no incident time): medic check before extraction: ${JSON.stringify(r.low)}`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
   assert(r.unknownReason === 'unknown_entrapment_time' && r.unknownLabel && r.unknownLabel.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: the medic request has its own reason: ${r.unknownReason} (${r.reqBlockedBy})`);
@@ -452,6 +547,7 @@ async function checkGoldenHourClock(browser) {
   const browser = await chromium.launch();
   try {
     await checkGoldenHourClock(browser);
+    await checkSiteOpeningOnArrival(browser);
     await checkReportWithoutCasualties(browser);
     await checkPanel(browser, { width: 412, height: 915 });
     await checkPanel(browser, { width: 1440, height: 900 });

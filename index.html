@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99104</div>
+      <div class="demo-kicker">Demo V2.99105</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1172,7 +1172,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99104</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99105</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1182,7 +1182,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99104</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99105</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3488,10 +3488,14 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // time at all, or only a time in the future) is not released without a medic's check either
   // ("medic_check_unknown_time"): releasing a crush casualty unprepared can kill; an unneeded check
   // only costs time.
-  function rescueExtractionRequirement(priority, trappedMinutes) {
+  // Owner 2026-12-12: the same when the time is only a lower limit under 60 minutes (no incident
+  // time; counted from the registration or the site's opening, "לפחות"): the real entrapment may
+  // already be past 60 minutes. trappedIsLowerLimit is optional; a lower limit of 60 or more is
+  // already "medic_present".
+  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit) {
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
-    if (!Number.isFinite(trappedMinutes)) return "medic_check_unknown_time";
+    if (!Number.isFinite(trappedMinutes) || trappedIsLowerLimit === true) return "medic_check_unknown_time";
     return null;
   }
 
@@ -3747,7 +3751,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.104';
+const APP_VERSION = '2.99.105';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -8389,7 +8393,10 @@ function rescueTrappedMinutes(p){
   if(!Number.isFinite(clock.ms) || clock.ms>Date.now()+60000) return null;
   return Math.max(0,Math.floor((Date.now()-clock.ms)/60000));
 }
-function rescueExtractionRequirementOf(p){ return C5Rules.rescueExtractionRequirement(rescuePriorityOf(p), rescueTrappedMinutes(p)); }
+// A lower-limit clock (no incident time: registration or site opening, "לפחות") is passed on, so a
+// lower limit under 60 minutes asks for a medic's check (owner 2026-12-12).
+function rescueTrappedIsLowerLimit(p){ return isLowerLimitInjurySource(injuryTimerClock(p).source); }
+function rescueExtractionRequirementOf(p){ return C5Rules.rescueExtractionRequirement(rescuePriorityOf(p), rescueTrappedMinutes(p), rescueTrappedIsLowerLimit(p)); }
 function rescueExtractionNeedsMedic(p){ return !!rescueExtractionRequirementOf(p); }
 function openExtractionMedicRequest(p){
   return reinforcementRequests.find(r=>r.resourceType==='extraction_medic' && isRequestOpen(r) && (r.linkedPatientIds||[]).includes(p.id))||null;
@@ -8424,9 +8431,11 @@ function resolveExtractionCallsLocally(patientId){
 function rescueExtractionBlockedHtml(p){
   const need=rescueExtractionRequirementOf(p);
   const text=need==='medic_present'
-    ? `⚕ לכוד ${injuryTimerClock(p).source==='event_time'?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
+    ? `⚕ לכוד ${isLowerLimitInjurySource(injuryTimerClock(p).source)?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
     : need==='medic_check_unknown_time'
-      ? '⚕ זמן הלכידה לא ידוע — נדרשת בדיקת חובש לפני חילוץ (בדוק שעון ושעת אירוע)'
+      ? (rescueTrappedMinutes(p)!==null
+        ? `⚕ לכוד לפחות ${rescueTrappedMinutes(p)} דק׳ · זמן הלכידה המלא לא ידוע — נדרשת בדיקת חובש; החובש מסמן את החילוץ`
+        : '⚕ זמן הלכידה לא ידוע — נדרשת בדיקת חובש לפני חילוץ (בדוק שעון ושעת אירוע)')
       : '⚕ טרם מוין — נדרשת בדיקת חובש לפני חילוץ';
   const req=openExtractionMedicRequest(p);
   const action=req
@@ -8951,14 +8960,16 @@ function chamalSiteCardHtml(site){
     if(inj.futureEntered) gh.future++;
     if(Number.isFinite(inj.ms) && inj.ms>Date.now()+60000){ if(!inj.futureEntered) gh.future++; return; }
     if(!Number.isFinite(inj.ms)){ gh.unknown++; return; }
-    // No injury or incident time: the registration time is a lower limit, so they are counted on it
-    // (a casualty registered 70 minutes ago is at least 70 minutes from injury) and named.
-    if(inj.source==='event_time') gh.lower++;
+    // No injury or incident time: the earlier of the registration and the site's opening is a lower
+    // limit, so they are counted on it (registered 70 minutes ago = at least 70 minutes from injury) and
+    // named: "נספרו מהרישום (לפחות)" or "נספרו מפתיחת המוקד (לפחות)".
+    if(inj.source==='site_open') gh.siteLower=(gh.siteLower||0)+1;
+    else if(isLowerLimitInjurySource(inj.source)) gh.lower++;
     else if(inj.estimated) gh.estimated++;
     const level=watchdogState(Math.floor((Date.now()-inj.ms)/60000),45,60);
     if(level==='red') gh.red++; else if(level==='amber') gh.amber++;
   });
-  const ghNotes=[gh.estimated?`${gh.estimated} לפי שעה משוערת`:'', gh.lower?`${gh.lower} נספרו מהרישום (לפחות)`:'', gh.unknown?`${gh.unknown} ללא שעה`:'', gh.future?`${gh.future} שעה בעתיד, בדוק שעון`:''].filter(Boolean).join(' · ');
+  const ghNotes=[gh.estimated?`${gh.estimated} לפי שעה משוערת`:'', gh.lower?`${gh.lower} נספרו מהרישום (לפחות)`:'', gh.siteLower?`${gh.siteLower} נספרו מפתיחת המוקד (לפחות)`:'', gh.unknown?`${gh.unknown} ללא שעה`:'', gh.future?`${gh.future} שעה בעתיד, בדוק שעון`:''].filter(Boolean).join(' · ');
   const ghMain=gh.red||gh.amber ? `${gh.red} עברו 60 דק׳ · ${gh.amber} מעל 45 דק׳` : 'אף פצוע לא מעל 45 דק׳';
   const ghLine=`<div class="chamal-site-line" data-chamal-golden style="${gh.red?'color:var(--red);font-weight:800':gh.amber?'color:var(--orange);font-weight:800':''}">⏱ שעת זהב (לא פונו, ללא שחורים): ${ghMain}${ghNotes?` · <span style="color:var(--orange)">${ghNotes}</span>`:''}</div>`;
   const stage=k=>pts.filter(p=>evacuationStage(p)===k).length;
@@ -9357,8 +9368,9 @@ function renderRccResponsibilities(cfg){
   return `<div data-rcc-responsibilities-panel>${roleSection('האחריות שלי', [myPlatoonRow(), ...cfg.responsibilities.map(x=>roleRow(x,''))].join(''))}</div>`;
 }
 // Owner 2026-11-19: a casualty is trapped since the incident started unless recorded otherwise.
-// Nothing records the moment someone became trapped, so the start is the official T0, else when the
-// incident was opened, else (local demo, no T0) the first trapped casualty's registration: "at least".
+// Nothing records the moment someone became trapped, so the start is the earlier of the official T0
+// and the incident's opening (signed in; "the earlier beats everything else", owner 2026-11-27), else
+// the first trapped casualty's registration: "at least".
 // The oldest update among the trapped shows how stale the trapped counts may be: a trapped mark
 // only clears when someone marks the casualty freed.
 function rccTrappedTiming(r){
@@ -9367,18 +9379,21 @@ function rccTrappedTiming(r){
   const firstReport=Math.min(...trapped.map(p=>Date.parse(p.createdAt||'')).filter(Number.isFinite));
   const fromT0=Date.parse(r.t0||'');
   const fromOpen=Date.parse(r.openedAt||'');
-  const start=Number.isFinite(fromT0)?fromT0:Number.isFinite(fromOpen)?fromOpen:Number.isFinite(firstReport)?firstReport:null;
+  // The earlier of T0 and the opening, never a time in the future (a wrong clock; clinical review).
+  const incidentStart=C5Rules.goldenHourStartMs([fromT0, fromOpen], Date.now());
+  const start=Number.isFinite(incidentStart)?incidentStart:Number.isFinite(firstReport)?firstReport:null;
   const updates=trapped.map(p=>Date.parse(p.lastModifiedAt||p.createdAt||'')).filter(Number.isFinite);
   return {
     minutes:start===null?null:Math.max(0,Math.floor((Date.now()-start)/60000)),
-    atLeast:!Number.isFinite(fromT0),
+    atLeast:!Number.isFinite(incidentStart),
+    from:!Number.isFinite(incidentStart) ? 'registration' : incidentStart===fromT0 ? 't0' : 'opened',
     oldestUpdateMin:updates.length?Math.max(0,Math.floor((Date.now()-Math.min(...updates))/60000)):null
   };
 }
 function rccTrappedLine(r){
   const t=rccTrappedTiming(r);
   if(!t) return '';
-  const since=t.minutes===null?'לכודים · זמן לא ידוע':`⏱ לכודים ${t.atLeast?'לפחות ':''}${t.minutes} דק׳${t.atLeast?'':' (מ-T0)'}`;
+  const since=t.minutes===null?'לכודים · זמן לא ידוע':`⏱ לכודים ${t.atLeast?'לפחות ':''}${t.minutes} דק׳${t.from==='t0'?' (מ-T0)':t.from==='opened'?' (מפתיחת האירוע)':''}`;
   const fresh=t.oldestUpdateMin===null?'':` · דיווח לכוד ישן ביותר: לפני ${t.oldestUpdateMin} דק׳`;
   return `<div class="rcc-trapped-line" data-rcc-trapped-since="${t.minutes??''}" data-rcc-trapped-oldest="${t.oldestUpdateMin??''}">${since}${fresh}</div>`;
 }
@@ -12407,6 +12422,9 @@ function arriveAtSite(){
   siteData.currentZone=zone;
   siteData.name=siteData.name || `מוקד — ${address}`;
   siteData.arrivedAt=siteData.arrivedAt || new Date().toISOString();
+  // The site's opening, per site (owner 2026-12-11: "use the opening site time if unknown"): the first
+  // arrival at that site, now. Kept with siteData so a reload keeps it and "נקה תרחיש" clears it.
+  { const sid=currentSiteId(); siteData.siteOpenedAt={...(siteData.siteOpenedAt||{})}; const prev=Date.parse(siteData.siteOpenedAt[sid]||''); if(!Number.isFinite(prev) || C5Rules.isLongRunningIncident(prev)) siteData.siteOpenedAt[sid]=new Date().toISOString(); }
   siteData.sweepStatus='active';
   const locParts=[floor,apt].filter(Boolean).join(' · ');
   siteData.description=notes || siteData.description || `מוקד נפתח על ידי חובש בדרך לאירוע${locParts?' · '+locParts:''}`;
@@ -13107,6 +13125,7 @@ function mistInjuryTimeText(p){
   const minutes=Math.max(0, Math.floor((Date.now()-it.ms)/60000));
   // No injury or incident time: say so, with the registration as a lower limit (owner 2026-11-27).
   if(it.source==='event_time') return `לא ידועה (נרשם ${tourniquetHhmm(it.ms)}, לפני לפחות ${tourniquetAgoText(minutes)})`;
+  if(it.source==='site_open') return `לא ידועה (המוקד נפתח ${tourniquetHhmm(it.ms)}, לפני לפחות ${tourniquetAgoText(minutes)})`;
   return `${tourniquetHhmm(it.ms)}${it.estimated?' משוערת':''}, לפני ${tourniquetAgoText(minutes)}`;
 }
 function mistSummaryPayload(p){
@@ -15622,7 +15641,7 @@ function computeWatchdogRows(pts){
     const label=p.visualId||p.id;
     const lowerBound=(level)=>level==='ok'?'prompt':level;
     const clockRow=(clock)=>{
-      const noClock=clock.source==='event_time';
+      const noClock=isLowerLimitInjurySource(clock.source);
       // No start at all (owner 2026-12-11): named and waiting, never "ok" and never counted from now.
       if(!Number.isFinite(clock.ms)) return {state:'prompt', detail:'שעת התחלה לא ידועה · אין שעת התראה, פתיחה או רישום · בדוק את האירוע'};
       // A start in the future is a wrong clock: shown and waiting, never "ok" (clinical review).
@@ -15633,7 +15652,7 @@ function computeWatchdogRows(pts){
         : clock.source==='incident_open' ? `מאז תחילת האירוע ${tourniquetHhmm(clock.ms)}${est}`
         : `מאז הפציעה ${tourniquetHhmm(clock.ms)}${est}`;
       return {state:noClock?lowerBound(watchdogState(ageMin,45,60)):watchdogState(ageMin,45,60),
-        detail:noClock?`לפחות ${ageMin} דק׳ (מהרישום) · אין שעת פציעה ואין שעת התראה או פתיחה לאירוע`:`${ageMin} דק׳ ${note}`};
+        detail:noClock?`לפחות ${ageMin} דק׳ (${clock.source==='site_open'?'מפתיחת המוקד':'מהרישום'}) · אין שעת פציעה ואין שעת התראה או פתיחה לאירוע`:`${ageMin} דק׳ ${note}`};
     };
     const ghClock=injuryTimerClock(p);
     const golden=clockRow(ghClock);
@@ -19914,7 +19933,9 @@ function applyEvacPointArrivals(rows){
 // server the newest entry by phone time wins, so an older entry pushed late does not overwrite a
 // newer correction. Other phones read patients.t_injury with its own query (pullInjuryTimes).
 const INJURY_TIME_EDIT_ROLES=new Set(['medic','paramedic','physician','pc','admin']);
-const INJURY_TIME_SOURCE_LABELS={entered:'הוזנה בשטח', incident_open:'משוערת · תחילת האירוע', event_time:'משוערת · שעת הרישום', unknown:'אין שעת התראה, פתיחה או רישום'};
+const INJURY_TIME_SOURCE_LABELS={entered:'הוזנה בשטח', incident_open:'משוערת · תחילת האירוע', event_time:'משוערת · שעת הרישום', site_open:'משוערת · פתיחת המוקד (לפחות)', unknown:'אין שעת התראה, פתיחה או רישום'};
+// Sources that are only a lower limit of the injury time ("לפחות", never "ok").
+function isLowerLimitInjurySource(src){ return src==='event_time' || src==='site_open'; }
 // HH:MM of an injury-timer start, or "לא ידועה" when there is none (source 'unknown').
 function injuryHhmm(ms){ return Number.isFinite(ms) ? tourniquetHhmm(ms) : 'לא ידועה'; }
 function injuryTimeRole(){ return currentUser?.role || activeRoleDashboard; }
@@ -19928,7 +19949,6 @@ function injuryTimeActorName(){ return currentUser ? (_myDisplayName || EVAC_POI
 // or the incident list (_openIncidents) for a casualty of another incident (CC / חמ״ל רפואי see
 // several). Before this, only the active incident's T0 was known and every other casualty fell back
 // to the registration time.
-// The local demo has no opening time, only the site's T0.
 function incidentAlertTimeMs(p){
   if(currentUser){
     const inc=(!p?.incidentId || p.incidentId===activeIncident?.id) ? activeIncident
@@ -19939,6 +19959,9 @@ function incidentAlertTimeMs(p){
     const incidentMs=C5Rules.incidentClockStartMs(Date.parse(inc.t_zero||''), Date.parse(inc.opened_at||''));
     return C5Rules.incidentClockStartMs(incidentMs, Date.parse(inc.official_t0||''));
   }
+  // Signed out, the site's T0 only: the site's opening there is a medic's arrival, after the alarm and
+  // the injury, so it is only a lower limit, used beside the casualty's first record (the earlier of the
+  // two) when there is no incident time (siteOpenedLowerLimitMs).
   const s=siteAuthority?.[p?.siteId||'SITE_A'];
   return C5Rules.incidentClockStartMs(Date.parse(s?.t0||''), NaN);
 }
@@ -19950,26 +19973,48 @@ function incidentAlertTimeMs(p){
 // else its last change or last vitals. Each is a true lower limit: the injury happened before any
 // record existed (clinical review 2026-12-11: casualties created on this phone have no createdAt
 // until the first pull, so dropping the other two lost a true red). NaN when there is none; never now.
+// A phone's own record time (last change, vitals) a few minutes before a known incident time is clock
+// drift between the phone and the server, not an earlier injury: it does not beat the incident time
+// (clinical review 2026-12-12; the same 5-minute tolerance as the tourniquet time code).
+const RECORD_CLOCK_DRIFT_MS=5*60000;
+function recordBeatsIncident(registeredMs, incidentMs){
+  return Number.isFinite(registeredMs) && (!Number.isFinite(incidentMs) || registeredMs < incidentMs - RECORD_CLOCK_DRIFT_MS);
+}
 function patientFirstRecordMs(p){
   const times=[Date.parse(p?.createdAt||''), Date.parse(p?.lastModifiedAt||''), Number(p?.lastVitalsAt)].filter(t=>Number.isFinite(t) && t>0);
   return times.length ? Math.min(...times) : NaN;
 }
 function patientInjuryTime(p){
   const own=Number(p?.tInjury);
-  if(Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && INJURY_TIME_SOURCE_LABELS[p.tInjurySource]) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered'};
+  if(Number.isFinite(own) && own>0 && !isLowerLimitInjurySource(p.tInjurySource) && INJURY_TIME_SOURCE_LABELS[p.tInjurySource]) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered'};
   // The estimate is the incident's start, but never later than the registration (owner OK
   // 2026-11-28): a T0 set after the casualty was registered, or in the future, cannot be when the
   // injury happened; then the registration is the estimate, as a lower limit.
   const alertMs=incidentAlertTimeMs(p);
   const registered=patientFirstRecordMs(p);
   const alertOk=Number.isFinite(alertMs) && alertMs>0 && alertMs<=Date.now()+60000;
-  if(alertOk && !(Number.isFinite(registered) && registered<alertMs)) return {ms:alertMs, source:'incident_open', estimated:true};
+  if(alertOk && !recordBeatsIncident(registered, alertMs)) return {ms:alertMs, source:'incident_open', estimated:true};
+  // No incident time (owner 2026-12-11, "use the opening site time if unknown"): the earlier of two
+  // lower limits, the casualty's first record and its site's opening (signed out; a medic's first
+  // arrival). Both are "לפחות", never "ok"; the earlier only adds minutes (the safe direction).
+  const siteOpen=alertOk ? NaN : siteOpenedLowerLimitMs(p);
+  if(Number.isFinite(siteOpen) && !(Number.isFinite(registered) && registered<=siteOpen)) return {ms:siteOpen, source:'site_open', estimated:true};
   if(Number.isFinite(registered) && registered>0) return {ms:registered, source:'event_time', estimated:true};
   if(Number.isFinite(alertMs) && alertMs>0) return {ms:alertMs, source:'incident_open', estimated:true};
   // Owner 2026-12-11: the golden hour starts when the alert came in or the incident was opened. With
-  // neither and no registration either, the start is unknown: never "now" (it was patientClockStart,
+  // neither and no record either, the start is unknown: never "now" (it was patientClockStart,
   // which ends in Date.now() and read as "within 45 minutes"). Callers show "לא ידועה" and never "ok".
   return {ms:NaN, source:'unknown', estimated:true};
+}
+// Owner 2026-12-11, "use the opening site time if unknown": signed out, when a casualty has no incident
+// time, the site's opening (a medic's first arrival there) is a lower limit; the earlier of it and the
+// casualty's first record counts.
+// Not in the future, not older than 12 h (an earlier drill, LONG_RUNNING_INCIDENT_HOURS), per site.
+function siteOpenedLowerLimitMs(p){
+  if(currentUser) return NaN;
+  const t=Date.parse(siteData?.siteOpenedAt?.[p?.siteId||'SITE_A']||'');
+  if(!Number.isFinite(t) || t>Date.now()+60000 || C5Rules.isLongRunningIncident(t)) return NaN;
+  return t;
 }
 function injuryClockStart(p){ return patientInjuryTime(p).ms; }
 // Clock of every injury timer, the Golden Hour and Crush rows and the חמ״ל רפואי golden-hour line
@@ -19990,13 +20035,17 @@ function injuryTimerClock(p){
   const now=Date.now();
   const incidentMs=incidentAlertTimeMs(p);
   const own=Number(p?.tInjury);
-  const ownKnown=Number.isFinite(own) && own>0 && p.tInjurySource!=='event_time' && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
-  const registered=patientFirstRecordMs(p);
-  const start=C5Rules.goldenHourStartMs([incidentMs, ownKnown?own:NaN, registered], now);
+  const ownKnown=Number.isFinite(own) && own>0 && !isLowerLimitInjurySource(p.tInjurySource) && !!INJURY_TIME_SOURCE_LABELS[p.tInjurySource];
+  const firstRecord=patientFirstRecordMs(p);
+  const registered=recordBeatsIncident(firstRecord, incidentMs) ? firstRecord : NaN; // drift is not earlier
+  // No incident time: the site's opening is a second lower limit beside the first record (owner 2026-12-11).
+  const siteOpen=Number.isFinite(incidentMs) ? NaN : siteOpenedLowerLimitMs(p);
+  const start=C5Rules.goldenHourStartMs([incidentMs, ownKnown?own:NaN, registered, siteOpen], now);
   const futureEntered=ownKnown && p.tInjurySource==='entered' && own>now+60000;
   if(!Number.isFinite(start)) return {...patientInjuryTime(p), futureEntered};
   if(Number.isFinite(incidentMs) && start===incidentMs) return {ms:start, source:'incident_open', estimated:false, futureEntered};
   if(ownKnown && start===own) return {ms:own, source:p.tInjurySource, estimated:p.tInjurySource!=='entered' && p.tInjurySource!=='incident_open', futureEntered};
+  if(Number.isFinite(siteOpen) && start===siteOpen && start!==registered) return {ms:start, source:'site_open', estimated:true, futureEntered};
   return {ms:start, source:'event_time', estimated:true, futureEntered};
 }
 function injuryTimeHhmm(p){ return injuryHhmm(injuryClockStart(p)); }

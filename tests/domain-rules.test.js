@@ -524,6 +524,13 @@ assert.equal(rules.rescueExtractionRequirement("pending", 90), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("urgent", NaN), "medic_check_unknown_time");
 assert.equal(rules.rescueExtractionRequirement("not_urgent", null), "medic_check_unknown_time");
 assert.equal(rules.rescueExtractionRequirement("urgent", 0), null);
+// Owner 2026-12-12: a lower limit under 60 min is not a short entrapment: a medic checks first.
+assert.equal(rules.rescueExtractionRequirement("not_urgent", 20, true), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 59, true), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_present");
+assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
+assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
+assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".

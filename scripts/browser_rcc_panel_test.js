@@ -299,6 +299,13 @@ async function checkDemo(browser, rel, file) {
   assert(JSON.stringify(req) === '["b3:unsorted_trapped:high"]', `${rel}: extraction medic request (got ${JSON.stringify(req)})`);
   assert(await page.locator('[data-rescue-medic-requested="b3"]').count() === 1 && !(await page.locator('[data-rescue-request-medic="b3"]').count()), `${rel}: the button becomes "בקשה לחובש נשלחה"`);
   assert((await page.evaluate(() => getOutbox().filter((e) => e.type === 'MEDICAL_REINFORCEMENT_REQUESTED' && e.payload_json.resourceType === 'extraction_medic').length)) === 1, `${rel}: request queued for sync`);
+  // Owner 2026-12-12: SITE_B has no T0, so b2's 20 minutes are only a lower limit (from registration):
+  // no "חולץ", a medic's check first, the note says "לפחות 20". With the site's T0 25 minutes ago (before the
+  // registration, as an alarm is) the entrapment is a known short one and the rescue chain extracts it.
+  const lowerLimit = await page.evaluate(() => ({ btn: !!document.querySelector('[data-rescue-extract="b2"]'),
+    note: document.querySelector('[data-rescue-extract-blocked="b2"]')?.textContent || '', req: rescueExtractionRequirementOf(patients.find((x) => x.id === 'b2')) }));
+  assert(!lowerLimit.btn && lowerLimit.req === 'medic_check_unknown_time' && lowerLimit.note.includes('לפחות 20'), `${rel}: no T0, b2 has only a lower limit under 60: a medic's check, no "חולץ" (${JSON.stringify(lowerLimit)})`);
+  await page.evaluate(() => { ensureSiteStatusFields('SITE_B').t0 = new Date(Date.now() - 25 * 60000).toISOString(); renderRoleDashboard(); });
   await page.click('[data-rescue-extract="b2"]');
   const ext = await page.evaluate(() => {
     const p = patients.find((x) => x.id === 'b2');
