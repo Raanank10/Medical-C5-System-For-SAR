@@ -459,6 +459,22 @@ async function checkGoldenHourClock(browser) {
     const p18 = patients.find((x) => x.id === 'gh-18');
     low.drift = { src: injuryTimerClock(p18).source, pit: patientInjuryTime(p18).source };
     patients.splice(patients.indexOf(p18), 1);
+    // Owner 2026-12-12: the request was sent at 20 min ("unknown time", high); once the casualty is trapped
+    // 60 min or more the board offers to escalate it to a present medic, immediately, and then stops.
+    rescueRequestExtractionMedic('gh-17');
+    const reqBefore = openExtractionMedicRequest(p17);
+    const escBefore = extractionMedicRequestNeedsEscalation(p17);
+    p17.createdAt = ago(65);
+    const boardAt65 = rescueExtractionBlockedHtml(p17);
+    const escAt65 = extractionMedicRequestNeedsEscalation(p17);
+    rescueEscalateExtractionMedic('gh-17');
+    reinforcementRequests.reverse(); // a pull can order them either way: the immediate one still wins
+    const reqAfter = openExtractionMedicRequest(p17);
+    low.esc = { before: reqBefore && `${reqBefore.reasonCodes[0]}:${reqBefore.urgency}`, escBefore, escAt65,
+      button: boardAt65.includes('data-rescue-escalate-medic') && boardAt65.includes('הלכידה עברה 60'),
+      after: reqAfter && `${reqAfter.reasonCodes[0]}:${reqAfter.urgency}`, escAfter: extractionMedicRequestNeedsEscalation(p17),
+      buttonAfter: rescueExtractionBlockedHtml(p17).includes('data-rescue-escalate-medic') };
+    reinforcementRequests = reinforcementRequests.filter((r) => !(r.linkedPatientIds || []).includes('gh-17'));
     patients.splice(patients.indexOf(p17), 1);
     const g = (id) => rows.find((x) => x.patient === id && x.name === 'Golden Hour');
     goTo('commander'); renderCommander();
@@ -509,6 +525,7 @@ async function checkGoldenHourClock(browser) {
   assert(r.demo && r.demo.state === 'red' && r.demo.detail.includes('לפחות 90 דק׳'), `no injury or incident time: registration is a lower limit, 90 min is red ("לפחות"): ${JSON.stringify(r.demo)}`);
   assert(r.card.includes('1 עברו 60') && r.card.includes('נספרו מהרישום (לפחות)') && !r.card.includes('ללא שעת פציעה ושעת אירוע'), `site card: a casualty with no clock is counted on its lower limit and named: ${r.card}`);
   assert(r.firstRowRed, `watchdog panel: red rows first`);
+  assert(r.low.esc.before === 'unknown_entrapment_time:high' && !r.low.esc.escBefore && r.low.esc.escAt65 && r.low.esc.button && r.low.esc.after === 'long_entrapment:immediate' && !r.low.esc.escAfter && !r.low.esc.buttonAfter, `escalation: a "high" request becomes "immediate" once trapped 60+ min, once: ${JSON.stringify(r.low.esc)}`);
   assert(r.low.req === 'medic_check_unknown_time' && r.low.needs && r.low.board.includes('לכוד לפחות 20') && r.low.board.includes('נדרשת בדיקת חובש') && r.low.board.includes('החובש מסמן את החילוץ') && r.low.reason === 'unknown_entrapment_time' && r.low.drift.src === 'incident_open' && r.low.drift.pit === 'incident_open', `lower limit under 60 (registration 20 min, no incident time): medic check before extraction: ${JSON.stringify(r.low)}`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
