@@ -47,7 +47,7 @@ Watchdogs run locally for field awareness and must also be reproducible server-s
 | Golden Hour | Any registered patient | Golden-hour start +45m | Amber |
 | Golden Hour | Any registered patient | Golden-hour start +60m | Red |
 
-Golden-hour start (owner 2026-11-27/28, V2.99.96): the earliest of the incident's alert time (T0), its opening, an entered injury time and the casualty's registration, never a time in the future; the registration counts as a lower limit ("לפחות"). With none of these, the start is unknown (never now) and the rows wait (owner 2026-12-11, V2.99.101). See [C5_SENTINEL_SAR_MVP_SPEC_v1.2.md](C5_SENTINEL_SAR_MVP_SPEC_v1.2.md) §T_injury.
+Golden-hour start (owner 2026-11-27/28, V2.99.96): the earliest of the incident's alert time (T0), its opening, an entered injury time and the casualty's registration, never a time in the future; the registration counts as a lower limit ("לפחות"). With none of these, the start is unknown (never now) and the rows wait (owner 2026-12-11, V2.99.101). Signed out with no T0, the site's opening (its first medic arrival) is a second lower limit beside the first record (V2.99.105), and a sorted trapped casualty whose time is only a lower limit under 60 minutes needs a medic's check before a rescue-chain extraction (owner 2026-12-12). See [C5_SENTINEL_SAR_MVP_SPEC_v1.2.md](C5_SENTINEL_SAR_MVP_SPEC_v1.2.md) §T_injury.
 | Tourniquet Warning | Tourniquet per limb | +60m from application | Amber |
 | Tourniquet Critical | Tourniquet per limb | +120m from application | Red |
 | Reassessment RED | Triage = RED | Every 10m | Prompt |

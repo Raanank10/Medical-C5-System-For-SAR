@@ -79,7 +79,9 @@ begin
   select count(*) into n from patients where incident_id = X; r := r || 'rpc patients rows X=' || n || ' (want 0); ';
   select count(*) into n from tourniquets where incident_id = X; r := r || 'rpc tourniquets X=' || n || ' (want 0); ';
   select count(*) into n from events where incident_id = X and type::text = any (clin); r := r || 'rpc clinical events X=' || n || ' (want 0); ';
-  select count(*) into n from events where incident_id = X and type in ('PATIENT_LOCATION_UPDATED','SUPPLY_REQUEST_CREATED'); r := r || 'rpc location+supply-request events X=' || n || ' (want 2); ';
+  select count(*) into n from events where incident_id = X and type = 'PATIENT_LOCATION_UPDATED'; r := r || 'rpc location events X=' || n || ' (want 1); ';
+  -- Since database/102 (owner 2026-11-29) the rescue chain reads no supply data: before 102 this is 1.
+  select count(*) into n from events where incident_id = X and type = 'SUPPLY_REQUEST_CREATED'; r := r || 'rpc supply-request events X=' || n || ' (want 0 since 102); ';
   select count(*) into n from vw_patient_latest_vitals where patient_id in (P_RED, P_TQ, P_PEND); r := r || 'rpc vitals view X=' || n || ' (want 0); ';
   select count(*) into n from get_rescue_patient_board(X); r := r || 'rpc board X=' || n || ' (want 4); ';
   select string_agg(visual_id || ':' || priority || ':' || evac_order, ',' order by evac_order) into s from get_rescue_patient_board(X);

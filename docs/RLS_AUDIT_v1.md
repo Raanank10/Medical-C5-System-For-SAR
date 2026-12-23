@@ -459,7 +459,7 @@ Measured live before the change (read-only, 2026-10-23, each role's synthetic ac
 |---|---|
 | `app.can_read_incident_clinical(id)` | New: `app.can_read_incident_patients(id)` and role not `logistics_officer` / `rpc` / `rcc`. |
 | `patients`, `tourniquets`, `watchdog_alerts`, `external_reports`, `external_patient_links`, `incident_pre_evacuations` | Read policy uses the new helper. |
-| `events` | rpc / rcc and logistics read an allowlist plus their own events. Rescue: incident and site lifecycle, identity, location, access, supply requests. Logistics: incident lifecycle, supply requests, stock moves between holders (not `SUPPLY_CONSUMED`, `INVENTORY_LEDGER_MOVEMENT`, `RESUPPLY_*`, which carry the patient). |
+| `events` | rpc / rcc and logistics read an allowlist plus their own events. Rescue: incident and site lifecycle, identity, location, access, supply requests (supply requests removed by `102`, 2026-12-10). Logistics: incident lifecycle, supply requests, stock moves between holders (not `SUPPLY_CONSUMED`, `INVENTORY_LEDGER_MOVEMENT`, `RESUPPLY_*`, which carry the patient). |
 | `inventory_ledger_v12` | Read policy excludes `logistics_officer`. |
 | `get_incident_stock_movements(id)` | New `SECURITY DEFINER`, gated by `app.can_read_incident_patients`; the ledger rows without `patient_id` / `payload_json`. |
 | `get_rescue_patient_board(id)` | New `SECURITY DEFINER`, rpc / rcc / admin only, gated by `app.can_read_incident_patients`; tactical fields, priority and the place in the evacuation order (the score is not returned: it would show minutes on a tourniquet). |
@@ -496,6 +496,14 @@ What changes in the convention above:
 Known and left as is:
 - `app.can_write_incident_event()` (`017`) still counts a read-only membership. Checked live 2026-11-25: no policy and no function references it (read-only query on `pg_policies` and `pg_get_functiondef`), so this is latent. Any new policy must use `can_access_incident()` for writes, not this function.
 - `device_presence` writes stay full-access only, so a read-only phone stops showing as working the site.
+
+### `database/105`: the rescue chain reads only the rescue part of a stored report (applied live 2026-12-12)
+
+`get_incident_aar_reports()` (SECURITY DEFINER) gave every member, and an rcc who can see the incident, the full stored `report_json`: `patient_rows` (each patient's triage, status, tourniquets, MDA classification), `tourniquets`, `alerts_by_type`, `mda_vs_field`, `golden_hour`, supply consumed and requested. For rpc / rcc it now returns per report only `kind`, `version`, `generated_at`, `closed_at`, `incident` and `rescue` (counts: total, ever trapped, extracted, trapped at close, at the evacuation point at close, evacuated). Every other role: unchanged. The `aar_reports` table itself was already closed to them (`aar_read_command`: `app.is_command_role()`). `scripts/rls_test_105_aar_rescue_only.sql`, rolled back, 13/13 live (rpc, rcc, pc, cc, medic member, physician, chamal, admin, ended member refused); advisors unchanged. The report screen shows rpc / rcc only the header and the rescue box (`browser_incident_close_report_test.js`).
+
+### `database/102`: the rescue chain reads no supply data (applied live 2026-12-10)
+
+Owner 2026-11-29. Five paths closed for rpc / rcc: `SUPPLY_REQUEST_*` events (`events_read_authenticated`'s rescue allowlist; logistics keeps them), `supply_requests_read_authenticated`, `get_supply_request_queue()`, `inventory_ledger_v12_read` and `inventory_read_authenticated` on `inventory_ledger_v11_archived` (a ledger row can name a patient and the item used on them, the `074` boundary itself), and `get_incident_stock_movements()`. Views over these tables are `security_invoker`; each table has one SELECT policy. `scripts/rls_test_102_rescue_no_supply.sql`, rolled back, 28/28 live (rpc / rcc 0 on every path, tactical reads unchanged; logistics and pc unchanged); advisors unchanged. `scripts/rls_test_074_role_clinical_scope.sql` expects 0 supply events for rpc since `102`.
 
 ### `database/101`: time limits only on named releases (applied live 2026-11-29)
 
