@@ -697,6 +697,10 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 
 **Steps.** (1) `get_rescue_patient_board()` (`database/074`) returns moving vs arrived instead of "בפינוי" for both, without colours (074's rule). (2) The stored report (`068`) adds waiting time at the evacuation point: count, median, longest, from `evac_point_arrived_at` to handover. (3) Truck stock per evacuation point stays out until the owner asks.
 
+**Step 2 built (V2.99.108, `database/106`, not applied live).** The report screen shows "המתנה בנאפ״ל · מהגעה עד מסירה"; until `106` is applied it says the part is not in the report. Black / deceased are counted, never timed. `scripts/sql_test_106_107.sql` (local Postgres 16), `scripts/browser_incident_close_report_test.js`.
+
+**Step 4, the two clocks (owner 2026-11-26 / 2026-11-28, recorded here 2026-12-24, not built).** (a) From the extraction / send until arrival at the destination: alert after 10 minutes. (b) Lying at the נאפ״ל: alert past 30 minutes. After extraction a patient goes to the נאפ״ל or to an ambulance; direct to hospital by MDA is the better choice; a self-evacuated patient never goes to the נאפ״ל; the deceased are transported last. The patient is followed until the destination so the carrying team is never lost. Alerts go to the medics at the נאפ״ל, PC, CC, and the RPC and RCC of that company; thresholds may change later. The RPC may confirm arrival, but the team does not leave the patient alone when no medic is there. **Before starting:** this changes WP-40's 30 / 60 clock (it runs from the send today), needs the destination and the carrying team in the event, and lets rpc send `PATIENT_EVAC_POINT_ARRIVED` (sync-log and RLS), so the SQL and the deploy need the owner's approval; still to confirm: a second, critical level at 20 minutes for (a) and 60 for (b), and who picks the destination when no medic is present.
+
 **Verify.** Extend `scripts/browser_evac_point_arrival_test.js` and `scripts/browser_incident_close_report_test.js`; rolled-back live check of both functions.
 
 ---
@@ -757,6 +761,8 @@ No rows were written to the migration list to make it look complete: a row there
 ### WP-37: External report unlink tombstone (P3)
 
 `database/069` (header, "Known limit"): an unlink leaves no tombstone, so a link recorded offline before an unlink but pushed after it comes back. Fix: compare the event's phone time with the latest unlink for that pair and ignore older links; record the ignored one. Extend `scripts/browser_external_report_link_test.js`; rolled-back live check.
+
+**Built (`database/107`, not applied live).** Both directions: an old unlink no longer removes a newer link either. No table: the events log already keeps every link and unlink. `scripts/sql_test_106_107.sql` (4 of its checks fail on `069`'s body). The phone drops its own link / unlink once it was sent and the server still shows otherwise after a minute, instead of showing "ממתין לשליחה" for good. Known limit: a phone whose clock is slow can lose its later decision.
 
 ---
 
@@ -990,12 +996,12 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-29 Dead Man's Switch on the server | P2 | Not started | | builds on 081's watchdog (live) |
 | WP-30 Telegram alerts (B1) | P2 | Waiting on owner's 19 answers | | |
 | WP-31 MARCH completion + hands-on PC | P2 | Done V2.99.98 (owner criteria 2026-11-23, follow-ups 2026-11-25 / 2026-11-26), awaiting merge | #163 | B2 |
-| WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Open: waiting time in the stored report | #141 | WP-18 remainder |
+| WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Step 2 (waiting time in the stored report) built in this PR (V2.99.108, `database/106`), **not applied live, waits for the owner**. The transit and wait clocks the owner asked for 2026-11-26/28 are not built | #141, this PR | WP-18 remainder |
 | WP-33 CC all-incidents alert rule | P3 | Done (V2.99.76), no SQL | this PR | owner 2026-11-18: one line per incident; a red patient counts until a vehicle takes them; "פצוע אדום" no longer fires after a vehicle took the patient |
 | WP-34 Test gaps | P3 | Not started | | AAR screen test, analytics pytest in CI |
 | WP-35 Record what is applied live | P3 | Started: `081`-`092` checked 2026-11-20/21 (all applied; only `085`, `090`, `091` listed); `004`-`080` left | | read-only |
 | WP-36 Demo constants | P3 | Not started | | `SITE_A` x60, `PLT-A` x25 |
-| WP-37 Unlink tombstone | P3 | Not started | | `database/069` known limit |
+| WP-37 Unlink tombstone | P3 | Built in this PR (`database/107`), **not applied live, waits for the owner** | this PR | newest decision by phone time wins, both ways; no table: the events log is the tombstone; the ignored one gets a low `conflict_log` row |
 | WP-39 Evacuation point = נאפ"ל | P2 | Done (V2.99.77), no SQL | this PR | owner 2026-11-18; reverses WP-18's "נקודת פינוי"; one per site |
 | WP-40 30 min at the נאפ"ל alert | P2 | Done (V2.99.78), no SQL | this PR | owner 2026-11-18/19: PC + CC, every colour but black, from the send, 30 warn / 60 critical |
 | WP-41 Banner: patient to / at the נאפ"ל | P2 | Done (V2.99.79), no SQL | this PR | owner 2026-11-18/19; send + arrival, medic / paramedic / physician, open or close, 15 s |
