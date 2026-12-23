@@ -452,7 +452,7 @@ async function checkGoldenHourClock(browser) {
     // Its medic request carries the unknown-time reason (clinical review 2026-12-12).
     { const saved = createMedicalResourceRequest; let a = null; createMedicalResourceRequest = (x) => { a = x; };
       try { rescueRequestExtractionMedic('gh-17'); } catch (e) { /* render after the request */ }
-      createMedicalResourceRequest = saved; low.reason = a && a.reasonCodes && a.reasonCodes[0]; }
+      createMedicalResourceRequest = saved; low.reason = a && a.reasonCodes && a.reasonCodes[0]; low.urgency = a && a.urgency; }
     // Clock drift: a record time 3 min before the incident's start (a slow phone) is not an earlier
     // injury; the incident time stays the start and nothing is a lower limit.
     patients.push({ ...base, id: 'gh-18', visualId: 'A-68', incidentId: 'INC-1', trapStatus: 'trapped', createdAt: undefined, lastModifiedAt: new Date(Date.parse(incidentAlertTimeMs({ incidentId: 'INC-1' }) ? new Date(incidentAlertTimeMs({ incidentId: 'INC-1' })).toISOString() : '') - 3 * 60000).toISOString() });
@@ -471,6 +471,7 @@ async function checkGoldenHourClock(browser) {
     createMedicalResourceRequest = savedCreate;
     const reqBlockedBy = !p16 ? 'no p16' : openExtractionMedicRequest(p16) ? 'open request' : !rescueExtractionRequirementOf(p16) ? 'no need' : null;
     const unknownReason = reqArgs && reqArgs.reasonCodes && reqArgs.reasonCodes[0];
+    const unknownUrgency = reqArgs && reqArgs.urgency;
     // Clinical review 2026-11-29: the official T0 survives a re-entry (activateIncident rebuilds the
     // incident) and is saved to storage when the server sends it, so an offline reload keeps it.
     const savedPersist = persistActiveIncident; let persisted = 0;
@@ -491,7 +492,7 @@ async function checkGoldenHourClock(browser) {
     renderIncidentContext();
     const stripNew = stripLong && stripLong.style.display !== 'none' ? stripLong.textContent : '';
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { low, none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { unknownUrgency, low, none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.none.src === 'unknown' && r.none.row && r.none.row.state === 'prompt' && r.none.row.detail.includes('לא ידועה'), `no alert, opening or registration time: the start is unknown and waiting, never "ok" from now: ${JSON.stringify(r.none.row)} / ${r.none.src}`);
   assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
@@ -512,6 +513,8 @@ async function checkGoldenHourClock(browser) {
   assert(r.low.req === 'medic_check_unknown_time' && r.low.needs && r.low.board.includes('לכוד לפחות 20') && r.low.board.includes('נדרשת בדיקת חובש') && r.low.board.includes('החובש מסמן את החילוץ') && r.low.reason === 'unknown_entrapment_time' && r.low.drift.src === 'incident_open' && r.low.drift.pit === 'incident_open', `lower limit under 60 (registration 20 min, no incident time): medic check before extraction: ${JSON.stringify(r.low)}`);
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
+  assert(r.low.urgency === 'high', `a known lower limit under 60 min keeps urgency high: ${r.low.urgency}`);
+  assert(r.unknownUrgency === 'immediate', `unknown entrapment time: the medic request is immediate, like 60 min and more (owner 2026-12-11): ${r.unknownUrgency}`);
   assert(r.unknownReason === 'unknown_entrapment_time' && r.unknownLabel && r.unknownLabel.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: the medic request has its own reason: ${r.unknownReason} (${r.reqBlockedBy})`);
   assert(r.stripOld.includes('פתוח מעל 12 שעות') && r.stripNew === '', `incident strip: the 12-hour notice stays on screen while it holds, and only then: ${r.stripOld} / ${r.stripNew}`);
   assert(r.mistSrc === 'event_time', `the handover payload carries the injury-time source: ${r.mistSrc}`);
@@ -544,7 +547,9 @@ async function checkGoldenHourClock(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  // Same preinstalled-Chromium fallback as the other browser tests.
+  const preinstalled = '/opt/pw-browsers/chromium';
+  const browser = await chromium.launch(require('fs').existsSync(preinstalled) ? { executablePath: preinstalled } : {});
   try {
     await checkGoldenHourClock(browser);
     await checkSiteOpeningOnArrival(browser);
