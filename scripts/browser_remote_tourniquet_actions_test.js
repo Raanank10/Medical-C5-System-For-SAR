@@ -18,6 +18,14 @@
 // - a conversion also sends march_tq (M keeps it everywhere), a typo-cancel march_tq_cancelled
 //   (it leaves M everywhere).
 //
+// Naming and refusals (database/100-101 gates):
+// - every release path (conversion and cancel, patient screen and sweep) names its tourniquet, also
+//   with another one on the same limb, and only that one leaves; checks and limb fixes name it too;
+// - a tourniquet with no kept id keeps the old by-limb rule;
+// - a typo-cancel is refused by the phone past 10 minutes from the recording;
+// - a release the server refused puts the sender's tourniquet back to active, with a notice, and is a
+//   critical alert on the other phones.
+//
 // Runs in CI through scripts/run_tests.js; also runs on its own.
 // Run: npm install && node scripts/browser_remote_tourniquet_actions_test.js
 const fs = require('fs');
@@ -146,7 +154,7 @@ async function main() {
       currentUser = { id: 'user-paramedic', role: 'paramedic', email: 'paramedic@example.test' };
       const rows = [
         { id: 'srv-1', patient_id: 'eeeeeeee-0000-4000-8000-0000000000b1', limb: 'right_leg', applied_at: new Date(Date.now() - 30 * 60000).toISOString(), is_active: true, tourniquet_status: 'applied' },
-        { id: 'srv-2', patient_id: 'eeeeeeee-0000-4000-8000-0000000000b1', limb: 'left_arm', applied_at: new Date(Date.now() - 10 * 60000).toISOString(), is_active: true, tourniquet_status: 'applied' },
+        { id: 'srv-2', patient_id: 'eeeeeeee-0000-4000-8000-0000000000b1', limb: 'left_arm', applied_at: new Date(Date.now() - 5 * 60000).toISOString(), is_active: true, tourniquet_status: 'applied' },
       ];
       const meta = [{ id: 'srv-1', time_source: 'phone', applied_event_id: 'ev-x1' }, { id: 'srv-2', time_source: 'phone', applied_event_id: 'ev-x2' }];
       MARCH_TQ_EVENT_KEYS.set('ev-x1', 'phone-a:local-a-1');
@@ -174,6 +182,76 @@ async function main() {
     assert(b.rel.includes('right_leg:converted_direct_pressure') && b.rel.includes('left_arm:entry_cancelled'), `conversion and typo-cancel are sent, got ${JSON.stringify(b.rel)}`);
     assert(b.tqNote && b.cancelNote, `march_tq / march_tq_cancelled are sent, got ${JSON.stringify(b)}`);
     assert(b.entries.includes('tq:phone-a:local-a-1') && !b.entries.includes('tq:phone-a:local-a-2'), `M keeps the converted one and drops the cancelled one, got ${JSON.stringify(b.entries)}`);
+
+    // 8. Every release path names its tourniquet; two on one limb: only the named one goes.
+    const n = await page.evaluate(() => {
+      currentUser = null; activeRoleDashboard = 'medic';
+      const mk = (id) => { const p = { id, visualId: 'P-N1', triage: 'red', patientStatus: 'observing', siteId: 'SITE_A', phase: 'mstart_sweep', events: [],
+        vitals: { ...VITALS_NOT_ON_DEVICE }, vitalsHistory: [], tourniquets: [], marchReviews: [] }; patients.push(p); return p; };
+      const p = mk('eeeeeeee-0000-4000-8000-0000000000d1');
+      const add = (id, limb, minAgo) => { const m = tourniquetLimbMeta(limb); const t = { id, limb, limbLabel: m.label, appliedAt: Date.now() - minAgo * 60000, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+        p.tourniquets.push(t); queueTourniquetAppliedEvent(p, t, { source: 'sweep' }); return t; };
+      const a = add('TQ-001', 'right_leg', 60), b = add('TQ-002', 'right_leg', 20), c = add('TQ-003', 'left_arm', 1), d = add('TQ-004', 'left_leg', 1);
+      const start = getOutbox().length;
+      const named = (e, t) => e && e.payload_json.tourniquet_applied_local_event_id === t.appliedLocalEventId && e.payload_json.tourniquet_applied_device_id === getDeviceId();
+      const last = (type) => getOutbox().slice(start).filter((e) => e.type === type).pop();
+      const out = {};
+      convertTourniquetToDirectPressure(p.id, a.id);
+      out.convert = named(last('TOURNIQUET_RELEASED'), a) && a.status === 'converted' && b.status === 'active';
+      confirmCancelTourniquetEntry(p.id, c.id);
+      out.cancelPatient = named(last('TOURNIQUET_RELEASED'), c) && c.status === 'removed_error';
+      const activeSweep = activeSweepPatient; window.activeSweepPatient = () => p;
+      cancelLastTourniquetEntry(d.id);
+      window.activeSweepPatient = activeSweep;
+      out.cancelSweep = named(last('TOURNIQUET_RELEASED'), d) && d.status === 'removed_error';
+      queueTourniquetReassessment(p, b, 'effective');
+      out.check = named(last('TOURNIQUET_REASSESSMENT'), b);
+      setSweepTourniquetLimb('left_leg', b.id, p.id);
+      out.limb = named(last('TOURNIQUET_LIMB_RECORDED'), b);
+      out.releases = getOutbox().slice(start).filter((e) => e.type === 'TOURNIQUET_RELEASED').length;
+      // Past 10 minutes from the recording: refused here, nothing sent, the button is off.
+      b.recordedAt = Date.now() - 10 * 60000 - 1000;
+      const before = getOutbox().length;
+      cancelLastTourniquetEntry(b.id, p.id);
+      out.late = b.status === 'active' && getOutbox().length === before && /data-tq-cancel="TQ-002" disabled/.test(patientTourniquetFixHtml(p));
+      b.recordedAt = Date.now() - 9 * 60000;
+      out.inTime = !/data-tq-cancel="TQ-002" disabled/.test(patientTourniquetFixHtml(p));
+      // No kept id (recorded by an old version): by limb, and only when none is left on the limb.
+      const q = mk('eeeeeeee-0000-4000-8000-0000000000d2');
+      const old = (id) => ({ id, limb: 'right_arm', limbLabel: 'x', serverLimb: 'right_arm', appliedAt: Date.now() - 20 * 60000, timeSource: 'phone', status: 'active', effectiveness: 'unknown' });
+      q.tourniquets.push(old('TQ-001'), old('TQ-002'));
+      const s2 = getOutbox().length, rel = () => getOutbox().slice(s2).filter((e) => e.type === 'TOURNIQUET_RELEASED');
+      queueTourniquetRelease(q, Object.assign(q.tourniquets[0], { status: 'converted' }), 'x', { reason: 'converted_direct_pressure' });
+      const first = rel().length;
+      queueTourniquetRelease(q, Object.assign(q.tourniquets[1], { status: 'converted' }), 'x', { reason: 'converted_direct_pressure' });
+      out.legacy = first === 0 && rel().length === 1 && !('tourniquet_applied_local_event_id' in rel()[0].payload_json);
+      return out;
+    });
+    for (const [k, v] of Object.entries(n)) assert(k === 'releases' ? v === 3 : v === true, `naming: ${k} failed, got ${JSON.stringify(n)}`);
+
+    // 9. The server refused this phone's conversion: active again here, with a notice, once.
+    const ref = await page.evaluate(() => {
+      const p = patients.find((x) => x.id === 'eeeeeeee-0000-4000-8000-0000000000d1');
+      const a = p.tourniquets.find((x) => x.id === 'TQ-001');
+      getOutbox().forEach((e) => { e.synced = true; });
+      TQ_EVENT_META.set('ev-n1', { device: getDeviceId(), leid: a.appliedLocalEventId, role: 'medic', type: 'TOURNIQUET_APPLIED' });
+      TQ_EVENT_META.set('ev-n-rel', { device: getDeviceId(), leid: 'local-n', role: 'medic', type: 'TOURNIQUET_RELEASED' });
+      TQ_EVENT_META.set('ev-o-rel', { device: 'phone-b', leid: 'local-o', role: 'medic', type: 'TOURNIQUET_RELEASED' });
+      const rows = [{ id: 'row-n', patient_id: p.id, limb: 'right_leg', is_active: true, tourniquet_status: 'applied', applied_event_id: 'ev-n1' }];
+      const al = (ev) => ({ id: 'al-1', patient_id: p.id, alert_type: 'TOURNIQUET_RELEASE_REFUSED', severity: 'critical', payload_json: { source: 'server_projection', event_id: ev, tourniquet_id: 'row-n', limb: 'right_leg', refusal: 'TOURNIQUET_CONVERSION_PAST_LIMIT' } });
+      applyRefusedTourniquetReleases([al('ev-o-rel')], rows, null);
+      const other = a.status;
+      applyRefusedTourniquetReleases([al('ev-n-rel')], rows, null);
+      applyRefusedTourniquetReleases([al('ev-n-rel')], rows, null);
+      const notices = [...document.querySelectorAll('#tq-remote-notice .tq-remote-notice-row')].map((r) => r.textContent);
+      const cmd = serverWatchdogAlertObjects([p], Date.now(), [al('ev-n-rel')]);
+      const spoof = isServerAlertRow({ ...al('x'), payload_json: { source: 'server_watchdog' } });
+      return { other, status: a.status, active: activeTourniquets(p).includes(a), notices, cmd, spoof };
+    });
+    assert(ref.other === 'converted' && ref.status === 'active' && ref.active, `a refused release goes back to active, got ${JSON.stringify(ref)}`);
+    assert(ref.notices.length === 1 && ref.notices[0].includes('השרת לא אישר') && ref.notices[0].includes('עבר זמן ההמרה'), `one notice with the reason, got ${JSON.stringify(ref.notices)}`);
+    assert(ref.cmd.length === 1 && ref.cmd[0].severity === 'critical' && ref.cmd[0].audience.includes('pc') && ref.cmd[0].audience.includes('cc') && ref.cmd[0].detail.includes('החסם עדיין פעיל') && !ref.spoof,
+      `the refusal is a critical alert for command, got ${JSON.stringify(ref.cmd)}`);
 
     assert(pageErrors.length === 0, `uncaught page error(s): ${pageErrors.join(' | ')}`);
     await page.close();

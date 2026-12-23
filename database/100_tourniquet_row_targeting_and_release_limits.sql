@@ -1,12 +1,13 @@
 -- 100: tourniquet actions reach the one tourniquet they name, and the server does not release a
 -- tourniquet past the sender's limit: the event is logged, the tourniquet stays active, command is
--- flagged (WP-46, owner 2026-11-26 / 2026-11-28 / 2026-11-29).
+-- flagged (owner 2026-11-26 / 2026-11-28 / 2026-11-29: any clinical role may act on a tourniquet
+-- another phone recorded).
 --
 -- Why. project_tourniquet_events() applied TOURNIQUET_REASSESSMENT, TOURNIQUET_CONTEXT_UPDATED and
 -- TOURNIQUET_RELEASED to EVERY active tourniquet of that patient on that limb. Two tourniquets on
 -- one limb is a normal flow ("הוסף חסם מעל"), so converting one released both, and a check on one
--- was stamped on the other. Since WP-46 the phone that recorded a tourniquet follows its server
--- row, so that bug would stop the alarms of a tourniquet still on the patient.
+-- was stamped on the other. Once the recording phone follows its server row (client follow-up, not
+-- built yet), that bug would stop the alarms of a tourniquet still on the patient.
 --
 -- What changes.
 --  1. app.tourniquet_event_targets(patient, payload): the rows an event acts on.

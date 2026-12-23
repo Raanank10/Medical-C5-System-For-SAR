@@ -347,8 +347,8 @@ assert.equal(rules.tourniquetAlertToRaise("hours_4", "hours_3"), "hours_4");
 assert.equal(rules.tourniquetAlertToRaise("hours_5", "warn"), "hours_5");
 assert.equal(rules.tourniquetAlertToRaise("critical", "hours_4"), null);
 
-// Converting a tourniquet to direct pressure (owner, 2026-10-26 / 27 / 11-08): medic and PC up to
-// 120 min, paramedic up to 4 h, physician up to 6 h, other roles never.
+// Converting a tourniquet to direct pressure (owner, 2026-10-26 / 27 / 11-08 / 11-26): medic and PC up
+// to 120 min, paramedic and physician up to 6 h, other roles never.
 {
   const M = 60 * 1000;
   const ok = (role, min) => rules.tourniquetConversionAllowed(role, min * M);
@@ -357,8 +357,9 @@ assert.equal(rules.tourniquetAlertToRaise("critical", "hours_4"), null);
   assert.equal(ok("pc", 119).allowed, true);
   assert.equal(ok("pc", 121).reason, "time");
   assert.equal(ok("paramedic", 121).allowed, true);
-  assert.equal(ok("paramedic", 240).allowed, true);
-  assert.deepEqual(ok("paramedic", 241), { allowed: false, limitMs: 240 * M, reason: "time" });
+  assert.equal(ok("paramedic", 241).allowed, true); // was the 4 h limit until 2026-11-26
+  assert.deepEqual(ok("paramedic", 360), { allowed: true, limitMs: 360 * M, reason: null });
+  assert.deepEqual(ok("paramedic", 361), { allowed: false, limitMs: 360 * M, reason: "time" });
   assert.deepEqual(ok("physician", 300), { allowed: true, limitMs: 360 * M, reason: null });
   assert.deepEqual(ok("physician", 360), { allowed: true, limitMs: 360 * M, reason: null });
   assert.deepEqual(ok("physician", 361), { allowed: false, limitMs: 360 * M, reason: "time" });
@@ -519,7 +520,17 @@ assert.equal(rules.rescueExtractionRequirement("pending", 10), "medic_check");
 assert.equal(rules.rescueExtractionRequirement(undefined, null), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("not_urgent", 60), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 90), "medic_present");
-assert.equal(rules.rescueExtractionRequirement("urgent", NaN), null);
+// Owner 2026-11-29: sorted but the entrapment time cannot be known: a medic's check first.
+assert.equal(rules.rescueExtractionRequirement("urgent", NaN), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("not_urgent", null), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 0), null);
+// Owner 2026-12-12: a lower limit under 60 min is not a short entrapment: a medic checks first.
+assert.equal(rules.rescueExtractionRequirement("not_urgent", 20, true), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 59, true), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_present");
+assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
+assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
+assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
@@ -527,6 +538,56 @@ assert.equal(rules.rescueEvacPriority("pending", false), "pending");
 assert.equal(rules.rescueEvacPriority(undefined, false), "pending");
 assert.equal(rules.rescueEvacPriority("pending", true), "urgent");
 assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
+
+// WP-27 (owner 2026-11-23): a relief still unconfirmed 30 minutes after it started alerts the site's PC and the CC.
+{
+  const now = Date.parse("2026-11-23T12:00:00Z");
+  assert.equal(rules.reliefOverdueMinutes(now - 29 * 60000, now), null);
+  assert.equal(rules.reliefOverdueMinutes(now - 30 * 60000 + 1, now), null); // 1 ms short of 30 minutes
+  assert.equal(rules.reliefOverdueMinutes(now - 30 * 60000, now), 30);
+  assert.equal(rules.reliefOverdueMinutes(now - 95 * 60000 - 30000, now), 95);
+  assert.equal(rules.reliefOverdueMinutes(null, now), null);
+  assert.equal(rules.reliefOverdueMinutes(NaN, now), null);
+  assert.equal(rules.reliefOverdueMinutes(now + 60000, now), null); // a clock ahead is not overdue
+  assert.equal(rules.RELIEF_OVERDUE_MS, 30 * 60000);
+}
+
+// Incident clock (owner 2026-11-27): earlier of T0 and the opening time; never a guess.
+{
+  const t0 = Date.parse("2026-11-27T10:00:00Z"), opened = Date.parse("2026-11-27T10:07:00Z");
+  assert.equal(rules.incidentClockStartMs(t0, opened), t0);          // alert first
+  assert.equal(rules.incidentClockStartMs(opened, t0), t0);          // order does not matter
+  assert.equal(rules.incidentClockStartMs(NaN, opened), opened);     // no T0: when it was opened
+  assert.equal(rules.incidentClockStartMs(t0, undefined), t0);
+  assert.ok(Number.isNaN(rules.incidentClockStartMs(NaN, NaN)));     // neither: unknown, not "now"
+  assert.ok(Number.isNaN(rules.incidentClockStartMs(0, null)));
+}
+
+// Golden-hour start (owner 2026-11-27): the earliest known time wins, never a future one.
+{
+  const now = Date.parse("2026-11-27T09:45:00Z");
+  const at = (hhmm) => Date.parse(`2026-11-27T${hhmm}:00Z`);
+  assert.equal(rules.goldenHourStartMs([at("09:05"), at("09:07"), at("08:40")], now), at("08:40")); // entered earlier than the alert: entered
+  assert.equal(rules.goldenHourStartMs([at("09:05"), at("09:07"), at("09:30")], now), at("09:05")); // entered later: the alert, never shorter
+  assert.equal(rules.goldenHourStartMs([NaN, at("09:07"), undefined], now), at("09:07"));
+  assert.equal(rules.goldenHourStartMs([at("10:30"), at("09:20")], now), at("09:20"));             // a T0 in the future is not used
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([at("10:30")], now)));                             // only a future time: unknown
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([], now)));
+  assert.equal(rules.goldenHourStartMs([now + 60000], now), now + 60000);   // the 1-minute tolerance edge: kept
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([now + 60001], now)));     // past it: a wrong clock
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([0, -5, "x", null], now)));
+}
+
+// Long-running incident warning (owner 2026-11-28): over 12 hours since the incident began.
+{
+  const now = Date.parse("2026-11-29T20:00:00Z");
+  assert.equal(rules.LONG_RUNNING_INCIDENT_HOURS, 12);
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000, now), false);     // exactly 12 h: not yet
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000 - 1, now), true);
+  assert.equal(rules.isLongRunningIncident(now - 3 * 86400000, now), true);
+  assert.equal(rules.isLongRunningIncident(NaN, now), false);
+  assert.equal(rules.isLongRunningIncident(0, now), false);
+}
 
 // WP-40 (owner 2026-11-19): waiting for a vehicle after leaving for the נאפ״ל, from when the patient was sent.
 {
@@ -660,6 +721,18 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
     { at: T, source: "B", review: { c: "treated" } },
   ]), { m: { A: T + 7, "tq:left_leg:123": T }, c: { B: T } });
   assert.deepEqual(rules.marchSeenFrom(null), {});
+}
+
+// Typo-cancel window (owner 2026-11-29; the server's rule in database/100-101).
+{
+  const M = 60 * 1000, now = 1_800_000_000_000;
+  const c = (min) => rules.tourniquetCancelAllowed(now - min * M, now);
+  assert.deepEqual(c(0), { allowed: true, reason: null });
+  assert.equal(c(10).allowed, true, "exactly 10 minutes");
+  assert.deepEqual(rules.tourniquetCancelAllowed(now - 10 * M - 1, now), { allowed: false, reason: "time" });
+  assert.equal(c(-5).allowed, true, "a clock exactly 5 minutes behind");
+  assert.deepEqual(c(-6), { allowed: false, reason: "clock" });
+  for (const bad of [NaN, null, undefined, 0]) assert.equal(rules.tourniquetCancelAllowed(bad, now).reason, "time_unknown");
 }
 
 console.log("Domain rule tests passed.");

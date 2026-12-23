@@ -23,7 +23,7 @@
   const TOURNIQUET_NOTICE_MS = 45 * 60 * 1000;
   const TOURNIQUET_WARN_MS = 60 * 60 * 1000;
   // Repo owner, 2026-10-26 / 27: a medic may convert a tourniquet to direct pressure only up to 120
-  // minutes after it went on; a paramedic up to 4 hours, a physician up to 6 (see
+  // minutes after it went on; a paramedic or a physician up to 6 hours (paramedic 4 until 2026-11-26; see
   // TOURNIQUET_CONVERSION_LIMIT_MS). The 100-minute
   // alert gives the medic 20 minutes to decide (convert / evacuate) before that window closes.
   const TOURNIQUET_DECISION_MS = 100 * 60 * 1000;
@@ -34,12 +34,13 @@
   const TOURNIQUET_PHYSICIAN_RELEASE_MAX_MS = 6 * 60 * 60 * 1000;
   // Converting a tourniquet to direct pressure (repo owner, 2026-10-26 / 27 / 11-08): how long after
   // application each role may do it. A medic (and a PC, the platoon's medical commander) up to 120
-  // minutes, a paramedic up to 4 hours, a physician up to 6 hours; past that the phone blocks them.
+  // minutes, a paramedic or a physician up to 6 hours (owner 2026-11-26; the paramedic's was 4);
+  // past that the phone blocks them.
   // Any other role may not convert (no admin exception, as with cric / needle decompression).
   const TOURNIQUET_CONVERSION_LIMIT_MS = {
     medic: TOURNIQUET_CRITICAL_MS,
     pc: TOURNIQUET_CRITICAL_MS,
-    paramedic: 4 * 60 * 60 * 1000,
+    paramedic: TOURNIQUET_PHYSICIAN_RELEASE_MAX_MS, // owner 2026-11-26: 6 h, as a physician (was 4 h)
     physician: TOURNIQUET_PHYSICIAN_RELEASE_MAX_MS,
     // The owner's test / monitoring profile (2026-11-08): every option open, with the physician's
     // limits so the blocked states can be seen too.
@@ -266,6 +267,21 @@
     if (!(Number.isFinite(elapsedMs) && elapsedMs >= 0)) return { allowed: false, limitMs, reason: "time_unknown" };
     if (elapsedMs > limitMs) return { allowed: false, limitMs, reason: "time" };
     return { allowed: true, limitMs, reason: null };
+  }
+
+  // Cancelling a tourniquet recorded by mistake (owner 2026-11-29; database/100-101 holds the same
+  // rule on the server): only within 10 minutes of recording it, by the cancelling phone's clock. A
+  // clock more than 5 minutes behind the recording time cannot show it is within the window. After
+  // that the way out is a conversion within the role's limit. { allowed, reason }: reason is null,
+  // 'time', 'clock' or 'time_unknown'.
+  const TOURNIQUET_CANCEL_WINDOW_MS = 10 * 60 * 1000;
+  const TOURNIQUET_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+  function tourniquetCancelAllowed(recordedAtMs, nowMs = Date.now()) {
+    if (!(Number.isFinite(recordedAtMs) && recordedAtMs > 0)) return { allowed: false, reason: "time_unknown" };
+    const elapsed = nowMs - recordedAtMs;
+    if (elapsed < -TOURNIQUET_CLOCK_TOLERANCE_MS) return { allowed: false, reason: "clock" };
+    if (elapsed > TOURNIQUET_CANCEL_WINDOW_MS) return { allowed: false, reason: "time" };
+    return { allowed: true, reason: null };
   }
 
   // Who may cancel a resupply request, and when (WP-24, repo owner 2026-11-18; database/084 holds
@@ -574,6 +590,47 @@
     return { level: ms >= EVAC_POINT_WAIT_CRITICAL_MS ? "critical" : "warning", minutes: Math.floor(ms / 60000) };
   }
 
+  // Incident clock (owner 2026-11-27): the golden hour of a casualty with no injury time entered
+  // starts when the incident began: the alert time (T0) or when anyone opened the incident,
+  // whichever came first. Never the time a phone registered the casualty, which can be late or
+  // the sync time. NaN when neither time is known, so the caller shows "unknown" instead of a clock.
+  function incidentClockStartMs(tZeroMs, openedAtMs) {
+    const times = [Number(tZeroMs), Number(openedAtMs)].filter((t) => Number.isFinite(t) && t > 0);
+    return times.length ? Math.min(...times) : NaN;
+  }
+
+  // Golden-hour start (owner 2026-11-27: "the earlier beats everything else"): the earliest of the
+  // times that say when the casualty could have been injured: the incident's alert time (T0), when
+  // anyone opened it, and an injury time entered in the field. Earliest, so the clock never runs
+  // short; an entered time later than the incident start does not shorten it. A time in the future
+  // (wrong clock) is not used. NaN when none is known; the caller then uses the registration time
+  // only as a lower limit ("לפחות").
+  function goldenHourStartMs(times, nowMs = Date.now()) {
+    const valid = (times || []).map(Number).filter((t) => Number.isFinite(t) && t > 0 && t <= nowMs + 60000);
+    return valid.length ? Math.min(...valid) : NaN;
+  }
+
+  // Long-running incident (owner 2026-11-28): every drill or new event opens its own incident,
+  // because the injury timers run from the incident's start ("the earlier beats all"). An incident
+  // that began more than 12 hours ago is flagged when someone is about to work in it.
+  const LONG_RUNNING_INCIDENT_HOURS = 12;
+  function isLongRunningIncident(startMs, nowMs = Date.now()) {
+    const t = Number(startMs);
+    return Number.isFinite(t) && t > 0 && nowMs - t > LONG_RUNNING_INCIDENT_HOURS * 3600000;
+  }
+
+  // Relief not confirmed (WP-27, owner 2026-11-22/23): after a handover or a release, the leaving
+  // company's medical staff keep recording until each confirms "הוחלפתי - מסרתי". Still waiting
+  // 30 minutes later: the site's PC and the CC are alerted, so nobody keeps writing on a site he
+  // has left without anyone noticing. Counted from when that person started waiting.
+  const RELIEF_OVERDUE_MS = 30 * 60 * 1000;
+  function reliefOverdueMinutes(pendingSinceMs, nowMs = Date.now()) {
+    const since = Number(pendingSinceMs);
+    if (!Number.isFinite(since) || since <= 0) return null;
+    const ms = nowMs - since;
+    return ms >= RELIEF_OVERDUE_MS ? Math.floor(ms / 60000) : null;
+  }
+
   function rescueEvacPriority(triage, tourniquetActive) {
     if (triage === "red" || tourniquetActive === true) return "urgent";
     if (triage === "yellow" || triage === "green" || triage === "black") return "not_urgent";
@@ -588,9 +645,18 @@
   // over unsorted, since it asks for more. trappedMinutes counts from the incident's start unless
   // recorded otherwise. database/086 applies the same rule on the server.
   const LONG_ENTRAPMENT_MINUTES = 60;
-  function rescueExtractionRequirement(priority, trappedMinutes) {
+  // Owner 2026-11-29: a sorted trapped casualty whose entrapment time cannot be known (no usable
+  // time at all, or only a time in the future) is not released without a medic's check either
+  // ("medic_check_unknown_time"): releasing a crush casualty unprepared can kill; an unneeded check
+  // only costs time.
+  // Owner 2026-12-12: the same when the time is only a lower limit under 60 minutes (no incident
+  // time; counted from the registration or the site's opening, "לפחות"): the real entrapment may
+  // already be past 60 minutes. trappedIsLowerLimit is optional; a lower limit of 60 or more is
+  // already "medic_present".
+  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit) {
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
+    if (!Number.isFinite(trappedMinutes) || trappedIsLowerLimit === true) return "medic_check_unknown_time";
     return null;
   }
 
@@ -727,6 +793,12 @@
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,
     evacPointWaitAlert,
+    incidentClockStartMs,
+    goldenHourStartMs,
+    LONG_RUNNING_INCIDENT_HOURS,
+    isLongRunningIncident,
+    reliefOverdueMinutes,
+    RELIEF_OVERDUE_MS,
     isCriticalAlert,
     isDeviceSilent,
     isFinalPatientStatus,
@@ -775,6 +847,7 @@
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
     tourniquetAlertRank,
+    tourniquetCancelAllowed,
     tourniquetConversionAllowed,
     tourniquetAlertToRaise,
     tourniquetSnoozeOption,
