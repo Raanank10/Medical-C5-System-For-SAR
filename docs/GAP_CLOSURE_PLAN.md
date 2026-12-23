@@ -762,7 +762,7 @@ No rows were written to the migration list to make it look complete: a row there
 
 `database/069` (header, "Known limit"): an unlink leaves no tombstone, so a link recorded offline before an unlink but pushed after it comes back. Fix: compare the event's phone time with the latest unlink for that pair and ignore older links; record the ignored one. Extend `scripts/browser_external_report_link_test.js`; rolled-back live check.
 
-**Built (`database/107`, not applied live).** Both directions: an old unlink no longer removes a newer link either. No table: the events log already keeps every link and unlink. `scripts/sql_test_106_107.sql` (4 of its checks fail on `069`'s body). The client is unchanged, so its browser test is too.
+**Built (`database/107`, not applied live).** Both directions: an old unlink no longer removes a newer link either. No table: the events log already keeps every link and unlink. `scripts/sql_test_106_107.sql` (4 of its checks fail on `069`'s body). The phone drops its own link / unlink once it was sent and the server still shows otherwise after a minute, instead of showing "ממתין לשליחה" for good. Known limit: a phone whose clock is slow can lose its later decision.
 
 ---
 

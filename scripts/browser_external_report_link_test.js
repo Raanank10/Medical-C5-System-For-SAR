@@ -322,6 +322,19 @@ async function checkFile(browser, file) {
   await medic.page.evaluate(() => openReportLinkSheet('x', 'SITE_A'));
   assert(await medic.page.locator('#report-link-modal:not(.hidden)').count() === 0, `${rel}: the link sheet does not open for a medic`);
 
+  // database/107: the server did not apply this phone's older decision. Unsent, or sent a moment ago, it
+  // stays on top; sent over a minute ago, the server's state shows.
+  const refused = await pc.page.evaluate(() => {
+    const box = getOutbox(), key = 'ref-107', pid = 'p-107', out = [];
+    const ev = { type: 'EXTERNAL_REPORT_LINKED', patient_id: pid, synced: false, payload_json: { external_reference: key } };
+    box.push(ev);
+    const run = (ageMs, synced) => { ev.synced = synced; siteData.externalReportLinks = { [key]: { [pid]: { action: 'link', at: new Date(Date.now() - ageMs).toISOString() } } }; pruneExternalReportLinkOverlay(); out.push(!!siteData.externalReportLinks[key]); };
+    run(120000, false); run(5000, true); run(120000, true);
+    box.splice(box.indexOf(ev), 1); siteData.externalReportLinks = {};
+    return out;
+  });
+  assert(JSON.stringify(refused) === '[true,true,false]', `${rel}: a sent link the server did not apply leaves the screen (got ${JSON.stringify(refused)})`);
+
   const errors = [...pc.errors, ...cc.errors, ...medic.errors];
   assert(errors.length === 0, `${rel}: page errors: ${errors.join(' | ')}`);
   await context.close();

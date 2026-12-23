@@ -11,7 +11,10 @@
 -- newer one for the same report and patient (by phone time, never later than its arrival) is not
 -- applied. It stays in the log, and a low conflict_log row names the newer event.
 -- Everything else is 069's body (live md5 fa827dc9a2ab1353bc2e3007909ca24f, read 2026-12-24).
--- Not changed: tables, policies, triggers, sync-log, the client.
+-- Known limit: "newest" is by the phones' clocks. A phone whose clock is slow by more than the gap
+-- between two decisions loses its later one (today the last to arrive wins instead). The phone then
+-- shows the server's state (V2.99.108), so the person sees it was not applied and can tap again.
+-- Not changed: tables, policies, triggers, sync-log.
 -- Rollback: re-run public.project_evacuation_tracking() from 069.
 
 create or replace function public.project_evacuation_tracking()
