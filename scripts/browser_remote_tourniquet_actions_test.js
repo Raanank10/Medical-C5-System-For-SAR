@@ -253,6 +253,70 @@ async function main() {
     assert(ref.cmd.length === 1 && ref.cmd[0].severity === 'critical' && ref.cmd[0].audience.includes('pc') && ref.cmd[0].audience.includes('cc') && ref.cmd[0].detail.includes('החסם עדיין פעיל') && !ref.spoof,
       `the refusal is a critical alert for command, got ${JSON.stringify(ref.cmd)}`);
 
+    // 10. Review findings (2026-12-24): late checks, unknown event ids, bleeding state, notices, refusals
+    // of a release made on another phone's tourniquet.
+    const rv = await page.evaluate(() => {
+      const me = getDeviceId(), M = 60000, now = Date.now(), out = {};
+      const base = (id, extra) => ({ id, visualId: 'P-RV', triage: 'red', patientStatus: 'observing', siteId: 'SITE_A', events: [], vitals: { ...VITALS_NOT_ON_DEVICE }, vitalsHistory: [], tourniquets: [], marchReviews: [], ...extra });
+      const nNotices = () => document.querySelectorAll('#tq-remote-notice .tq-remote-notice-row').length;
+      const p = base('eeeeeeee-0000-4000-8000-0000000000e1'); patients.push(p);
+      const t = { id: 'TQ-001', limb: 'right_leg', limbLabel: 'x', appliedAt: now - 40 * M, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+      p.tourniquets.push(t); queueTourniquetAppliedEvent(p, t); getOutbox().forEach((e) => { e.synced = true; });
+      TQ_EVENT_META.set('rv-app', { device: me, leid: t.appliedLocalEventId, role: 'medic', type: 'TOURNIQUET_APPLIED' });
+      const pull = (status, ev, extra) => applyOwnTourniquetUpdates([{ id: 'rv-row', patient_id: p.id, limb: 'right_leg', is_active: true, tourniquet_status: status, applied_event_id: 'rv-app', last_reassessed_event_id: ev, ...extra }], null);
+      const chk = (id, at) => TQ_EVENT_META.set(id, { device: 'phone-b', leid: id, role: 'medic', type: 'TOURNIQUET_REASSESSMENT', at });
+      // The check's event is not read yet: not marked as seen, taken on the next pull.
+      pull('bleeding_continues', 'rv-c1'); const early = t.effectiveness;
+      chk('rv-c1', now - 10 * M); pull('bleeding_continues', 'rv-c1');
+      out.lateEvent = early === 'unknown' && t.effectiveness === 'bleeding_continues' && p.activeBleeding === true;
+      // A newer "controlled" from the other phone closes the bleeding state here too.
+      chk('rv-c2', now - 8 * M); pull('effective', 'rv-c2');
+      out.controlled = t.effectiveness === 'effective' && p.activeBleeding === false && p.hemorrhageControl.status === 'controlled';
+      // This phone's own newer "bleeding continues" is not replaced by an older "controlled" pushed late.
+      t.effectiveness = 'bleeding_continues'; t.status = 'ineffective'; t.effectivenessUpdatedAt = now;
+      chk('rv-c3', now - 1 * M); pull('effective', 'rv-c3');
+      out.oldControlled = t.effectiveness === 'bleeding_continues';
+      // An older "bleeding continues" within 5 minutes of clock difference still counts; past it, not.
+      t.effectiveness = 'effective'; t.status = 'active'; t.effectivenessUpdatedAt = now;
+      chk('rv-c4', now - 6 * M); pull('bleeding_continues', 'rv-c4'); const tooOld = t.effectiveness;
+      chk('rv-c5', now - 4 * M); pull('bleeding_continues', 'rv-c5');
+      out.bleedingSafe = tooOld === 'effective' && t.effectiveness === 'bleeding_continues';
+      // A limb fixed here a moment ago is not undone by a read that started before it.
+      t.limb = 'left_leg'; t.serverLimb = 'left_leg'; t.limbSetAt = Date.now(); pull('bleeding_continues', 'rv-c5');
+      const held = t.serverLimb; t.limbSetAt = Date.now() - 2 * M; pull('bleeding_continues', 'rv-c5');
+      out.limb = held === 'left_leg' && t.serverLimb === 'right_leg';
+
+      // This phone's tourniquet on a casualty another phone opened: converted elsewhere, one notice.
+      const q = base('eeeeeeee-0000-4000-8000-0000000000e2', { sourcedFromRemote: true }); patients.push(q);
+      TQ_EVENT_META.set('rv-app2', { device: me, leid: 'l2', role: 'medic', type: 'TOURNIQUET_APPLIED' });
+      TQ_EVENT_META.set('rv-rel2', { device: 'phone-c', leid: 'l3', role: 'paramedic', type: 'TOURNIQUET_RELEASED', reason: 'converted_direct_pressure' });
+      const row2 = { id: 'rv-row2', patient_id: q.id, limb: 'left_arm', applied_event_id: 'rv-app2', is_active: true };
+      const n0 = nNotices(); applyOwnTourniquetUpdates([row2], null); const n1 = nNotices();
+      const gone = { ...row2, is_active: false, released_event_id: 'rv-rel2' };
+      applyOwnTourniquetUpdates([gone], null); applyOwnTourniquetUpdates([gone], null);
+      out.noticeOnce = n1 === n0 && nNotices() === n0 + 1;
+
+      // Released here, still active on the server (refused): active again on a casualty from another phone.
+      const srv = [{ id: 'rv-row3', patient_id: q.id, limb: 'right_arm', applied_at: new Date(now - 30 * M).toISOString(), is_active: true, tourniquet_status: 'applied' }];
+      const site = Object.keys(INCIDENT_ID_TO_SITE).find((k) => INCIDENT_ID_TO_SITE[k] === 'SITE_A') || 'x';
+      applyServerTourniquets(srv, site); q.tourniquets[0].status = 'converted'; const off = activeTourniquets(q).length;
+      applyServerTourniquets(srv, site);
+      out.refusedRemote = off === 0 && activeTourniquets(q).length === 1;
+
+      // A cancel the server refused, then a real conversion: an M treatment again.
+      const m = (list) => [...marchCancelledTourniquets(list)].join();
+      out.march = m([{ at: 1, tq: ['k'] }, { at: 2, tqCancelled: ['k'] }]) === 'k' && m([{ at: 2, tqCancelled: ['k'] }, { at: 3, tq: ['k'] }]) === '';
+
+      // The question stayed open past the limit: not converted.
+      const w = base('eeeeeeee-0000-4000-8000-0000000000e3'); patients.push(w); activeRoleDashboard = 'medic';
+      const tw = { id: 'TQ-001', limb: 'right_leg', limbLabel: 'x', appliedAt: Date.now() - 119 * M, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+      w.tourniquets.push(tw); const ask = window.confirm; window.confirm = () => { tw.appliedAt -= 2 * M; return true; };
+      convertTourniquetToDirectPressure(w.id, tw.id); window.confirm = ask;
+      out.confirmOpen = tw.status === 'active';
+      return out;
+    });
+    for (const [k, v] of Object.entries(rv)) assert(v === true, `review: ${k} failed, got ${JSON.stringify(rv)}`);
+
     assert(pageErrors.length === 0, `uncaught page error(s): ${pageErrors.join(' | ')}`);
     await page.close();
     console.log('index.html: acting on another phone\'s tourniquet browser test passed');
