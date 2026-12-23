@@ -45,7 +45,7 @@ npm run test:browser-smoke
 
 Then the feature tests that cover what you changed: pick them from `browser-tests.md` in this folder (one line per test, what it covers). Add or extend a browser test when no existing one exercises the change; a change without an executed DOM-level test is not verified. Before handing over, run the whole suite once with `npm test` (about 4 minutes, what CI runs).
 
-Only when analytics code changed: `python -m pytest` in `analytics/c5_sentinel_sar_analytics_v1_1/` (not in CI).
+Only when analytics code changed: `python -m pytest` in `analytics/c5_sentinel_sar_analytics_v1_1/` (CI runs it in its own job).
 
 If a check fails, fix it or report it plainly. Do not weaken a test to make it pass.
 

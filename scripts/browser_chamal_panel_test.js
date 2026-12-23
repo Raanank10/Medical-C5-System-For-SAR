@@ -544,7 +544,9 @@ async function checkGoldenHourClock(browser) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  // Same preinstalled-Chromium fallback as the other browser tests.
+  const preinstalled = '/opt/pw-browsers/chromium';
+  const browser = await chromium.launch(require('fs').existsSync(preinstalled) ? { executablePath: preinstalled } : {});
   try {
     await checkGoldenHourClock(browser);
     await checkSiteOpeningOnArrival(browser);

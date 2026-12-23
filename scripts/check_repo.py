@@ -17,6 +17,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[1]
 
 REQUIRED_PATHS = [
+    "docs/LIVE_SCHEMA_STATUS.md",
     "README.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
