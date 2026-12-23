@@ -36,7 +36,7 @@ function assert(ok, message) { if (!ok) throw new Error(message); }
     }));
 
     // 1. No casualties: zeros, no NaN / undefined, and the timeline says it is empty.
-    await page.evaluate(() => { patients.length = 0; reinforcementRequests.length = 0; persistOutbox([]); goTo('aar'); });
+    await page.evaluate(() => { patients.length = 0; reinforcementRequests.length = 0; getOutbox().length = 0; _pulledEvents.length = 0; goTo('aar'); });
     let s = await read();
     assert(s.active === 'screen-aar' && s.cards['סה״כ פצועים'] === '0' && s.empty.includes('אין אירועים להצגה'), `an empty incident shows zeros and an empty timeline (got ${JSON.stringify(s.cards)} / ${s.empty})`);
     const bad = Object.entries(s.cards).filter(([, v]) => /NaN|undefined|null|Infinity/.test(v));

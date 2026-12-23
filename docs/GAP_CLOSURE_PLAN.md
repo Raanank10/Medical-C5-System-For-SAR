@@ -759,7 +759,8 @@ No rows were written to the migration list to make it look complete: a row there
 - the CC was offered an invented doctor and paramedic as "זמין לשיוך"; now the real ones, availability "לא ידועה";
 - "הקצה חובש" moved the first casualty on the phone to an invented medic; signed in it now opens the real assignment to the incident;
 - a medic's reinforcement request and treatments carried an invented medic's name to other phones; now the account's name;
-- medic counts behind the load index, the logistics officer's name, the PC's title on the full command screen, and the RCC's first report, which required choosing a demo platoon.
+- the load index and the doctor-gap warning divided by a fixed 2 medics; now by the medics whose phone is in this incident, at least one, never by registered accounts;
+- the logistics officer's name, the PC's title on the full command screen, and the RCC's first report, which required choosing a demo platoon.
 `scripts/browser_signed_in_no_demo_names_test.js` scans nine roles' screens. Names already stored in old events stay as they are.
 
 ---

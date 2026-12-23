@@ -4013,6 +4013,7 @@ let pcPlatoonId='PLT-A';
 const NO_PLATOON_ID='__no_unit__';
 let _realCompanies=null;       // [{id,name,kind,is_active}] signed in once 053 is applied; null otherwise
 let _realPlatoons=[];          // [{id,company_id,name,is_active}]
+let _realMembersLoaded=false;  // false = the list was never read (offline start): say so, not "none"
 let _realPlatoonMembers=[];    // company-level command: everyone with a unit; pc: its own company (RLS)
 let _myCompanyId=null;
 let _myPlatoonId=null;
@@ -4078,8 +4079,8 @@ async function pullRealPlatoons(client){
     }else{ _activeIncidentCompanyId=null; _activeIncidentPlatoonId=null; }
     if(COMPANY_COMMAND_ROLES.has(currentUser.role) || currentUser.role==='pc'){
       const m=await client.from('profiles').select('id,display_name,role,company_id,platoon_id').in('role',['pc','rpc','rcc','medic','paramedic','physician']).eq('is_active',true).order('display_name');
-      _realPlatoonMembers=(!m.error && Array.isArray(m.data)) ? m.data : [];
-    }else _realPlatoonMembers=[];
+      if(!m.error && Array.isArray(m.data)){ _realPlatoonMembers=m.data; _realMembersLoaded=true; } // a failed read keeps the last list
+    }else{ _realPlatoonMembers=[]; _realMembersLoaded=false; }
   }catch(e){}
 }
 const INTERVENTION_SUPPLY = {
@@ -4851,7 +4852,7 @@ async function signOut(){
   if(client){ try{ await client.auth.signOut(); }catch(e){} }
   try{ localStorage.removeItem(LAST_PROFILE_KEY); }catch(e){}
   currentUser=null;
-  _realCompanies=null; _realPlatoons=[]; _realPlatoonMembers=[]; _myCompanyId=null; _myPlatoonId=null; _myDisplayName='';
+  _realCompanies=null; _realPlatoons=[]; _realPlatoonMembers=[]; _realMembersLoaded=false; _myCompanyId=null; _myPlatoonId=null; _myDisplayName='';
   deactivateIncidentContext();
   renderAuthStatus();
   goTo('login');
@@ -7286,7 +7287,7 @@ function medicOperationalTopLine(){
   const latestSession=(siteData.sweepSessions||[]).find(s=>s.zone===zoneLabel());
   const status=active?'סריקה פעילה':latestSession?'סריקה הושלמה':'לפני סריקה';
   const sync=localOutboxCount()?`${localOutboxCount()} אירועים מקומיים`:'נשמר מקומית';
-  return `${siteData.address||siteData.name||'מוקד לא מוגדר'} · ${zoneLabel()} · ${status} · ${currentMedicName()} · ${sync}`;
+  return `${siteData.address||siteData.name||'מוקד לא מוגדר'} · ${zoneLabel()} · ${status} · ${escAttr(currentMedicName())} · ${sync}`;
 }
 function renderMedicActionPanel(){
   const queue=sortedPatients(roleScopedPatients('medic')).slice(0,6).map(p=>{
@@ -7710,7 +7711,7 @@ const DecisionSupportEngine=(()=>{
   function evaluateMedicCoverage(ctx=defaultContext()){
     const recs=[];
     const redPts=(ctx.patients||[]).filter(p=>p.triage==='red'&&!['evacuated','handed_over','deceased'].includes(p.patientStatus));
-    const activeMedics=activeMedicCount()||1;
+    const activeMedics=coverageMedicCount();
     const ratio=redPts.length/activeMedics;
     const openDoctor=(ctx.reinforcementRequests||[]).filter(r=>isRequestOpen(r)&&['paramedic','doctor_treatment','doctor_death_cert'].includes(r.resourceType));
     const longDoctor=openDoctor.find(r=>minutesSinceIso(r.createdAt)>=6);
@@ -7875,7 +7876,7 @@ const DecisionSupportEngine=(()=>{
   }
   function OperationalPressureIndex(ctx=defaultContext()){
     const total=(ctx.patients||[]).length;
-    const activeMedics=Math.max(1,activeMedicCount());
+    const activeMedics=coverageMedicCount();
     const criticalAlerts=(ctx.patients||[]).filter(p=>p.alert||(p.deterioration||[]).length||(p.triage==='red'&&isVitalsOverdue(p,ctx.nowMs))).length;
     const logisticsShortages=Object.entries(ctx.pcTruckStock||{}).filter(([k,v])=>v<=(demoSupplyThreshold(k).warning ?? PC_TRUCK_LOW_THRESHOLDS[k] ?? 1)).length;
     const evacQueue=openEvacuationSplit(ctx.patients||[]).open.length; // evacuation point included (owner, 2026-10-23)
@@ -8276,7 +8277,7 @@ function renderSweepBoardForPc(){
     const c=sweepCounts(list);
     const last=list.map(p=>Date.parse(p.lastModifiedAt||p.createdAt||0)).filter(Boolean).sort((a,b)=>b-a)[0];
     const mins=last?Math.max(0,Math.floor((Date.now()-last)/60000)):'—';
-    return roleRow(`סריקה פעילה · ${zone}`,`${currentMedicName()} · ${c.total} פצועים · אדום ${c.red} · צהוב ${c.yellow} · ירוק ${c.green} · שחור ${c.black} · לכודים ${c.trapped} · לא ניידים ${c.immobile} · חסמים ${c.tourniquets} · נתיבי אוויר ${c.airway} · חסר מדדים ${c.missingVitals} · זהות לא ידועה ${c.unknownIdentity} · ציוד: ${supplyGaps} · עדכון אחרון ${mins} דק׳`, `<span class="identity-chip">פעולה הבאה: שייך חובש למעקב / בקש תגבור / טפל בבקשת ציוד</span>`);
+    return roleRow(`סריקה פעילה · ${zone}`,`${escAttr(currentMedicName())} · ${c.total} פצועים · אדום ${c.red} · צהוב ${c.yellow} · ירוק ${c.green} · שחור ${c.black} · לכודים ${c.trapped} · לא ניידים ${c.immobile} · חסמים ${c.tourniquets} · נתיבי אוויר ${c.airway} · חסר מדדים ${c.missingVitals} · זהות לא ידועה ${c.unknownIdentity} · ציוד: ${supplyGaps} · עדכון אחרון ${mins} דק׳`, `<span class="identity-chip">פעולה הבאה: שייך חובש למעקב / בקש תגבור / טפל בבקשת ציוד</span>`);
   }).join('');
   const completed=sweepSessionsForBoard().map(s=>roleRow(
     `הושלמה · ${s.zone}`,
@@ -8507,7 +8508,7 @@ function renderCompanyResourceCenter(openReqs, doctorReqs, deathReqs, blockedEva
   // Signed in: the real doctors and paramedics by name. The server does not know who is free, so it
   // never says "available" (WP-36: an invented doctor used to be offered here).
   const seniorResources=currentUser
-    ? (_realPlatoonMembers.filter(m=>['physician','paramedic'].includes(m.role)).map(m=>roleRow(escAttr(m.display_name||'ללא שם'), `${m.role==='physician'?'רופא':'פראמדיק'} · זמינות לא ידועה, לברר בקשר`)).join('') || roleRow('אין רופא או פראמדיק רשום ביחידות',''))
+    ? (_realPlatoonMembers.filter(m=>['physician','paramedic'].includes(m.role)).map(m=>roleRow(escAttr(m.display_name||'ללא שם'), `${m.role==='physician'?'רופא':'פראמדיק'} · זמינות לא ידועה, לברר בקשר`)).join('') || (_realMembersLoaded?roleRow('אין רופא או פראמדיק רשום ביחידות',''):roleRow('רשימת הרופאים והפראמדיקים לא נטענה','נדרש קשר לשרת')))
     : DEMO_USERS.filter(u=>['physician','paramedic'].includes(u.role) && u.active)
     .map(u=>roleRow(`${u.fullName} — ${u.callsign}`, doctorReqs.length ? `${doctorReqs.length} בקשות בכירות פתוחות · דרוש שיוך` : 'זמין לשיוך / סקירה')).join('');
   const resourceRows=[
@@ -10461,10 +10462,19 @@ function activeMedicCount(){
   const mine=currentUser.role==='pc' && _myCompanyId ? platoonMembers(_myCompanyId,['medic','paramedic']) : _realPlatoonMembers.filter(m=>['medic','paramedic'].includes(m.role));
   return mine.length;
 }
+// Medics to divide the casualties by (load index, doctor gap): those whose phone is in this incident,
+// never everyone with an account, which would hide a shortage. Unknown counts as one: warn early.
+function coverageMedicCount(){
+  if(!currentUser) return Math.max(1, activeMedicCount());
+  const medics=new Set(_realPlatoonMembers.filter(m=>['medic','paramedic'].includes(m.role)).map(m=>m.id));
+  const here=new Set(_remoteDevicePresence.filter(d=>d.incident_id===activeIncident?.id && medics.has(d.actor_id)).map(d=>d.actor_id));
+  return Math.max(1, here.size);
+}
 // Signed in: the real medics of my unit, by name. How many casualties each one holds is not on the
 // server yet (WP-27b), and the row says so instead of a made-up load.
 function realMedicRosterHtml(){
   const list=currentUser?.role==='pc' && _myCompanyId ? platoonMembers(_myCompanyId,['medic','paramedic']) : _realPlatoonMembers.filter(m=>['medic','paramedic'].includes(m.role));
+  if(!_realMembersLoaded) return {count:0, html:roleRow('רשימת החובשים לא נטענה','נדרש קשר לשרת')};
   return {count:list.length, html:list.map(m=>roleRow(escAttr(m.display_name||'ללא שם'), `${m.role==='paramedic'?'פראמדיק':'חובש'} · מספר הפצועים לכל חובש עדיין לא נשמר בשרת`)).join('') || roleRow('אין חובשים משויכים לפלוגה שלך','מ״פ רפואה משייך חובשים לפלוגה')};
 }
 // The device's own site. Follows a PC's local medic->incident assignment in local-demo mode only:
@@ -11340,7 +11350,7 @@ function renderMstartSweep(){
   const bar=document.getElementById('sweep-zone-bar');
   if(bar) bar.innerHTML=`
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px">
-      <div style="font-size:12px;color:var(--muted)">מוקד: ${siteData.address||siteData.name||'לא מוגדר'} · אזור: ${zoneLabel()} · חובש: ${currentMedicName()}</div>
+      <div style="font-size:12px;color:var(--muted)">מוקד: ${siteData.address||siteData.name||'לא מוגדר'} · אזור: ${zoneLabel()} · חובש: ${escAttr(currentMedicName())}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
         <button class="demo-mini-btn" onclick="promptZoneUpdate()">שנה אזור</button>
         <button class="demo-mini-btn" onclick="completeMstartSweep()">סיים סריקה באזור הזה</button>
@@ -12795,7 +12805,7 @@ function openPatient(id){
     </div>
     ${p.txHistory&&p.txHistory.length?`
     <div style="margin-bottom:4px"><div class="section-label" style="padding:0 0 8px">היסטוריית טיפולים (${p.txHistory.length})</div>
-    ${p.txHistory.map(tx=>`<div class="tx-history-item"><div class="tx-history-time">${tx.time}</div><div class="tx-history-text">${tx.text}</div><div class="tx-history-medic">חובש: ${tx.medic}</div></div>`).join('')}
+    ${p.txHistory.map(tx=>`<div class="tx-history-item"><div class="tx-history-time">${tx.time}</div><div class="tx-history-text">${tx.text}</div><div class="tx-history-medic">חובש: ${escAttr(tx.medic||'')}</div></div>`).join('')}
     </div>`:''}
     ${remoteTreatmentsSection(p)}
     ${renderPatientEvacuationCard(p)}
@@ -16087,7 +16097,7 @@ function createDeathCertificationRequest(patient){
     targetLocation:patient.location||buildLocStr(),
     linkedPatientIds:[patient.id],
     requestedByRole:'medic',
-    requestedByName:displayUser(patient.assignedMedicId||'USR-COHEN'),
+    requestedByName:currentUser?currentMedicName():displayUser(patient.assignedMedicId||'USR-COHEN'),
     freeText:`חשד לנפטר / לא בר הצלה — נדרש רופא לקביעת מוות. סימון חובש אינו קביעת מוות רשמית.${blackAtSite>=2?' פצוע שחור שני במוקד — הועלה לתור מ״פ רפואה.':''}`,
     eventType:'DOCTOR_DEATH_CERTIFICATION_REQUESTED',
     auto:true
