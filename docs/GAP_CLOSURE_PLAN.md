@@ -720,6 +720,8 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 
 **Why.** Files applied in the SQL editor are missing from the live migration list (checked 2026-11-13: `042`, `053`, `073`, `074`, `075`, `077` and others exist live as objects but have no migration row), and live names differ from repo numbers. Nobody can tell from the live history what is applied.
 
+**Done 2026-12-24:** `004`-`080` and `093`-`098` are in [LIVE_SCHEMA_STATUS.md](LIVE_SCHEMA_STATUS.md), with every function body compared.
+
 **Progress (2026-11-20/21).** `081`-`092` checked read-only against the live project (every column, function, trigger and enum value each file creates): all applied. Only `085`, `090` and `091` are in the live migration list; the others were applied in the SQL editor.
 
 | File | Applied live | In the migration list | Checked by |
@@ -742,7 +744,7 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 
 **`100` + `101` follow-up, gates for the client that names tourniquets (V2.99.99), from the #173 reviews (2026-11-29):** (1) refusals (`TOURNIQUET_RELEASE_REFUSED`) are shown on the sender's phone and on command phones before any release carries a name; (2) the phone limits typo-cancel to 10 minutes before naming; (3) that PR has a test that every `TOURNIQUET_RELEASED` path (patient screen, MSTART sweep, conversion, cancel) carries `tourniquet_applied_local_event_id` and `tourniquet_applied_device_id`, because an unnamed release gets the role check only, silently. Known and open (existing by-limb behaviour, owner decision): an unnamed release frees every active tourniquet on that limb, including one another phone applied after the release was tapped offline (phone A converts at 09:00 offline, phone B applies a new one on the same leg at 09:30, A syncs at 10:00: B's tourniquet is released on the server). Possible fix: an unnamed release acts only on rows applied before its own time (plus 5 minutes). Open: once every phone in use sends names, unnamed releases must be judged again or refused as an error (a modified or fallback client can skip the time limits today by leaving the name out).
 
-No rows were written to the migration list to make it look complete: a row there would claim the file was applied as a migration when it was pasted. `004`-`080` are still to check.
+No rows were written to the migration list to make it look complete: a row there would claim the file was applied as a migration when it was pasted. `004`-`080` were checked on 2026-12-24.
 
 **Steps.** Read-only: for each `database/0NN_*.sql`, probe one object it creates (function, column, policy, enum value) and record applied / not applied, the live migration name if any, and who applied it, in a new table in `docs/ARCHITECTURE.md` "Backend Deployment Status" (or a new `docs/LIVE_SCHEMA_STATUS.md` added to `REQUIRED_PATHS`). No writes to the database. This is the input for Phase 4C.
 
@@ -751,6 +753,14 @@ No rows were written to the migration list to make it look complete: a row there
 ### WP-36: Demo constants in signed-in paths (P3)
 
 `'SITE_A'` (60 uses) and `'PLT-A'` (25 uses) still appear in `index.html`. Classify each use as demo-only or signed-in, fix the signed-in ones to use real ids, and list what stays. Same method as WP-7 step 3.
+
+**Done (V2.99.109).** `'SITE_A'` stays everywhere: signed in it is the local key bound to the active incident, so no use of it shows or sends a wrong site. `'PLT-A'` as a local default stays too (`patientPlatoonId()` uses the real unit when signed in). What did leak was people and platoons:
+- the PC's "כוחות" tab and drill-down listed two invented medics as his own; now the real medics of his company, with a note that the number of casualties per medic is not on the server (WP-27b);
+- the CC was offered an invented doctor and paramedic as "זמין לשיוך"; now the real ones, availability "לא ידועה";
+- "הקצה חובש" moved the first casualty on the phone to an invented medic; signed in it now opens the real assignment to the incident;
+- a medic's reinforcement request and treatments carried an invented medic's name to other phones; now the account's name;
+- medic counts behind the load index, the logistics officer's name, the PC's title on the full command screen, and the RCC's first report, which required choosing a demo platoon.
+`scripts/browser_signed_in_no_demo_names_test.js` scans nine roles' screens. Names already stored in old events stay as they are.
 
 ---
 
@@ -978,7 +988,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | Tourniquet time from the body | P1 | Done (V2.99.72): `database/080` + `081` live, `sync-log` v17 live, checked 2026-11-17 (WP-20) | #128 | owner 2026-11-08: sweep asks "הונח עכשיו / היה על הפצוע"; enter / correct the time written on the body (all medical roles and admin, history kept); 5 min tolerance, 5-60 min later asks (type again / yesterday / no time), over 12 h asks; passed levels silent on every phone and the server; no time = nobody converts; admin converts with the physician's limits |
 | WP-19 Stock movements reach the server | P1 | Client done (V2.99.73), no SQL; database check rolled back 2026-11-18; real-phone push pending (owner) | this PR | every stock event has a uuid patient or none; New Patient form stock sent after the create, net; abandoned form sent with no patient; bag per user, kept over new patients and reloads, below 0 allowed, "התיק חודש" (owner 2026-11-18) |
 | WP-20 Finish #128, apply 079-081 | P1 | Done: 079, 080, 081 and `sync-log` v17 live, checked 2026-11-17 | #128 | 100-minute check on a real tourniquet runs in WP-21 |
-| WP-21 Live two-phone run | P1 | Not started | | WP-0 part 2 plus WP-17/18/19, D1 offline, WP-10 install, T6 |
+| WP-21 Live two-phone run | P1 | Prepared 2026-12-24, **not run**: checklist and read-only queries in `.claude/skills/c5-drill-run/` | this PR | live on 2026-12-24: no clinical event has arrived since 2026-10-25's incidents, `inventory_ledger_v12` is empty, and apart from the August tests every event came from an admin account |
 | WP-22 Open sync rejections | P2 | Done 2026-11-19: 55 closed with reasons (8 test data, 47 not recoverable), 0 open, rows kept | this PR | all in closed incidents, so admin only; stored copies removed by the nightly privacy job |
 | WP-23 Injury time editable | P2 | Done in this PR (V2.99.81, `database/088`); `088` applied live (objects checked 2026-11-20, not in the migration list) | this PR | owner 2026-10-23 and 2026-11-18: CC may not edit; watchdog rows, MIST and stored report follow the injury time; newest entry by phone time wins; `handover-consume` v3 deployed 2026-12-10, overwritten by an older v4 42 s later; v5 redeployed 2026-12-12 |
 | WP-24 Command cancels a resupply request | P2 | Done (V2.99.75): `083` + `084` applied live by the owner (objects checked 2026-11-20, not in the migration list); `SUPPLY_REQUEST_CANCELLED` in deployed `sync-log` (v20 and v21); rolled-back live check passed 2026-11-20; live phone check pending | #133 | rescoped 2026-11-18: CC holds no stock, so no "fulfilled by company"; medic's escalation stays with the PC; cancel with a reason (cc/chamal/admin while open, PC before escalation); direct writes to `supply_requests` closed |
@@ -992,9 +1002,9 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-31 MARCH completion + hands-on PC | P2 | Done V2.99.98 (owner criteria 2026-11-23, follow-ups 2026-11-25 / 2026-11-26), awaiting merge | #163 | B2 |
 | WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Open: waiting time in the stored report | #141 | WP-18 remainder |
 | WP-33 CC all-incidents alert rule | P3 | Done (V2.99.76), no SQL | this PR | owner 2026-11-18: one line per incident; a red patient counts until a vehicle takes them; "פצוע אדום" no longer fires after a vehicle took the patient |
-| WP-34 Test gaps | P3 | Not started | | AAR screen test, analytics pytest in CI |
-| WP-35 Record what is applied live | P3 | Started: `081`-`092` checked 2026-11-20/21 (all applied; only `085`, `090`, `091` listed); `004`-`080` left | | read-only |
-| WP-36 Demo constants | P3 | Not started | | `SITE_A` x60, `PLT-A` x25 |
+| WP-34 Test gaps | P3 | Done in this PR: `scripts/browser_aar_screen_test.js`, CI job `analytics-tests` (98 tests) | this PR | |
+| WP-35 Record what is applied live | P3 | Done 2026-12-24, read-only: `004`-`105` all applied, every live function equals its newest repo definition | this PR | [LIVE_SCHEMA_STATUS.md](LIVE_SCHEMA_STATUS.md) |
+| WP-36 Demo constants | P3 | Done in this PR (V2.99.109), no SQL | this PR | `SITE_A` is the active incident's local key, not a leak; demo people and platoons were: see the section |
 | WP-37 Unlink tombstone | P3 | Not started | | `database/069` known limit |
 | WP-39 Evacuation point = נאפ"ל | P2 | Done (V2.99.77), no SQL | this PR | owner 2026-11-18; reverses WP-18's "נקודת פינוי"; one per site |
 | WP-40 30 min at the נאפ"ל alert | P2 | Done (V2.99.78), no SQL | this PR | owner 2026-11-18/19: PC + CC, every colour but black, from the send, 30 warn / 60 critical |
