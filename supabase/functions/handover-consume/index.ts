@@ -184,8 +184,12 @@ Deno.serve(async (req: Request) => {
            // injury_time_source (owner 2026-11-29, phones from PR #164 on): 'event_time' is the registration
            // only, a lower limit, so the page says the injury time is unknown. Older phones send no
            // source and keep the "(משוערת)" mark.
+           // 'site_open' (owner 2026-12-11, V2.99.102): no incident time, the site's opening (a medic's
+           // first arrival) is the lower limit; the page says so instead of presenting it as an estimate.
            mist.injury_time_source === "event_time"
              ? `לא ידועה (נרשם ${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))})`
+             : mist.injury_time_source === "site_open"
+             ? `לא ידועה (המוקד נפתח ${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))}, לפחות מאז)`
              : `${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))}${String(mist.injury_time_estimated) === "true" ? " (משוערת)" : ""}`
          }<br>` : ""}
          מנגנון: ${escapeHtml(mist.mechanism ?? "—")}<br>
