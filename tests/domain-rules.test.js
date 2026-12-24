@@ -149,7 +149,23 @@ assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, cr
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 25 }), "HIGH");
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 40 }), null);
 
-assert.equal(rules.computeMstartTriage({ rr: 0 }), "black");
+// MSTART black only after the airway was opened (owner 2026-11-28/29). A rate of 0 without a
+// recorded airway opening is red ("open the airway and recheck"), never an automatic black.
+assert.equal(rules.computeMstartTriage({ rr: 0 }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: false }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: "yes" }), "red"); // only a real true counts
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true }), "black");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true, bp_estimate: "radial", avpu: "A" }), "black");
+assert.equal(rules.computeMstartTriage({ rr: null, airwayOpened: true }), "yellow"); // not counted is not apnoea
+{
+  const s0 = rules.suggestMstartTriage({ vitals: { rr: 0 } });
+  assert.equal(s0.triage, "red");
+  assert.match(s0.reason, /פתח נתיב אוויר/);
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, airwayOpened: true } }).triage, "black");
+  // Children: no JumpSTART rescue breaths (owner 2026-11-29), same rule as adults.
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5 } }).triage, "red");
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5, airwayOpened: true } }).triage, "black");
+}
 assert.equal(rules.computeMstartTriage({ rr: 34, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
@@ -184,7 +200,45 @@ assert.equal(
   rules.suggestedSweepColor({ breathing: "no", airwayOpened: true, breathingAfterAirway: "yes" }),
   "red",
 );
-assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "black");
+// JumpSTART breathing bands for children under 8 (owner 2026-11-29): red below 15 or above 45.
+{
+  const okVitals = { bp_estimate: "radial", avpu: "A", spo2: 98 };
+  const child = { patientAge: 6 };
+  const adult = { patientAge: 30 };
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, child), "red");    // slow for a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, adult), "green"); // fine for an adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 14 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 15 }, child), "green"); // edge: 15 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, child), "green"); // normal toddler rate
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, adult), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 45 }, child), "green"); // edge: 45 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 46 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAgeGroup: "pediatric" }), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8 }), "green"); // 8 = adult (cutoff)
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "green");         // no patient = adult bands
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 7 }), "red");    // 7: child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 9 }), "green");  // 9: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 0, patientAgeGroup: "pediatric" }), "red"); // infant
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc" }), "green"); // unreadable age: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc", patientAgeGroup: "pediatric" }), "red");
+  // the existing isPediatricPatient rule: a stated pediatric group or an age under 8 makes a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 5, patientAgeGroup: "adult" }), "red");
+  for (const [rr, want] of [[14, "red"], [15, "green"], [45, "green"], [46, "red"]]) {
+    assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr }, patient: child }).triage, want, `suggest child rr ${rr}`);
+  }
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 0 }, child), "red");      // apnoea: same airway rule
+  const s = rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: child });
+  assert.equal(s.triage, "red");
+  assert.ok(s.reasons.some((r) => r.includes("ילד: 15-45")), `child reason names the band (got ${JSON.stringify(s.reasons)})`);
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: adult }).triage, "green");
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: child }).triage, "green"); // normal toddler rate
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: adult }).triage, "red");
+}
+
+// Breathing with no palpable pulse is profound shock or a missed pulse: red, never black (owner 2026-11-28).
+assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "red");
+assert.equal(rules.suggestedSweepColor({ perfusion: "absent" }), "red"); // breathing not yet checked
+assert.equal(rules.suggestedSweepColor({ breathing: "unsure", perfusion: "absent" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "carotid_only" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_weak" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_strong", avpu: "V" }), "red");
@@ -222,6 +276,51 @@ assert.deepEqual(rules.detectDeterioration({ rr: 13 }, { rr: 21 }), ["⬆ נשי
 assert.deepEqual(rules.detectDeterioration({ rr: 28 }, { rr: 18 }), []);   // falling is not this flag
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: null }), []); // not counted this time
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // apnoea -> breathing: MSTART's call
+// Rising rate for children under 8 (owner 2026-12-11): the same rise of 8, ending above the top of
+// normal for the age (PALS 2015): infant 46 (54 capped at the red line), 1-2 y 38, 3-5 y 29, 6-7 y 26,
+// no age 26. Adults unchanged (21).
+{
+  const ped = (age, band) => ({ patientAgeGroup: "pediatric", patientAgeBand: band, patientAge: age });
+  assert.equal(rules.rrRiseFloor(ped(1, "infant")), 38);          // infant band default age 1: the age decides, as on other phones
+  assert.equal(rules.rrRiseFloor(ped(3, "infant")), 29);          // infant band, slider moved to 3
+  assert.equal(rules.rrRiseFloor(ped(null, "infant")), 46);       // infant band, no age at all
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 0 }), 46); // age 0 from another phone
+  assert.equal(rules.rrRiseFloor(ped(0, "child")), 46);           // slider at 0
+  assert.equal(rules.rrRiseFloor(ped(1, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(2, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(3, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(5, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(6, "child")), 26);
+  assert.equal(rules.rrRiseFloor(ped(7, "child")), 26);           // also the child band's default
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 1 }), 38); // another phone: more sensitive
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric" }), 26);               // no age
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: "abc" }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: -1 }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAge: 30 }), 21);
+  assert.equal(rules.rrRiseFloor({ patientAge: 8 }), 21);          // 8 = adult
+  assert.equal(rules.rrRiseFloor(undefined), 21);
+  const kid = ped(7, "child"), toddler = ped(2, "child"), preschool = ped(4, "child"), baby = ped(0, "infant");
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 26 }, kid), ["⬆ נשימות 18→26"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 29 }, kid), ["⬆ נשימות 18→29"]); // the case 12/32 missed
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 25 }, kid), []);   // +7
+  assert.deepEqual(rules.detectDeterioration({ rr: 17 }, { rr: 25 }, kid), []);   // ends at 25, still normal
+  assert.deepEqual(rules.detectDeterioration({ rr: 22 }, { rr: 30 }, preschool), ["⬆ נשימות 22→30"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 28 }, preschool), []); // top of normal at 3-5
+  assert.deepEqual(rules.detectDeterioration({ rr: 26 }, { rr: 36 }, toddler), []);   // normal toddler
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 38 }, toddler), ["⬆ נשימות 30→38"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 40 }, baby), []);      // crying infant
+  assert.deepEqual(rules.detectDeterioration({ rr: 38 }, { rr: 46 }, baby), ["⬆ נשימות 38→46"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);          // adult unchanged
+  assert.deepEqual(rules.detectDeterioration({ rr: 12 }, { rr: 20 }, { patientAge: 30 }), []);      // adult ends at 20
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 0 }, kid), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+}
+
+// WP-48: a newly counted rate of 0 is a deterioration (it no longer suggests black by itself).
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]); // still apnoeic: flag again
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
+assert.equal(rules.computeMstartTriage({ rr: 1, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 
 // FINAL_PATIENT_STATUSES / canChangePatientStatus: once a patient reaches deceased,
 // handed_over, evacuated, closed, or self_evacuated, mutation sites (handover, manual

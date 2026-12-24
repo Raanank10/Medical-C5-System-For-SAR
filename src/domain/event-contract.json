@@ -75,7 +75,8 @@
     "MSTART_SWEEP_COMPLETED",
     "SUPPLY_REQUEST_CANCELLED",
     "INCIDENT_TYPE_SET_BY_MEDIC",
-    "INCIDENT_TYPE_MISMATCH_REPORTED"
+    "INCIDENT_TYPE_MISMATCH_REPORTED",
+    "PATIENT_AGE_RECORDED"
   ],
   "server_writes": {
     "_about": "Synced types the phone never writes because a server RPC writes them (database/038, 040, 053, 064, 067). Each must also be in 'synced'. WP-28.",
