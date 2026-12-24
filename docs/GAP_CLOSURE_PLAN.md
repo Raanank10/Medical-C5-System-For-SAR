@@ -929,7 +929,7 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 4. A strip at the top of the role's landing screen, never a modal: one tap closes it ("הבנתי", at least 48 px), the screen under it stays usable, and it waits while a tourniquet banner or a critical alert is up.
 5. One "ⓘ התפקיד שלי" chip on every role screen (the `toggleRccResponsibilities()` pattern): it reopens the intro and the full "האחריות שלי" list; that list leaves the top of the generic dashboards. For PC, CC, RPC and RCC the chip also starts the tour, under the same rule (the server said within 2 minutes that no incident is open, drafts included); otherwise it shows the intro and the list, no tour button. It replaces the tour buttons on the incident picker and the all-incidents views rather than adding a second entry point (to confirm with the owner when WP-45 starts).
 
-**Verify.** New `scripts/browser_role_intro_test.js`: shown once per role, shown again after a version bump, reopened from the chip, not shown over an active tourniquet banner, never covers the FAB or bottom bar; `browser_mobile_layout_test.js` passes at both sizes; no raw key on screen. Real check in the field usability sessions (T1): does a first-time medic finish the first patient without asking how?
+**Verify.** New `scripts/browser_role_intro_test.js`: shown once per role, shown again after a version bump, reopened from the chip, not shown over an active tourniquet banner, never covers the bottom bar or the sweep's pinned red next button (the floating FAB was removed 2026-12-24); `browser_mobile_layout_test.js` passes at both sizes; no raw key on screen. Real check in the field usability sessions (T1): does a first-time medic finish the first patient without asking how?
 
 ---
 

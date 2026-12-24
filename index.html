@@ -839,7 +839,7 @@ textarea{resize:vertical;min-height:70px;}
 .toggle-pill-btn{min-height:44px;padding:10px 16px!important;}
 /* ── Phone layout: casualty card, triage banner, floating controls (owner, 2026-10-23) ──
    Checked by scripts/browser_mobile_layout_test.js at 375x812 and 412x915. */
-:root{--top-nav-h:60px;--bottom-bar-h:92px;--fab-h:60px;}
+:root{--top-nav-h:60px;--bottom-bar-h:92px;}
 body.field-mode{--bottom-bar-h:100px;}
 /* Card body: flex children may shrink, long words wrap, nothing grows past the card. */
 .patient-id{white-space:nowrap;flex:0 0 auto;}
@@ -855,9 +855,8 @@ body.field-mode{--bottom-bar-h:100px;}
   .ticket-triage-band{flex-direction:column;align-items:stretch;}
   .ticket-triage-source{align-self:flex-start;}
 }
-/* "+ פצוע | אותו אזור": just above the bottom bar, and the screen reserves room for both. */
-.same-zone-fab{position:fixed;right:16px;bottom:calc(var(--bottom-bar-h) + 12px + env(safe-area-inset-bottom));height:var(--fab-h);background:var(--red);color:#fff;border:none;border-radius:14px;padding:0 20px;font-size:16px;font-weight:900;z-index:150;cursor:pointer;direction:rtl;touch-action:manipulation;box-shadow:0 4px 14px rgba(0,0,0,0.45);}
-#screen-sweep{padding-bottom:calc(var(--bottom-bar-h) + var(--fab-h) + 24px + env(safe-area-inset-bottom));}
+/* The sweep screen reserves room for its bottom bar (the one finish button). */
+#screen-sweep{padding-bottom:calc(var(--bottom-bar-h) + 24px + env(safe-area-inset-bottom));}
 #screen-sweep .flow-content{padding-bottom:18px;}
 /* Any other screen with a bottom bar leaves exactly that bar's measured height (--bar-pad, set by
    watchBottomBars()) so nothing at the end of the page stays under it (owner, 2026-10-23: the
@@ -1074,7 +1073,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99106</div>
+      <div class="demo-kicker">Demo V2.99107</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1172,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99106</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99107</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1182,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99106</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99107</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -1291,7 +1290,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     <button class="demo-mini-btn" onclick="openMedicResupplySheet()" style="display:block;margin:14px auto 0;background:transparent;border-color:var(--border);color:var(--muted)">עוד · חסר ציוד</button>
   </div>
   <div class="bottom-bar">
-    <button class="btn-primary" onclick="completeMstartSweep()" style="background:var(--green)">סיימתי סריקת MSTART באזור הזה</button>
+    <button class="btn-secondary" id="sweep-finish-btn" onclick="confirmFinishSweep()" style="min-height:56px;font-weight:900">סיימתי סריקת MSTART באזור הזה</button>
   </div>
 </div>
 
@@ -2119,6 +2118,17 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     <div class="panic-message" id="panic-confirm-message">נדרש אישור מפורש לפני שינוי מצב קיצון.</div>
     <button class="panic-confirm-btn" id="panic-confirm-btn" onclick="confirmPanicAction()">אשר</button>
     <button class="panic-cancel-btn" onclick="cancelPanicAction()">ביטול</button>
+  </div>
+</div>
+
+<!-- ══════════════════════ FINISH SWEEP MODAL ══ -->
+<!-- The sweep's one finish (owner 2026-12-24): it sends the zone's summary to the PC, so it asks first. -->
+<div class="modal-overlay panic-modal hidden" id="finish-sweep-modal" onclick="if(event.target.id==='finish-sweep-modal') cancelFinishSweep()">
+  <div class="modal-sheet panic-sheet" style="border-color:var(--border);box-shadow:none">
+    <div class="panic-title" style="color:var(--text)" id="finish-sweep-title">לסיים סריקה באזור?</div>
+    <div class="panic-message" id="finish-sweep-message"></div>
+    <button class="panic-confirm-btn" id="finish-sweep-confirm-btn" style="background:var(--accent, #4361ee)" onclick="finishSweepConfirmed()">סיים סריקה ושלח סיכום</button>
+    <button class="panic-cancel-btn" onclick="cancelFinishSweep()">חזור לסריקה</button>
   </div>
 </div>
 
@@ -3806,7 +3816,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.106';
+const APP_VERSION = '2.99.107';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -5417,8 +5427,6 @@ function normalizeTrapStatus(patient){
 }
 let state = freshState();
 let activeSweepPatientId = null;
-let lastSavedZone = null;
-let _fabTimer = null;
 let flowVitals = {...VITALS_BASELINE};
 let counts = {...COUNT_BASELINE};
 // Owner, 2026-10-23: a counter's starting number (20 / 15 s = 80, 8 / 30 s = 16) is only a starting
@@ -10021,7 +10029,6 @@ const TERMINAL_STATUSES = new Set(['deceased','evacuating','evacuated','handed_o
 function goHome(){
   if(guidedTourBlocksNavigation()) return;
   if(currentUser){ openIncidentPicker(); return; }
-  hideSameZoneFab();
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById('screen-demo').classList.add('active');
   const home=document.getElementById('global-home-btn');
@@ -10070,7 +10077,6 @@ function goTo(screen){
   // Leaving the tour's screen would let records be made in the sandbox and silently discarded.
   if(screen!=='role-dashboard' && guidedTourBlocksNavigation()) return;
   setTimeout(renderMedicExtractionBanner,0); // extraction calls follow the screen (medic home in the demo)
-  if(screen!=='sweep') hideSameZoneFab();
   Object.keys(vitalCountdowns||{}).forEach(k=>stopCountTimer(k, false));
   if(screen==='step5') projectPatientStatus('observing','VITALS_RECORDED');
   if(screen==='step6') syncComputedStatusDisplay();
@@ -10496,7 +10502,6 @@ function updateZoneContextBar(){
         <button class="demo-mini-btn" onclick="promptZoneUpdate()">שנה אזור</button>
         <button class="demo-mini-btn" onclick="startNewCasualtyInCurrentContext()">פצוע נוסף באזור הזה</button>
         ${canRecordTreatments()?`<button class="demo-mini-btn" data-full-form onclick="guardedNewPatient('extended')">פצוע חדש - טופס מלא</button>`:''}
-        <button class="demo-mini-btn" onclick="completeMstartSweep()">סיים סריקה באזור הזה</button>
       </div>
     </div>`;
 }
@@ -10762,9 +10767,7 @@ function continueSweepAfterBlack(action){
   const p=activeSweepPatient(); if(!p) return;
   p.mstart.blackContinuationOpen=false;
   saveDemoState();
-  if(action==='finish') return completeMstartSweep();
-  closeSweepMarker();
-  startSweepCasualtyMarker();
+  saveAndNextSweepCasualty();
 }
 function dismissBlackContinuation(){
   const p=activeSweepPatient(); if(!p) return;
@@ -11319,37 +11322,47 @@ function renderSweepTourniquetCard(tq){
 }
 function hideTourniquetLimbModal(){ document.getElementById('tourniquet-limb-modal')?.classList.add('hidden'); }
 function closeTourniquetLimbModal(e){ if(e.target.id==='tourniquet-limb-modal') hideTourniquetLimbModal(); }
-function hideSameZoneFab(){
-  const fab=document.getElementById('same-zone-fab');
-  if(fab) fab.style.display='none';
-  clearTimeout(_fabTimer);
-}
-// The sweep screen's one "add casualty" button (owner, 2026-10-23): always up on the sweep screen,
-// for whoever runs the sweep (a pc can too), hidden everywhere else by goTo()/goHome().
-function showSameZoneFab(zoneLabelText){
-  if(activeScreenId()!=='sweep') return;
-  let fab=document.getElementById('same-zone-fab');
-  if(!fab){
-    fab=document.createElement('button');
-    fab.id='same-zone-fab';
-    fab.className='same-zone-fab'; // position and size in CSS, sized with the bottom bar it sits on
-    fab.onclick=()=>{
-      if(activeScreenId()!=='sweep'){ fab.style.display='none'; return; }
-      startSweepCasualtyMarker();
-    };
-    document.body.appendChild(fab);
-  }
-  fab.textContent='+ פצוע | אותו אזור';
-  fab.style.display='block';
-  clearTimeout(_fabTimer);
-}
 function closeSweepMarker(){
-  const p=activeSweepPatient();
   activeSweepPatientId=null;
   saveDemoState();
   renderMstartSweep();
-  lastSavedZone=p?.zone || siteData.currentZone || siteData.name || 'אותו מוקד';
-  showSameZoneFab(lastSavedZone);
+}
+// "שמור ועבור לפצוע הבא באזור" (owner 2026-12-24): one tap closes this card and opens the next
+// casualty in the same zone. Every sweep tap is already saved; this only moves on. After the last
+// casualty the medic presses the finish button instead, so no empty casualty is created.
+function saveAndNextSweepCasualty(){
+  closeSweepMarker();
+  startSweepCasualtyMarker();
+}
+// The sweep's one finish button asks first: it sends the zone's summary to the PC and leaves the
+// screen. An open card with no colour, or with nothing marked, is named in the question.
+function sweepMarkerUntouched(p){
+  const m=p?.mstart||{};
+  return !['walking','breathing','perfusion','avpu','trapped','massiveBleeding','color','breathingAfterAirway','ageBand'].some(k=>m[k]!==undefined && m[k]!==null && m[k]!=='')
+    && m.airwayOpened!==true && !(p?.lifeSavingTreatments||[]).length && !activeTourniquets(p||{}).length;
+}
+function confirmFinishSweep(){
+  ensureSiteReadiness();
+  const list=sweepPatientsForCurrentZone();
+  const c=sweepCounts(list);
+  const open=activeSweepPatient();
+  const msg=document.getElementById('finish-sweep-message');
+  const title=document.getElementById('finish-sweep-title');
+  if(title) title.textContent=`לסיים סריקה באזור ${zoneLabel()}?`;
+  const warn=[];
+  if(open && sweepMarkerUntouched(open)) warn.push(`${escAttr(open.visualId||open.id)} נפתח ולא סומן בו דבר — יישלח כפצוע`);
+  else if(open && ['pending','unknown',null,undefined].includes(open.triage)) warn.push(`${escAttr(open.visualId||open.id)} עדיין ללא צבע מיון`);
+  if(msg) msg.innerHTML=(c.total
+    ? `סומנו ${c.total} פצועים: ${c.red} אדום · ${c.yellow} צהוב · ${c.green} ירוק · ${c.black} שחור<br>${c.trapped} לכודים / לא ניידים · ${c.tourniquets} חסמים`
+    : 'לא נמצאו פצועים באזור')
+    + warn.map(w=>`<div class="sweep-warning" style="margin-top:10px">⚠ ${w}</div>`).join('')
+    + '<div style="font-size:13px;color:var(--muted);margin-top:8px">הסיכום יישלח לחוג״ד.</div>';
+  document.getElementById('finish-sweep-modal')?.classList.remove('hidden');
+}
+function cancelFinishSweep(){ document.getElementById('finish-sweep-modal')?.classList.add('hidden'); }
+function finishSweepConfirmed(){
+  cancelFinishSweep();
+  completeMstartSweep();
 }
 function completeMstartSweep(){
   ensureSiteReadiness();
@@ -11395,7 +11408,6 @@ function completeMstartSweep(){
 }
 function renderMstartSweep(){
   ensureSiteReadiness();
-  showSameZoneFab();
   const clock=document.getElementById('sweep-clock'); if(clock) clock.textContent=nowT();
   const title=document.getElementById('sweep-context-title'); if(title) title.textContent=medicOperationalTopLine();
   const bar=document.getElementById('sweep-zone-bar');
@@ -11403,8 +11415,7 @@ function renderMstartSweep(){
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px">
       <div style="font-size:12px;color:var(--muted)">מוקד: ${siteData.address||siteData.name||'לא מוגדר'} · אזור: ${zoneLabel()} · חובש: ${currentMedicName()}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-        <button class="demo-mini-btn" onclick="promptZoneUpdate()">שנה אזור</button>
-        <button class="demo-mini-btn" onclick="completeMstartSweep()">סיים סריקה באזור הזה</button>
+        <button class="demo-mini-btn" style="grid-column:1 / -1" onclick="promptZoneUpdate()">שנה אזור</button>
       </div>
     </div>`;
   const c=sweepCounts();
@@ -11431,7 +11442,7 @@ function renderMstartSweep(){
           <div class="next-action-box">פעולה: ${nextActionForPatient(x,'medic')}</div>
         </div>
       </div>`).join('');
-    card.innerHTML=roleSection('סומנו באזור הזה', rows || roleRow('אין פצועים מסומנים באזור','לחץ "+ פצוע | אותו אזור" כדי להתחיל. אין צורך בשם, תעודה או מדדים מלאים בשלב הסריקה.'));
+    card.innerHTML=`<button class="btn-primary" id="sweep-add-casualty-btn" onclick="startSweepCasualtyMarker()" style="background:var(--red);font-size:18px;min-height:64px;margin-bottom:12px">סמן פצוע באזור</button>`+roleSection('סומנו באזור הזה', rows || roleRow('אין פצועים מסומנים באזור','לחץ "סמן פצוע באזור" כדי להתחיל. אין צורך בשם, תעודה או מדדים מלאים בשלב הסריקה.'));
     return;
   }
   const m=p.mstart||{};
@@ -11492,8 +11503,7 @@ function renderMstartSweep(){
       <div style="font-size:13px;margin-top:6px">${p.visualId||p.id} סומן כחשד לנפטר / לא בר הצלה. נפתחה בקשה לא דחופה לרופא לקביעת מוות רשמית.</div>
       <div style="font-size:12px;color:#ccc;margin-top:6px">סימון חובש אינו קביעת מוות רשמית.</div>
       <div class="tap-grid tap-grid-2" style="margin-top:10px">
-        <button class="tap-btn triage-green" onclick="continueSweepAfterBlack('next')">פצוע הבא</button>
-        <button class="tap-btn triage-black" onclick="continueSweepAfterBlack('finish')">סיים סריקת MSTART</button>
+        <button class="tap-btn triage-red" style="grid-column:1 / -1" onclick="continueSweepAfterBlack('next')">שמור ועבור לפצוע הבא באזור</button>
         <button class="tap-btn" onclick="dismissBlackContinuation()">חזור לכרטיס</button>
         <button class="tap-btn" onclick="cancelSuspectedNotSalvageable()">בטל סימון</button>
       </div>
@@ -11564,9 +11574,8 @@ function renderMstartSweep(){
         <div class="role-row-sub" style="margin-top:10px">לא נדרש להשלמת סריקת MSTART. יושלם בשלב המעקב.</div>
       </details>
       ${triageControlBlock}
-      <div style="display:grid;grid-template-columns:65fr 35fr;gap:8px;margin-top:14px;position:sticky;bottom:78px;z-index:16">
-        <button class="btn-primary" onclick="closeSweepMarker()" style="background:var(--green);font-size:18px;min-height:64px">פצוע הבא</button>
-        <button class="btn-secondary" onclick="completeMstartSweep()" style="min-height:64px">סיים סריקה</button>
+      <div style="margin-top:14px;position:sticky;bottom:78px;z-index:16">
+        <button class="btn-primary" id="sweep-next-btn" onclick="saveAndNextSweepCasualty()" style="background:var(--red);font-size:18px;min-height:64px">שמור ועבור לפצוע הבא באזור</button>
       </div>
     </div>`;
 }
@@ -18045,7 +18054,6 @@ function deactivateIncidentContext(){
   renderIncidentContext();
 }
 function openIncidentPicker(){
-  hideSameZoneFab();
   goTo('incident-picker');
   renderIncidentPicker();
   refreshIncidentPicker();
