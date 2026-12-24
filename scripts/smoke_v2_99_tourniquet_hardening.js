@@ -45,7 +45,8 @@ for (const file of files) {
   assert(html.includes('function assignReinforcementRequest(') && html.includes('function fulfillReinforcementRequest('), `${rel}: reinforcement actions must be named functions`);
   // Since 2026-10-23 the FAB is the sweep screen's one add-casualty button, for any role running
   // the sweep; it is still never shown off the sweep screen.
-  assert(html.includes('function showSameZoneFab(') && html.includes("if(activeScreenId()!=='sweep') return;") && html.includes("if(screen!=='sweep') hideSameZoneFab();"), `${rel}: same-zone FAB must be guarded to the sweep screen`);
+  // owner 2026-12-24: the floating same-zone button was removed; the sweep adds casualties from the page.
+  assert(!html.includes('function showSameZoneFab(') && html.includes('id="sweep-add-casualty-btn"'), `${rel}: the sweep adds a casualty from an in-page button, not a floating one`);
   assert(html.includes("hemorrhageControl:{status:'unknown',lastCheckedAt:null,sourceTourniquetId:null,note:''}"), `${rel}: marker hemorrhage control default missing`);
   assert(html.includes('function ensureHemorrhageControl('), `${rel}: hemorrhage control normalizer missing`);
   assert(html.includes('function refreshHemorrhageControl('), `${rel}: hemorrhage control refresh missing`);
@@ -67,7 +68,7 @@ for (const file of files) {
   assert(html.includes("const longestTqMinutes=Math.max(0,...patients.map"), `${rel}: AAR longest timer spread guard missing`);
   assert(html.includes('function confirmSuspectedNotSalvageable('), `${rel}: black flow removed`);
   assert(html.includes("continueSweepAfterBlack('next')"), `${rel}: black next action removed`);
-  assert(html.includes("continueSweepAfterBlack('finish')"), `${rel}: black finish action removed`);
+  assert(!html.includes("continueSweepAfterBlack('finish')"), `${rel}: one finish button only (owner 2026-12-24)`);
   assert(html.includes('function startNewPatient('), `${rel}: legacy fallback removed`);
 
   console.log(`${rel}: V2.9916 TQ hardening static smoke passed`);
