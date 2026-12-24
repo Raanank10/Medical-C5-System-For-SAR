@@ -112,19 +112,21 @@ Visual requirements:
 
 ## Black Triage Fast Exit
 
-Black/expectant triage must not force the medic through vitals, interventions, or medical handover forms.
+Black triage must not force the medic through vitals, interventions, or medical handover forms.
+
+Black means deceased: a casualty who does not breathe after the airway was opened (MSTART, owner 2026-11-28/29, WP-48). Expectant is not black. A breathing casualty with no palpable pulse is red, never black; a counted rate of 0 with no recorded airway opening is red ("פתח נתיב אוויר ובדוק שוב"), and the full form's first screen asks for the airway recheck before black. In the sweep, MSTART's black stays a suggestion: the casualty is shown and synced as red until "אשר חשד" passes 2/2. No rescue breaths, no CPR at the site.
 
 When Black is selected:
 
-- require a large double-confirmation target before routing to summary
-- set tactical status to deceased/expectant
+- require the same 2/2 double confirmation on every path (`confirmBlackTwice`: sweep "אשר חשד", sweep override, patient-screen override, the full form's first screen, the patient flow); cancel leaves colour and status unchanged
+- set tactical status to deceased
 - clear full-assessment debt
 - write a lightweight local `PATIENT_TRIAGED_EXPECTANT` event
 - avoid empty vitals or treatment payloads
 
 ## Pediatric Medication Guardrail
 
-For children under age 8, the UI must not require exact weight before treatment. Use age group or age estimate locally, warn on adult-range doses, require double confirmation, and write override metadata into the event payload. The save action still completes locally; risk is escalated through watchdog alerts and AAR review. The age group chosen in the full form reaches the server (V2.99.84, `database/093`), so every other phone and command shows the casualty as a child and applies the same pediatric guard; casualties added by the sweep carry no age (the sweep does not ask for it), so other phones still show them as adults.
+For children under age 8, the UI must not require exact weight before treatment. Use age group or age estimate locally, warn on adult-range doses, require double confirmation, and write override metadata into the event payload. The save action still completes locally; risk is escalated through watchdog alerts and AAR review. The age group chosen in the full form reaches the server (V2.99.84, `database/093`), so every other phone and command shows the casualty as a child and applies the same pediatric guard; the sweep asks the age (מבוגר / ילד / תינוק, owner 2026-12-10) and applies the child bands on that phone, but the server does not learn it yet (it reads the age only from the create event, which the sweep sends on its first tap), so other phones still show a sweep child as an adult.
 
 ## Patient Detail Order (V2.99.65)
 
@@ -150,7 +152,7 @@ The timer must stay visible in:
 - commander row
 - AAR / incident summary
 
-The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses.
+The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (breathing at risk: adult below 10 or above 30, child below 15 or above 45, the same on both since `database/103` / `104`, WP-48).
 
 The timer is not passive history. It is an active risk clock.
 

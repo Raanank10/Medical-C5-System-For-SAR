@@ -69,6 +69,8 @@ const CLINICAL_EVENTS = [
   // Arrival at the site's evacuation point (database/076-077, WP-18): the same roles that set
   // status 'evacuating'.
   "PATIENT_EVAC_POINT_ARRIVED",
+  // The MSTART sweep's age buttons (database/103, WP-48): the server sets is_pediatric from it.
+  "PATIENT_AGE_RECORDED",
 ];
 const FIRST_RESPONDER_EVENTS = ["FIRST_RESPONDER_REPORT"];
 // Event types that create a new patients row on first sight (idempotent — see handlePush).
