@@ -362,6 +362,7 @@ async function immediateScreenAirwayRecheck(browser) {
     notBreathingBtn().click();
     out.aTriage = immediateTriageFromState();
     out.aPrompt = !!document.getElementById('immediate-airway-prompt');
+    out.aRedButton = notBreathingBtn().classList.contains('triage-red') && !notBreathingBtn().classList.contains('triage-black');
     out.aSave = saveLabel();
     // AW tapped alone: still not breathing, still red, prompt stays
     document.querySelector('#immediate-actions-grid [onclick*="\'airway\'"]').click();
@@ -418,6 +419,7 @@ async function immediateScreenAirwayRecheck(browser) {
   });
   assert(r.aTriage === 'red', `"לא נושם" before the airway is opened must be red (got ${r.aTriage})`);
   assert(r.aPrompt, '"לא נושם" must ask to open the airway and recheck');
+  assert(r.aRedButton, 'the immediate screen\'s "לא נושם" button is red, not black (owner 2026-12-24)');
   assert(!r.aSave.includes('שחור'), `the save button must not offer black before the recheck (got "${r.aSave}")`);
   assert(r.awBreathing === false && r.awTriage === 'red' && r.awPrompt, `AW alone must not decide breathing (got breathing=${r.awBreathing}, ${r.awTriage}, prompt=${r.awPrompt})`);
   assert(r.bTriage === 'black', `not breathing after the airway was opened must be black (got ${r.bTriage})`);
