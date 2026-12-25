@@ -104,8 +104,10 @@ begin
     if v.evac_point_cleared_at is not null and v.evac_point_cleared_at >= v_at then
       return new;
     end if;
-    -- A medical role that marks the arrival is there; the rescue chain says whether a medic is.
-    v_medic := new.actor_role::text in ('medic', 'paramedic', 'physician', 'pc', 'admin')
+    -- A medic, paramedic or physician who marks the arrival is there. The rescue chain and the PC say
+    -- whether a medic is (owner 2026-12-25); a PC phone from before that question says nothing: counted.
+    v_medic := new.actor_role::text in ('medic', 'paramedic', 'physician')
+               or (new.actor_role::text in ('pc', 'admin') and coalesce(new.payload_json->>'medic_present', 'true') = 'true')
                or coalesce(new.payload_json->>'medic_present', '') = 'true';
     v_dest := new.payload_json->>'place';
     update patients
@@ -219,3 +221,139 @@ end;
 $function$;
 revoke all on function public.get_patient_transit(uuid) from public, anon;
 grant execute on function public.get_patient_transit(uuid) to authenticated;
+
+-- 5. A medic for the evacuation point (owner 2026-12-25): the PC sends one when the first patient leaves
+--    for it. A MEDICAL_REINFORCEMENT_REQUESTED with resourceType 'evac_point_medic' is a row in
+--    medical_resource_requests, beside 052 / 087 / 094, whose functions are not changed (052 ignores the
+--    resource). The medic who was sent answers with MEDICAL_REINFORCEMENT_STATUS_UPDATED: 'arrived' or
+--    'denied'. No new event type, no policy change; get_evac_point_medic() is the only new way to read it.
+alter table medical_resource_requests
+  add column if not exists assigned_to uuid references profiles(id) on delete set null;
+
+create or replace function app.project_evac_point_medic()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  v_role text;
+  v_name text;
+  v_to uuid;
+  v_client_id text := left(coalesce(new.payload_json->>'id', new.payload_json->>'request_id'), 80);
+  v_status text;
+  v_at timestamptz := least(new.local_timestamp, now());
+  v_uuid constant text := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+begin
+  if new.incident_id is null then
+    return new;
+  end if;
+  -- The role from profiles, never from the event (as 052).
+  select p.role::text, p.display_name into v_role, v_name from profiles p where p.id = new.actor_id and p.is_active;
+
+  if new.type::text = 'MEDICAL_REINFORCEMENT_REQUESTED' then
+    if coalesce(new.payload_json->>'resourceType', '') <> 'evac_point_medic' or v_client_id is null
+       or coalesce(v_role, '') not in ('pc', 'cc', 'admin') then
+      return new;
+    end if;
+    -- Sent to someone: an active medic / paramedic working in this incident. Without a name the PC
+    -- says a medic is already there: it closes the reminder and proves nothing.
+    if new.payload_json->>'assignedTo' is not null then
+      if lower(new.payload_json->>'assignedTo') !~ v_uuid then
+        return new;
+      end if;
+      select p.id into v_to
+        from profiles p
+        join incident_memberships m on m.profile_id = p.id and m.incident_id = new.incident_id and m.read_only_since is null
+       where p.id = (new.payload_json->>'assignedTo')::uuid and p.is_active and p.role::text in ('medic', 'paramedic');
+      if v_to is null then
+        return new;
+      end if;
+    end if;
+    v_status := case when v_to is null then 'acknowledged' else 'assigned' end;
+    insert into medical_resource_requests (
+      incident_id, request_kind, resource_type, urgency, status, status_history, assigned_to,
+      requested_by, requested_by_name, requested_by_role, requested_at,
+      status_updated_by, status_updated_by_name, status_updated_by_role, status_updated_at,
+      origin_device_id, origin_client_request_id, created_event_id, last_event_id)
+    values (
+      new.incident_id, 'reinforcement', 'evac_point_medic', 'immediate', v_status,
+      jsonb_build_array(jsonb_build_object('status', v_status, 'at', v_at, 'by_name', v_name, 'by_role', v_role, 'event_id', new.id)),
+      v_to, new.actor_id, v_name, v_role::user_role, v_at,
+      new.actor_id, v_name, v_role::user_role, v_at,
+      new.device_id, v_client_id, new.id, new.id)
+    on conflict (origin_device_id, origin_client_request_id) do nothing;
+    -- The newest one counts; an older one nobody answered is closed.
+    update medical_resource_requests r
+       set status = 'cancelled', version = r.version + 1, last_event_id = new.id,
+           status_history = r.status_history || jsonb_build_array(jsonb_build_object(
+             'status', 'cancelled', 'at', v_at, 'by_name', v_name, 'by_role', v_role, 'event_id', new.id, 'reason', 'replaced'))
+     where r.incident_id = new.incident_id and r.resource_type = 'evac_point_medic'
+       and r.status in ('assigned', 'acknowledged')
+       and exists (select 1 from medical_resource_requests n where n.incident_id = r.incident_id
+                    and n.resource_type = 'evac_point_medic' and (n.requested_at, n.id) > (r.requested_at, r.id));
+    return new;
+  end if;
+
+  -- The answer of the medic who was sent. Their own later answer replaces the earlier one; the first
+  -- one counts even if their phone's clock is behind the PC's.
+  v_status := new.payload_json->>'status';
+  if coalesce(v_role, '') not in ('medic', 'paramedic') or coalesce(v_status, '') not in ('arrived', 'denied')
+     or coalesce(lower(new.payload_json->>'server_request_id'), '') !~ v_uuid then
+    return new;
+  end if;
+  update medical_resource_requests r
+     set status = v_status,
+         status_history = r.status_history || jsonb_build_array(jsonb_build_object(
+           'status', v_status, 'at', v_at, 'by_name', v_name, 'by_role', v_role, 'event_id', new.id)),
+         status_updated_by = new.actor_id, status_updated_by_name = v_name, status_updated_by_role = v_role::user_role,
+         status_updated_at = greatest(v_at, r.requested_at), last_event_id = new.id, version = r.version + 1
+   where r.id = (new.payload_json->>'server_request_id')::uuid and r.incident_id = new.incident_id
+     and r.resource_type = 'evac_point_medic' and r.assigned_to = new.actor_id
+     and (r.status = 'assigned' or (r.status in ('arrived', 'denied') and r.status_updated_at <= v_at));
+  return new;
+end;
+$function$;
+revoke execute on function app.project_evac_point_medic() from public, anon, authenticated;
+
+drop trigger if exists trg_project_evac_point_medic on events;
+create trigger trg_project_evac_point_medic
+after insert on events
+for each row
+when (new.type::text in ('MEDICAL_REINFORCEMENT_REQUESTED', 'MEDICAL_REINFORCEMENT_STATUS_UPDATED'))
+execute function app.project_evac_point_medic();
+
+-- The latest one of the incident, for the same roles as get_patient_transit(). Staff names, no patient.
+create or replace function public.get_evac_point_medic(p_incident_id uuid)
+returns table(
+  id uuid,
+  assigned_to uuid,
+  medic_name text,
+  status text,
+  sent_at timestamptz,
+  sent_by_name text,
+  updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $function$
+begin
+  if coalesce(app.current_user_role()::text not in
+       ('medic', 'paramedic', 'physician', 'pc', 'cc', 'chamal', 'rpc', 'rcc', 'admin'), true)
+     or not app.can_read_incident_patients(p_incident_id) then
+    raise exception 'access denied to incident %', p_incident_id using errcode = '42501';
+  end if;
+  return query
+  select r.id, r.assigned_to, left(nullif(btrim(m.display_name), ''), 80), r.status, r.requested_at,
+         left(r.requested_by_name, 80), r.status_updated_at
+    from medical_resource_requests r
+    left join profiles m on m.id = r.assigned_to
+   where r.incident_id = p_incident_id and r.resource_type = 'evac_point_medic'
+   order by r.requested_at desc, r.id desc
+   limit 1;
+end;
+$function$;
+revoke all on function public.get_evac_point_medic(uuid) from public, anon;
+grant execute on function public.get_evac_point_medic(uuid) to authenticated;

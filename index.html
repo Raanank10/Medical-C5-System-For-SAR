@@ -911,6 +911,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="incident-relief-overdue-banner" class="open-alert-banner" role="alert"></div>
 <div id="rcc-evac-banner" class="rcc-evac-banner" role="status" aria-live="polite"></div>
 <div id="medic-extraction-banner" class="rcc-evac-banner medic-extraction-banner" role="alert" aria-live="assertive"></div>
+<div id="evac-medic-banner" class="rcc-evac-banner medic-extraction-banner" role="alert" aria-live="assertive"></div>
 
 <!-- ══════════════════════ PIN GATE (local-storage encryption unlock) ══ -->
 <div id="screen-pin-gate" class="screen active">
@@ -3519,8 +3520,37 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return !!patient && patient.patientStatus === "evacuating" && patient.triage !== "black"
       && patient.transitDestination !== "ambulance"
       && Number.isFinite(clockTime(patient.evacPointArrivedAt))
-      && ["rpc", "rcc"].includes(patient.evacPointArrivedRole)
+      && ["rpc", "rcc", "pc", "admin"].includes(patient.evacPointArrivedRole)
       && !Number.isFinite(clockTime(patient.evacPointMedicAt));
+  }
+
+  // The PC sends a medic to the נאפ״ל when the first patient leaves for it (owner 2026-12-25).
+  // patients: the site's; dispatch: the latest medic sent, {status, sentAt, updatedAt}, or null.
+  // {kind:'send'}: nobody is there and nobody was sent; 5 minutes unanswered it goes to the CC too.
+  // {kind:'sent'}: on the way, not confirmed; overdue after 10 minutes. null: a medic confirmed being
+  // there (or the PC says one is), until a patient arrives after that and finds no medic.
+  const EVAC_MEDIC_ESCALATE_MS = 5 * 60 * 1000;
+  const EVAC_MEDIC_CONFIRM_MS = 10 * 60 * 1000;
+  function evacPointMedicNeed(patients, dispatch, nowMs = Date.now()) {
+    const list = patients || [];
+    const latest = (times) => times.map(clockTime).filter(Number.isFinite).reduce((a, b) => Math.max(a, b), 0);
+    const medicSeen = latest(list.map((p) => p.evacPointMedicAt));
+    const sentAt = clockTime(dispatch?.sentAt), updatedAt = clockTime(dispatch?.updatedAt), status = dispatch?.status;
+    const trips = list.filter((p) => p.patientStatus === "evacuating" && p.triage !== "black" && p.transitDestination !== "ambulance");
+    if (status === "assigned" && !(medicSeen >= sentAt)) {
+      const minutes = Math.max(0, Math.floor((nowMs - sentAt) / 60000));
+      return { kind: "sent", minutes, overdue: trips.length > 0 && nowMs - sentAt >= EVAC_MEDIC_CONFIRM_MS };
+    }
+    const present = Math.max(medicSeen, status === "arrived" ? updatedAt || 0 : 0, status === "acknowledged" ? sentAt || 0 : 0);
+    const alone = trips.filter((p) => evacPointWithoutMedic(p) && clockTime(p.evacPointArrivedAt) > present);
+    const onWay = present ? [] : trips.filter((p) => !Number.isFinite(clockTime(p.evacPointArrivedAt)) && Number.isFinite(clockTime(p.evacSentAt)));
+    const need = [...alone, ...onWay];
+    if (!need.length) return null;
+    const starts = need.map((p) => clockTime(alone.includes(p) && present ? p.evacPointArrivedAt : p.evacSentAt || p.evacPointArrivedAt));
+    // "לא יכול": the PC gets the full time again for the next one.
+    const since = Math.max(Math.min(...starts), status === "denied" ? updatedAt || 0 : 0);
+    return { kind: "send", minutes: Math.max(0, Math.floor((nowMs - since) / 60000)), escalated: nowMs - since >= EVAC_MEDIC_ESCALATE_MS,
+      arrived: alone.length > 0, patientIds: need.map((p) => p.id) };
   }
 
   // Incident clock (owner 2026-11-27): the golden hour of a casualty with no injury time entered
@@ -3730,6 +3760,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     TRANSIT_CRITICAL_MS,
     transitAlert,
     evacPointWithoutMedic,
+    evacPointMedicNeed,
     evacPointWaitAlert,
     incidentClockStartMs,
     goldenHourStartMs,
@@ -4006,6 +4037,7 @@ const ACTION_LABELS = {
   assign_medic:'הקצה חובש',
   request_evac:'הקצה פינוי',
   contact_transit_team:'צור קשר עם הצוות',
+  contact_evac_medic:'צור קשר עם החובש',
   send_medic_evac_point:'שלח חובש לנאפ״ל',
   complete_handover:'השלם מסירת MIST',
   acknowledge:'אשר בטיפול',
@@ -8747,6 +8779,158 @@ function checkTransitIssues(){
   clearTimeout(_rccBannerTimer);
   _rccBannerTimer=setTimeout(dismissRccEvacBanner, 10000);
 }
+// ── A medic for the נאפ״ל (owner 2026-12-25, database/109) ──
+// The PC is responsible for sending one when the first patient leaves for it. C5Rules.evacPointMedicNeed
+// decides; one record per site (siteData.evacPointMedic): the latest medic sent. "Sent" is never
+// "there": the no-medic alert of an arrived patient stays until a medic takes that patient.
+function evacPointMedicOf(siteId='SITE_A'){ return siteData.evacPointMedic?.[siteId]||null; }
+function setEvacPointMedic(siteId, d){ siteData.evacPointMedic={...(siteData.evacPointMedic||{}), [siteId]:d}; }
+function evacPointMedicFromRow(row){
+  if(!row || !row.id) return null;
+  const t=v=>{ const x=Date.parse(v||''); return Number.isFinite(x)?x:null; };
+  return {id:row.id, serverId:row.id, assignedTo:row.assigned_to||null, name:row.medic_name?sanitizeRemoteText(row.medic_name,80):'', status:String(row.status||''),
+    sentAt:t(row.sent_at), byName:row.sent_by_name?sanitizeRemoteText(row.sent_by_name,80):'', updatedAt:t(row.updated_at)};
+}
+async function pullEvacPointMedic(incidentId){
+  if(!currentUser) return;
+  const client=getSupabaseClient(); if(!client) return;
+  let r;
+  try{ r=await client.rpc('get_evac_point_medic', {p_incident_id:incidentId}); }catch(e){ return; }
+  if(r.error || !Array.isArray(r.data)) return;
+  applyEvacPointMedic(r.data[0]||null, INCIDENT_ID_TO_SITE[incidentId]||'SITE_A');
+}
+function applyEvacPointMedic(row, siteId){
+  // This phone's own choice or answer wins until it is pushed.
+  if(getOutbox().some(e=>!e.synced && !e.syncRejected && e.payload_json?.resourceType==='evac_point_medic')) return;
+  const next=evacPointMedicFromRow(row);
+  if(JSON.stringify(next)===JSON.stringify(evacPointMedicOf(siteId))) return;
+  setEvacPointMedic(siteId, next);
+  saveDemoState(); refreshActiveScreenData(); checkEvacPointMedic();
+}
+// Patients as the rule reads them; a trip or a medic this phone does not know yet is left out.
+function evacPointMedicNeedOf(pts, d){
+  return C5Rules.evacPointMedicNeed(pts.map(p=>{
+    const v=transitView(p);
+    if(!v) return {evacPointMedicAt:p.evacPointMedicAt};
+    return medicPresenceWaiting(p) ? {} : {id:p.id, ...v};
+  }), d);
+}
+function evacPointMedicNeedText(need, d){
+  const denied=d?.status==='denied'?`${d.name||'החובש'} לא יכול · `:'';
+  return need.arrived ? `${denied}פצוע בנאפ״ל בלי חובש · שלח חובש` : `${denied}פצוע ראשון בדרך לנאפ״ל · שלח חובש`;
+}
+function evacPointMedicAlertObjects(pts, d, siteId){
+  const need=evacPointMedicNeedOf(pts, d);
+  const base={owner:'pc', escalatesTo:'cc', scope:'site', category:'urgent', siteId};
+  if(need?.kind==='send') return [{...base, id:`evac-medic-needed-${siteId}`, type:'EVAC_POINT_MEDIC_NEEDED', severity:need.escalated?'critical':'high', audience:need.escalated?['pc','cc']:['pc'], escalateAfterMin:need.escalated?0:5, actionRequired:'send_medic_evac_point', title:evacPointMedicNeedText(need, d), detail:`${need.minutes} דק׳ בלי מענה${need.escalated?' · הועבר גם למ״פ רפואה':''}`}];
+  if(need?.kind==='sent' && need.overdue) return [{...base, id:`evac-medic-unconfirmed-${siteId}`, type:'EVAC_POINT_MEDIC_UNCONFIRMED', severity:'high', audience:['pc'], escalatesTo:null, actionRequired:'contact_evac_medic', title:`${d.name||'החובש'} נשלח לנאפ״ל לפני ${need.minutes} דק׳ · לא אישר הגעה`, detail:'צור קשר בקשר או שלח חובש אחר'}];
+  return [];
+}
+// The card above the PC's tabs, the CC's (once it is escalated, or a medic was sent) and the rescue view.
+function evacPointMedicCardHtml(role, onlySite=null){
+  const sites=onlySite ? [onlySite] : currentUser ? ['SITE_A'] : role==='pc' ? pcCompanySites() : allSites.map(s=>s.id).filter(x=>x!=='ALL');
+  const rescue=role==='rpc' || role==='rcc';
+  return sites.map(siteId=>{
+    const d=evacPointMedicOf(siteId), need=evacPointMedicNeedOf(patients.filter(p=>(p.siteId||'SITE_A')===siteId), d);
+    const where=sites.length>1?` · ${escAttr(siteShortName(siteId))}`:'';
+    const card=(color,title,sub,btn='')=>`<div class="role-section" data-evac-medic-card="${escAttr(siteId)}" data-evac-medic-state="${need?need.kind:'there'}" style="border:2px solid var(--${color})"><div style="font-size:17px;font-weight:900;color:var(--${color})">⚕ ${title}${where}</div><div class="role-row-sub" style="font-size:14px;margin-top:4px">${sub}</div>${btn}</div>`;
+    const send=label=>rescue?'':`<button class="btn-primary" data-evac-medic-send="${escAttr(siteId)}" style="background:var(--orange);min-height:56px;margin-top:10px" onclick="openEvacMedicSheet('${escAttr(siteId)}')">${label}</button>`;
+    if(need?.kind==='send'){
+      if(rescue) return card('orange','עדיין לא נשלח חובש לנאפ״ל','חוג״ד קיבל התראה. הפצוע לא נשאר לבד.');
+      if(role==='cc' && !need.escalated) return '';
+      const names=need.patientIds.map(id=>patients.find(p=>p.id===id)).filter(Boolean).map(p=>p.visualId||p.id).slice(0,3).join(', ');
+      return card(need.escalated||need.arrived?'red':'orange', escAttr(evacPointMedicNeedText(need, d)), `${escAttr(names)} · ${need.minutes} דק׳ בלי מענה${role==='pc'&&!need.escalated?' · אחרי 5 דק׳ ההתראה עוברת גם למ״פ רפואה':''}`, send('שלח חובש לנאפ״ל'));
+    }
+    if(need?.kind==='sent') return card(need.overdue?'red':'accent', `חובש בדרך לנאפ״ל · ${escAttr(d.name||'')}`, `נשלח לפני ${need.minutes} דק׳${d.byName?` ע״י ${escAttr(d.byName)}`:''} · עדיין לא אישר הגעה${d.serverId||!currentUser?'':' · ההודעה עוד לא הגיעה לשרת'}`, need.overdue?send('שלח חובש אחר'):'');
+    if(rescue && d?.status==='arrived') return card('green', `חובש בנאפ״ל · ${escAttr(d.name||'')}`, `אישר הגעה ב-${new Date(d.updatedAt).toTimeString().slice(0,5)}`);
+    return '';
+  }).join('');
+}
+// Who can be sent: the medics and paramedics working in the incident, with what they recorded that is
+// still at the site, so nobody is pulled off a red patient by mistake.
+let _evacMedicChoices=[];
+async function loadEvacMedicChoices(siteId){
+  const load=(list,red)=>list ? `${list===1?'פצוע אחד באתר':`${list} פצועים באתר`}${red?` · ${red===1?'אחד אדום':`${red} אדומים`}`:''}` : 'בלי פצועים באתר';
+  const gone=new Set(['evacuating','evacuated','handed_over','deceased','closed','self_evacuated']);
+  if(!currentUser) return pcCompanyMedics().map(u=>{
+    const own=patients.filter(p=>(p.assignedMedicId||userIdFromMedic(p.medic||p.lastTouchedBy))===u.userId && !gone.has(p.patientStatus));
+    return {id:u.userId, name:displayUser(u.userId), note:load(own.length, own.filter(p=>p.triage==='red').length)};
+  });
+  const client=getSupabaseClient(), incidentId=SITE_TO_INCIDENT_ID[siteId];
+  if(!client || !incidentId) return null;
+  try{
+    const m=await client.from('incident_memberships').select('profile_id,role_at_incident').eq('incident_id', incidentId).is('read_only_since', null);
+    if(m.error || !Array.isArray(m.data)) return null;
+    const ids=m.data.map(x=>x.profile_id); if(!ids.length) return [];
+    const [who, pts]=await Promise.all([
+      client.from('profiles').select('id,display_name,role').in('id', ids).in('role', ['medic','paramedic']).eq('is_active', true).order('display_name'),
+      client.from('patients').select('created_by,current_triage,current_status').eq('incident_id', incidentId)]);
+    if(who.error || !Array.isArray(who.data)) return null;
+    return who.data.map(u=>{
+      const own=(Array.isArray(pts.data)?pts.data:[]).filter(x=>x.created_by===u.id && !gone.has(x.current_status));
+      return {id:u.id, name:sanitizeRemoteText(u.display_name,80)||'חובש', note:pts.error?'':load(own.length, own.filter(x=>x.current_triage==='red').length)};
+    });
+  }catch(e){ return null; }
+}
+async function openEvacMedicSheet(siteId){
+  const list=await loadEvacMedicChoices(siteId);
+  _evacMedicChoices=list||[];
+  const sub=list===null ? 'אין חיבור לשרת, רשימת החובשים לא נטענה. שלח חובש בקשר.' : list.length ? 'החובש יקבל הודעה בטלפון. מ״פ רפואה, מ״מ ומ״פ חילוץ יראו שחובש בדרך.' : 'אין חובש משובץ לאירוע. שייך חובש לאירוע בלשונית "כוחות", או שלח בקשר.';
+  openTransitSheet('את מי לשלוח לנאפ״ל?', sub, [
+    ..._evacMedicChoices.map((m,i)=>({key:`m${i}`, color:'surface2', label:escAttr(m.name), note:escAttr(m.note), onclick:`sendEvacMedic('${escAttr(siteId)}',${i})`})),
+    {key:'there', color:'green', label:'✓ כבר יש חובש בנאפ״ל', note:'החובש יאשר כשהוא מקבל את הפצוע', onclick:`sendEvacMedic('${escAttr(siteId)}',null)`}]);
+  document.querySelectorAll('#transit-sheet [data-transit-choice^="m"]').forEach(b=>{ b.style.border='1.5px solid var(--border)'; b.style.color='var(--text)'; });
+}
+function sendEvacMedic(siteId, i){
+  closeTransitSheet();
+  const m=i===null ? null : _evacMedicChoices[i]; if(i!==null && !m) return;
+  const at=Date.now(), iso=new Date(at).toISOString(), id=`EVM-${at.toString(36)}${uid()}`;
+  setEvacPointMedic(siteId, {id, serverId:null, assignedTo:m?.id||null, name:m?.name||'', status:m?'assigned':'acknowledged', sentAt:at, byName:currentUser?.display_name||_myDisplayName||'', updatedAt:at});
+  saveLocalEvent({type:'MEDICAL_REINFORCEMENT_REQUESTED', detail:m?`${m.name} נשלח לנאפ״ל`:'חוג״ד מסר: כבר יש חובש בנאפ״ל', warn:false, siteId, local_timestamp:iso,
+    payload_json:{id, resourceType:'evac_point_medic', urgency:'immediate', assignedTo:m?.id||null, siteId, status:m?'assigned':'acknowledged'}});
+  saveDemoState();
+  toast(m?`${m.name} נשלח לנאפ״ל`:'נרשם · החובש יאשר כשהוא מקבל את הפצוע');
+  refreshActiveScreenData();
+}
+// The medic's phone: "נשלחת לנאפ״ל" until they answer.
+let _evacMedicBannerSeen=null;
+function myEvacMedicCall(){
+  const siteId=currentUser?'SITE_A':Object.keys(siteData.evacPointMedic||{}).find(s=>evacPointMedicOf(s)?.assignedTo===currentMedicId());
+  const d=siteId?evacPointMedicOf(siteId):null;
+  return d && d.status==='assigned' && isMedicViewer() && d.assignedTo===(currentUser?currentUser.id:currentMedicId()) ? {siteId,d} : null;
+}
+function renderEvacMedicBanner(){
+  const el=document.getElementById('evac-medic-banner'); if(!el) return;
+  const call=myEvacMedicCall();
+  if(!call){ el.style.display='none'; el.innerHTML=''; return; }
+  if(_evacMedicBannerSeen!==call.d.id){ _evacMedicBannerSeen=call.d.id; haptic([200,100,200]); }
+  const going=patients.filter(p=>(p.siteId||'SITE_A')===call.siteId && transitView(p) && p.triage!=='black' && transitDestinationOf(p)!=='ambulance').map(p=>p.visualId||p.id).slice(0,3).join(', ');
+  el.style.display='flex';
+  el.innerHTML=`<div class="rcc-evac-banner-row" data-evac-medic-call="${escAttr(call.d.id)}" style="flex-wrap:wrap"><span style="flex:1 1 100%;font-size:16px">⚕ <strong>נשלחת לנאפ״ל</strong>${call.d.byName?` · ע״י ${escAttr(call.d.byName)}`:''}${going?` · ${escAttr(going)}`:''}</span>
+    <button data-evac-medic-answer="arrived" style="flex:1;min-height:52px;background:var(--green);color:#fff;font-weight:900" onclick="answerEvacMedic('arrived')">הגעתי לנאפ״ל</button>
+    <button data-evac-medic-answer="denied" style="flex:1;min-height:52px" onclick="answerEvacMedic('denied')">לא יכול · החזר לחוג״ד</button></div>`;
+}
+function answerEvacMedic(status){
+  const call=myEvacMedicCall(); if(!call) return;
+  const at=Date.now();
+  setEvacPointMedic(call.siteId, {...call.d, status, updatedAt:at});
+  saveLocalEvent({type:'MEDICAL_REINFORCEMENT_STATUS_UPDATED', detail:status==='arrived'?'חובש הגיע לנאפ״ל':'החובש לא יכול להגיע לנאפ״ל · הוחזר לחוג״ד', warn:status!=='arrived', siteId:call.siteId, local_timestamp:new Date(at).toISOString(),
+    payload_json:{request_id:call.d.id, server_request_id:call.d.serverId||null, status, resourceType:'evac_point_medic'}});
+  saveDemoState();
+  toast(status==='arrived'?'נרשם · סמן "קיבלתי את הפצוע" לכל פצוע שאתה מקבל':'הוחזר לחוג״ד');
+  refreshActiveScreenData(); renderEvacMedicBanner();
+}
+// The PC's (and once escalated the CC's) phone vibrates once per stage.
+let _evacMedicNeedSeen='';
+function checkEvacPointMedic(){
+  renderEvacMedicBanner();
+  const role=currentUser?mapServerRole(currentUser.role):'';
+  if(!['pc','cc'].includes(role) || !activeIncident) return;
+  const a=evacPointMedicAlertObjects(patients.filter(p=>(p.siteId||'SITE_A')==='SITE_A'), evacPointMedicOf('SITE_A'), 'SITE_A').find(x=>x.audience.includes(role));
+  const key=a?`${a.type}:${a.severity}:${evacPointMedicOf('SITE_A')?.id||''}`:'';
+  if(a && key!==_evacMedicNeedSeen){ haptic([200,100,200]); toast(a.title); }
+  _evacMedicNeedSeen=key;
+}
 function renderRescueEvacOrderPanel(pts, title){
   const ordered=rescueSortedForEvac(pts.filter(p=>rescueEvacStateOf(p)!=='evacuated'));
   const rows=ordered.map((p,i)=>{
@@ -9320,6 +9504,7 @@ function renderCommandPanel(role, ctx){
     supply:parts.supply
   };
   return `<div id="command-sticky" class="cmd-sticky">${renderCommandStatusStrip(role, ctx.pts, ctx.alerts)}${renderCommandTabBar(ctx.alerts)}</div>
+    ${evacPointMedicCardHtml(role)}
     ${dashboardFocusBanner()}
     ${COMMAND_PANEL_TABS.map(([key])=>`<div class="cmd-tab-panel" data-cmd-panel="${key}"${key===commandPanelTab?'':' hidden'}>${panels[key]}</div>`).join('')}`;
 }
@@ -9791,6 +9976,7 @@ function renderRccIncidentView(cfg){
       <div class="role-row-sub">${escAttr(incidentTypeLabel(siteId))}${ensureSiteStatusFields(siteId).buildingStatus?` · מבנה: ${BUILDING_STATUS_LABELS[ensureSiteStatusFields(siteId).buildingStatus]}`:''}</div>
     </div>
     ${renderRescueZoneSweepsPanel(rescueZoneSweepRows())}
+    ${evacPointMedicCardHtml(rescueCmdRole(), siteId)}
     ${renderRescueEvacOrderPanel(pts, 'סדר פינוי — הפצועים באירוע')}
     ${evacuated.length?`<details class="rcc-evacuated" data-rcc-evacuated><summary>פונו (${evacuated.length})</summary>${evacuated.map(tacticalPatientRow).join('')}</details>`:''}
     ${renderRccSiteManagement(siteId, pts)}
@@ -11961,6 +12147,7 @@ function buildAlertObjects(pts=patients, reportSites=null){
   const unsynced=pts.reduce((sum,p)=>sum+(p.unsyncedEvents||0),0)+localOutboxCount();
   if(unsynced>0) pushAlert(alerts,{id:`sync-backlog-${cmdActiveSite}`,type:'UNSYNCED_EVENT_BACKLOG',severity:unsynced>5?'high':'low',owner:'chamal',audience:unsynced>5?['pc','cc','chamal']:['medic','pc'],escalatesTo:unsynced>5?'cc':null,escalateAfterMin:unsynced>5?5:null,actionRequired:'review_sync',scope:'system',category:'integrity',siteId:cmdActiveSite,title:'אירועים מקומיים לא מסונכרנים',detail:`${unsynced} אירועים ממתינים בתור המקומי`});
   requestAlertObjects(reinforcementRequests.filter(isRequestOpen)).forEach(a=>alerts.push(a));
+  [...new Set(pts.map(p=>p.siteId||'SITE_A'))].forEach(siteId=>evacPointMedicAlertObjects(patients.filter(p=>(p.siteId||'SITE_A')===siteId), evacPointMedicOf(siteId), siteId).forEach(a=>pushAlert(alerts,a)));
   return alerts;
 }
 function requestAlertObjects(reqs){
@@ -12214,7 +12401,7 @@ function openTourniquetAlert(patientId, tqId){
   renderTourniquetTimeAlert();
   if(p) openPatient(p.id);
 }
-setInterval(()=>{ renderAlerts(); renderDashboard(); checkTourniquetTimeAlerts(); checkPcReviewAlerts(); checkTransitIssues(); updateDemoStatus(); },30000);
+setInterval(()=>{ renderAlerts(); renderDashboard(); checkTourniquetTimeAlerts(); checkPcReviewAlerts(); checkTransitIssues(); checkEvacPointMedic(); updateDemoStatus(); },30000);
 
 // LEGACY_FULL_ASSESSMENT_DO_NOT_DELETE_WITHOUT_TESTS
 // ── Fix 7: block new patient if no site open ──────────────
@@ -13225,7 +13412,7 @@ function openPatient(id){
     : showArrivedBtn && transitDestinationOf(p)==='ambulance'
     ? handoverBtn
     : showArrivedBtn
-    ? `<button class="btn-primary bar-main-btn" style="background:var(--orange)" onclick="markPatientArrivedAtEvacPoint('${p.id}')">${C5Rules.evacPointWithoutMedic(p)?'✓ קיבלתי את הפצוע':'📍 הגיע לנאפ״ל'}</button>`
+    ? `<button class="btn-primary bar-main-btn" style="background:var(--orange)" onclick="markPatientArrivedAtEvacPoint('${p.id}')">${C5Rules.evacPointWithoutMedic(p)?(['pc','admin'].includes(evacuationActorRole())?'✓ חובש קיבל את הפצוע':'✓ קיבלתי את הפצוע'):'📍 הגיע לנאפ״ל'}</button>`
     : handoverBtn;
   const moreBtns=[
     canRecordTreatments() ? `<button class="btn-secondary" data-march-open="${p.id}" onclick="openMarchForPatient('${p.id}')">🩺 טיפולים MARCH-PAWS</button>` : '',
@@ -13299,7 +13486,10 @@ function markPatientAtCollectionPoint(id, destination){
 // WP-18 (database/076-077): the patient reached the evacuation point and waits there for MDA.
 // Any medic, paramedic, physician or PC of the site may record it (owner, 2026-10-24); the
 // server keeps the earliest phone time, so the waiting time is the same on every phone.
-function markPatientArrivedAtEvacPoint(id){
+// The PC is asked whether a medic is there, as the RPC is (owner 2026-12-25): medicPresent undefined
+// opens the question; a medic, paramedic or physician who marks it is there.
+function pcAnswersArrival(id, medicPresent){ closeTransitSheet(); markPatientArrivedAtEvacPoint(id, medicPresent); }
+function markPatientArrivedAtEvacPoint(id, medicPresent){
   const p=patients.find(x=>x.id===id); if(!p) return;
   if(p.patientStatus!=='evacuating'){ toast('סמן קודם "יצא לפינוי"'); return; }
   if(isAtEvacPoint(p) && !C5Rules.evacPointWithoutMedic(p)){ toast('הפצוע כבר מסומן בנאפ״ל'); return; }
@@ -13308,23 +13498,31 @@ function markPatientArrivedAtEvacPoint(id){
   // Already there, brought by the rescue team with no medic: this is the medic taking over, and the
   // arrival time stays (the server keeps the earliest too, database/077).
   const takeover=C5Rules.evacPointWithoutMedic(p);
+  if(['pc','admin'].includes(evacuationActorRole()) && !takeover && medicPresent===undefined){
+    const go=v=>`pcAnswersArrival('${escAttr(id)}',${v})`;
+    openTransitSheet(`${escAttr(p.visualId||p.id)} הגיע לנאפ״ל · יש שם חובש?`, 'הפצוע לא נשאר לבד. בלי חובש, צוות החילוץ נשאר איתו עד שחובש מקבל אותו.', [
+      {key:'medic', color:'green', label:'✓ חובש קיבל את הפצוע', onclick:go(true)},
+      {key:'no_medic', color:'red', label:'⚠ אין חובש בנאפ״ל', note:'תישלח התראה לסגל הרפואי ולחילוץ', onclick:go(false)}]);
+    return;
+  }
+  const withMedic=medicPresent!==false;
   p.transitDestination='evac_point';
   if(!takeover){ p.evacPointArrivedAt=at.getTime(); p.evacPointArrivedRole=evacuationActorRole(); }
-  p.evacPointMedicAt=at.getTime();
+  p.evacPointMedicAt=withMedic?at.getTime():null;
   p.lastTouchedBy=getDeviceId();
   p.lastModifiedAt=at.toISOString();
   p.unsyncedEvents=(p.unsyncedEvents||0)+1;
   const event={
     type:'PATIENT_EVAC_POINT_ARRIVED',
     time:nowT(),
-    detail:takeover?'חובש קיבל את הפצוע בנאפ״ל — ממתין לפינוי מד״א':'הגיע לנאפ״ל — ממתין לפינוי מד״א',
-    warn:false,
-    payload_json:{arrived_at:at.toISOString(), place:'evac_point', medic_present:true}
+    detail:takeover?'חובש קיבל את הפצוע בנאפ״ל — ממתין לפינוי מד״א':withMedic?'הגיע לנאפ״ל — ממתין לפינוי מד״א':'הגיע לנאפ״ל · אין חובש, צוות החילוץ נשאר עם הפצוע',
+    warn:!withMedic,
+    payload_json:{arrived_at:at.toISOString(), place:'evac_point', medic_present:withMedic}
   };
   p.events.push(event);
   saveLocalEvent({...event, patient_id:p.id, local_timestamp:at.toISOString()});
   saveDemoState();
-  toast(takeover?'סומן: קיבלת את הפצוע בנאפ״ל':'סומן: בנאפ״ל · ממתין לפינוי מד״א');
+  toast(takeover?'סומן: חובש קיבל את הפצוע בנאפ״ל':withMedic?'סומן: בנאפ״ל · ממתין לפינוי מד״א':'סומן: בנאפ״ל בלי חובש · שלח חובש');
   if(activeScreenId()==='patient') openPatient(id); else refreshActiveScreenData();
 }
 
@@ -18077,12 +18275,13 @@ let _allIncidentAlertData={}, _allIncidentAlertsAt=null; // incidentId -> {patie
 const OVERVIEW_REQUEST_CLOSED_STATUSES=new Set(['arrived','resolved','cancelled','denied','delivered','closed','fulfilled']);
 async function pullAllIncidentAlertData(client, ids, patientRows){
   const query=async build=>{ try{ const r=await build(); return !r.error && Array.isArray(r.data) ? r.data : null; }catch(e){ return null; } };
-  const [tqRows, wdRows, reqRows, supplyLists, tripLists]=await Promise.all([
+  const [tqRows, wdRows, reqRows, supplyLists, tripLists, evacMedics]=await Promise.all([
     query(()=>client.from('tourniquets').select(SERVER_TOURNIQUET_COLUMNS+',incident_id').in('incident_id', ids).eq('is_active', true)),
     query(()=>client.from('watchdog_alerts').select('id,incident_id,patient_id,alert_type,severity,triggered_at,payload_json').in('incident_id', ids).is('resolved_at', null).in('alert_type', SERVER_WATCHDOG_TYPES).limit(1000)),
     query(()=>client.from('medical_resource_requests').select(MEDICAL_REQUEST_COLUMNS).in('incident_id', ids).order('requested_at',{ascending:false}).limit(500)),
     Promise.all(ids.map(id=>query(()=>client.rpc('get_supply_request_queue', {p_incident_id:id})))),
-    Promise.all(ids.map(id=>query(()=>client.rpc('get_patient_transit', {p_incident_id:id}))))
+    Promise.all(ids.map(id=>query(()=>client.rpc('get_patient_transit', {p_incident_id:id})))),
+    Promise.all(ids.map(id=>query(()=>client.rpc('get_evac_point_medic', {p_incident_id:id}))))
   ]);
   const prev=_allIncidentAlertData, out={};
   ids.forEach((id,i)=>{
@@ -18104,6 +18303,7 @@ async function pullAllIncidentAlertData(client, ids, patientRows){
     });
     out[id]={
       patients:pts,
+      evacMedic:evacMedics[i] ? evacPointMedicFromRow(evacMedics[i][0]) : (prev[id]?.evacMedic||null),
       watchdog:wdRows ? wdRows.filter(a=>a.incident_id===id && a.patient_id && SERVER_WATCHDOG_TYPES.includes(a.alert_type) && a.payload_json?.source==='server_watchdog') : keep('watchdog'),
       requests:reqRows ? reqRows.filter(r=>r.incident_id===id).map(overviewRequestFromRow).filter(Boolean) : keep('requests'),
       supply:supplyLists[i] ? supplyLists[i].filter(r=>r.request_level==='pc_to_logo' && supplyRowOpen(r)) : keep('supply')
@@ -18135,7 +18335,7 @@ function ccOverviewAlertGroups(nowMs=Date.now()){
   _openIncidents.forEach(inc=>{
     const d=_allIncidentAlertData[inc.id]; if(!d) return;
     const alerts=[...patientAlertObjects(d.patients), ...serverWatchdogAlertObjects(d.patients, nowMs, d.watchdog),
-      ...requestAlertObjects(d.requests), ...d.supply.map(supplyEscalationAlertObject)].filter(a=>a.audience.includes('cc'));
+      ...requestAlertObjects(d.requests), ...evacPointMedicAlertObjects(d.patients, d.evacMedic, inc.id), ...d.supply.map(supplyEscalationAlertObject)].filter(a=>a.audience.includes('cc'));
     commandAlertGroups(alerts).forEach(g=>out.push({...g, key:`${inc.id}|${g.key}`, incident:inc, patient:g.patientId?d.patients.find(p=>p.id===g.patientId)||null:null}));
   });
   return out.sort((x,y)=>x.rank-y.rank || x.oldest-y.oldest);
@@ -19347,7 +19547,7 @@ async function syncPush(){
   if(outbox.some(e=>e.type==='SITE_PRE_EVACUATION_REPORTED' && doneIds.has(e.local_event_id))) pullPreEvacuation(SITE_TO_INCIDENT_ID.SITE_A);
   // Same for a reinforcement / death-certification request: pick up the server id right away, so
   // a status change made next on this device can be matched from any device (WP-5).
-  if(outbox.some(e=>['MEDICAL_REINFORCEMENT_REQUESTED','DOCTOR_DEATH_CERTIFICATION_REQUESTED','MEDICAL_REINFORCEMENT_STATUS_UPDATED'].includes(e.type) && doneIds.has(e.local_event_id))) Object.values(SITE_TO_INCIDENT_ID).forEach(id=>{ pullMedicalResourceRequests(id); pullPcReviews(id); });
+  if(outbox.some(e=>['MEDICAL_REINFORCEMENT_REQUESTED','DOCTOR_DEATH_CERTIFICATION_REQUESTED','MEDICAL_REINFORCEMENT_STATUS_UPDATED'].includes(e.type) && doneIds.has(e.local_event_id))) Object.values(SITE_TO_INCIDENT_ID).forEach(id=>{ pullMedicalResourceRequests(id); pullPcReviews(id); pullEvacPointMedic(id); });
 }
 setInterval(()=>{ if(currentUser) syncPush(); }, 45000);
 
@@ -19702,6 +19902,7 @@ async function pullRescuePatientBoard(client, incidentId){
   if(result.error || !Array.isArray(result.data)) return;
   applyRescuePatientBoard(result.data, incidentId);
   await pullPatientTransit(incidentId);
+  await pullEvacPointMedic(incidentId);
   await pullRescueZoneSweeps(client, incidentId);
 }
 // ── Zones the medics swept, for rpc / rcc (database/106, owner 2026-12-24) ──
@@ -20401,6 +20602,7 @@ function applyRemoteMedicalRequests(rows, siteId){
 async function pullTripAndArrivals(incidentId){
   if(currentUser && !RESCUE_SERVER_ROLES.has(currentUser.role) && currentUser.role!=='logistics_officer') await pullPatientTransit(incidentId);
   await pullEvacPointArrivals(incidentId);
+  if(currentUser && currentUser.role!=='logistics_officer') await pullEvacPointMedic(incidentId);
 }
 async function pullPatientTransit(incidentId){
   if(!currentUser) return;
@@ -20468,8 +20670,8 @@ function applyEvacPointArrivals(rows, siteId='SITE_A'){
       const hadArrival=Number.isFinite(p.evacPointArrivedAt);
       p.evacPointArrivedAt=serverAt;
       p.evacPointArrivedRole=mapServerRole(String(row.evac_point_arrived_role||''));
-      // Marked by the rescue chain, and the trip row is not here yet: where and with a medic or not is unknown.
-      if(['rpc','rcc'].includes(p.evacPointArrivedRole)) p.evacPointMedicUnknownSince=Date.now();
+      // Marked by the rescue chain or the PC, and the trip row is not here yet: where and with a medic or not is unknown.
+      if(['rpc','rcc','pc','admin'].includes(p.evacPointArrivedRole)) p.evacPointMedicUnknownSince=Date.now();
       if(!hadArrival && p.patientStatus==='evacuating') noteEvacPointNews(p, 'arrived', serverAt);
       if(p.patientStatus==='evacuating') (p.events||(p.events=[])).push({type:'REMOTE_STATE_APPLIED',time:nowT(),detail:`הגיע לנאפ״ל (מסנכרון) · ${new Date(serverAt).toTimeString().slice(0,5)}`});
       changed=true;
@@ -21577,6 +21779,7 @@ function refreshActiveScreenData(){
   else if(screen==='kit-templates') renderKitTemplates();
   updateDemoStatus();
   renderMedicExtractionBanner();
+  renderEvacMedicBanner();
 }
 
 function activeScreenId(){

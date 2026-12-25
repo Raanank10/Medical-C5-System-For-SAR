@@ -848,4 +848,31 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.deepEqual(rules.marchSeenFrom(null), {});
 }
 
+// A medic for the נאפ״ל (owner 2026-12-25): the PC is asked when the first patient leaves for it.
+{
+  const T = 1_800_000_000_000, m = (x) => T - x * 60000;
+  const way = (sent, x = {}) => ({ id: 'a', patientStatus: 'evacuating', triage: 'red', transitDestination: 'evac_point', evacSentAt: m(sent), ...x });
+  const need = (pts, d) => rules.evacPointMedicNeed(pts, d, T);
+  assert.equal(need([], null), null);
+  assert.equal(need([way(1, { transitDestination: 'ambulance' })], null), null, 'an ambulance needs no medic at the point');
+  assert.equal(need([way(1, { triage: 'black' })], null), null);
+  assert.deepEqual(need([way(4)], null), { kind: 'send', minutes: 4, escalated: false, arrived: false, patientIds: ['a'] });
+  assert.equal(need([way(5)], null).escalated, true, '5 minutes unanswered goes to the CC');
+  assert.deepEqual(need([way(9)], { status: 'assigned', sentAt: m(9), updatedAt: m(9) }), { kind: 'sent', minutes: 9, overdue: false });
+  assert.equal(need([way(12)], { status: 'assigned', sentAt: m(10), updatedAt: m(10) }).overdue, true);
+  assert.equal(need([], { status: 'assigned', sentAt: m(10), updatedAt: m(10) }).overdue, false);
+  assert.equal(need([way(12)], { status: 'arrived', sentAt: m(10), updatedAt: m(3) }), null);
+  assert.equal(need([way(12)], { status: 'acknowledged', sentAt: m(10), updatedAt: m(10) }), null, 'the PC says one is there');
+  const refused = need([way(12)], { status: 'denied', sentAt: m(10), updatedAt: m(2) });
+  assert.deepEqual([refused.kind, refused.minutes, refused.escalated], ['send', 2, false], 'a refusal gives the PC the full time again');
+  const alone = way(12, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'rpc' });
+  assert.deepEqual([need([alone], { status: 'acknowledged', sentAt: m(10) }).kind, need([alone], { status: 'acknowledged', sentAt: m(10) }).minutes], ['send', 1], 'said to be there, but the patient found nobody');
+  assert.equal(need([alone], { status: 'arrived', sentAt: m(10), updatedAt: m(0) }), null, 'came after the patient');
+  assert.equal(need([alone], { status: 'assigned', sentAt: m(3), updatedAt: m(3) }).kind, 'sent');
+  const taken = way(20, { evacPointArrivedAt: m(15), evacPointArrivedRole: 'medic', evacPointMedicAt: m(15) });
+  assert.equal(need([taken, way(2)], null), null, 'a medic received the first patient: no reminder for the next');
+  assert.equal(need([taken], { status: 'assigned', sentAt: m(18), updatedAt: m(18) }), null, 'taking a patient confirms the medic');
+  assert.equal(rules.evacPointWithoutMedic(way(5, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'pc' })), true, 'a PC who says no medic');
+}
+
 console.log("Domain rule tests passed.");

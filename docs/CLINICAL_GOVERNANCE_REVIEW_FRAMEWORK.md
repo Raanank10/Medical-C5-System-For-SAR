@@ -83,7 +83,9 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 | Rule | Value |
 |---|---|
 | On the way, no arrival marked (`transitAlert`, from the send) | 10 min warning, 20 min critical |
-| At the נאפ״ל, rescue chain marked the arrival, no medic (`evacPointWithoutMedic`) | critical at once |
+| At the נאפ״ל, rescue chain or PC marked the arrival, no medic (`evacPointWithoutMedic`) | critical at once |
+| First patient left for the נאפ״ל, no medic there or sent (`evacPointMedicNeed`) | PC at once, CC after 5 min |
+| Medic sent, not confirmed | PC after 10 min |
 | Waiting at the נאפ״ל, or at an ambulance without MIST (`evacPointWaitAlert`, from the arrival) | 30 min warning, 60 min critical |
 
 **Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
