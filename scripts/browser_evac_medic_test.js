@@ -70,12 +70,23 @@ function assert(c, m) { if (!c) throw new Error(m); }
     for (const role of ['pc', 'cc', 'rcc']) {
       await show(role); if (role === 'rcc') await page.evaluate(() => { rccDemoIncidentOpen = true; renderRoleDashboard('rcc'); });
       c = await card();
-      assert(c && c.state === 'sent' && c.text.includes('חובש בדרך לנאפ״ל') && c.text.includes('עדיין לא אישר הגעה') && !c.btn, `${role} sees a medic on the way (${JSON.stringify(c)})`);
+      assert(c && c.state === 'sent' && c.text.includes('חובש בדרך לנאפ״ל') && c.text.includes('עדיין לא אישר הגעה') && c.btn === (role === 'pc'), `${role} sees a medic on the way (${JSON.stringify(c)})`);
       if (role === 'pc') await shot('3_medic_on_the_way.png');
     }
+    // The PC changes the medic at once: the second one is called, the first no longer is.
+    await show('pc'); await page.click('[data-evac-medic-send="SITE_A"]'); await page.waitForSelector('#transit-sheet'); await page.click('[data-transit-choice="m1"]');
+    const swap = await page.evaluate(() => { const first = evacPointMedicOf('SITE_A').assignedTo; const r = { first, called: __ev('MEDICAL_REINFORCEMENT_REQUESTED').map((x) => x.assignedTo).sort().join(), mine: !!myEvacMedicCall() }; return r; });
+    assert(swap.first !== 'USR-COHEN' && swap.called.split(',').length === 2 && !swap.mine, `another medic replaces the first (${JSON.stringify(swap)})`);
+    await page.click('[data-evac-medic-send="SITE_A"]'); await page.waitForSelector('#transit-sheet'); await page.click('[data-transit-choice="m0"]');
     await page.evaluate(() => { evacPointMedicOf('SITE_A').sentAt -= __min(10); });
     await show('pc'); c = await card();
     assert(c.btn && c.text.includes('10 דק׳') && await page.evaluate(() => __alerts('pc') === 'EVAC_POINT_MEDIC_UNCONFIRMED:high'), `10 minutes with no confirmation alerts the PC (${JSON.stringify(c)})`);
+    assert(await page.evaluate(() => __alerts('cc') === ''), 'not the CC yet');
+    await page.evaluate(() => { evacPointMedicOf('SITE_A').sentAt -= __min(5); });
+    assert(await page.evaluate(() => __alerts('pc') === 'EVAC_POINT_MEDIC_UNCONFIRMED:critical' && __alerts('cc') === 'EVAC_POINT_MEDIC_UNCONFIRMED:critical'), 'after 15 minutes the CC too');
+    await show('cc'); c = await card();
+    assert(c.btn && c.text.includes('15 דק׳'), `the CC can send another medic (${JSON.stringify(c)})`);
+    await show('pc');
 
     // Sent is not there: the patient arrives first.
     await page.evaluate(() => { markPatientArrivedAtEvacPoint('p1'); }); // no question for a medic; the PC gets one
@@ -102,6 +113,14 @@ function assert(c, m) { if (!c) throw new Error(m); }
     assert(await page.evaluate(() => __alerts('pc') === '' && !document.getElementById('transit-sheet')), 'the medic took the patient: no alert, no question');
     await page.evaluate(() => { const p = __p('p2'); p.patientStatus = 'evacuating'; startTransit(p, 'evac_point', Date.now() - __min(9)); });
     assert(await page.evaluate(() => __alerts('pc') === ''), 'a medic is there: no reminder for the next patient');
+    // The first patient was handed over: the point is empty and p2 is still on the way, so the PC is asked again.
+    await page.evaluate(() => { const p = __p('p1'), d = evacPointMedicOf('SITE_A'); p.evacPointArrivedAt = p.evacPointMedicAt = Date.now() - __min(6); d.sentAt = Date.now() - __min(8); d.updatedAt = Date.now() - __min(7); handoverPatient('p1'); p.handedOverAt = Date.now() - __min(2); });
+    await show('pc'); c = await card();
+    assert(c && c.state === 'send' && c.text.includes('הנאפ״ל התרוקן ופצוע נוסף בדרך') && c.text.includes('P002') && c.text.includes('2 דק׳') && c.btn, `the point emptied: asked again, counted from then (${JSON.stringify(c)})`);
+    await shot('6_point_emptied.png');
+    assert(await page.evaluate(() => __alerts('pc') === 'EVAC_POINT_MEDIC_NEEDED:high' && __alerts('cc') === ''), 'the PC first, again');
+    await page.click('[data-evac-medic-send="SITE_A"]'); await page.waitForSelector('#transit-sheet'); await page.click('[data-transit-choice="there"]');
+    assert(await page.evaluate(() => __alerts('pc') === ''), 'one tap when the medic stayed');
 
     // Signed in: who can be sent, and the server's row.
     s = await page.evaluate(async () => {
@@ -126,6 +145,8 @@ function assert(c, m) { if (!c) throw new Error(m); }
       out.overview = [evacPointMedicAlertObjects([trip], null, 'x', null).length, evacPointMedicAlertObjects([trip], null, 'x', Date.now() - 60 * 60000).length];
       applyEvacPointMedic({ id: null, medic_seen_at: ago(60) }, 'SITE_A'); getOutbox().forEach((e) => { e.synced = true; });
       applyEvacPointMedic({ id: null, medic_seen_at: ago(60) }, 'SITE_A'); out.seen = [!!evacMedicSeenAt(), evacPointMedicOf()];
+      // The server says the point emptied (database/110), with or without a medic ever sent.
+      out.left = [null, 'r9'].map((id) => { const n = evacPointMedicNeedOf([trip], evacPointMedicFromRow({ id, status: 'left', updated_at: ago(3), sent_at: id ? ago(50) : null }), null); return [n.kind, n.again, n.minutes].join(); });
       // Destination never received: no medic is asked for.
       out.unknown = evacPointMedicNeedOf([{ ...trip, transitDestination: undefined, tripPending: true, tripPendingSince: 1 }], null);
       // A reply that lands after the incident was switched is dropped.
@@ -136,7 +157,7 @@ function assert(c, m) { if (!c) throw new Error(m); }
       getSupabaseClient = () => ({ from: q }); await openEvacMedicSheet('SITE_A'); out.hidden = document.getElementById('transit-sheet').innerText; closeTransitSheet();
       return out;
     });
-    assert(s.overview.join() === '1,0' && s.seen[0] && s.seen[1] === null && s.unknown === null && s.late === null && s.hidden.includes('חובש אחד מפלוגה אחרת'), `medic seen outlives the handover; unknown destination, late reply and hidden medics (${JSON.stringify(s)})`);
+    assert(s.overview.join() === '1,0' && s.left.join('|') === 'send,true,3|send,true,3' && s.seen[0] && s.seen[1] === null && s.unknown === null && s.late === null && s.hidden.includes('חובש אחד מפלוגה אחרת'), `medic seen outlives the handover; unknown destination, late reply and hidden medics (${JSON.stringify(s)})`);
     assert(s.list.length === 1 && s.list[0].note === 'פצוע אחד באתר · אחד אדום' && s.readOnly, `signed in: the incident's working medics, with what is still at the site (${JSON.stringify(s)})`);
     assert(s.offline === null && s.offText.includes('אין חיבור לשרת') && s.offText.includes('כבר יש חובש'), `offline is said (${s.offText})`);
     assert(s.applied === 'חובש ב' && s.mine && !s.other && s.sent.join() === 'r1,arrived,false' && s.keepsLocal === 'arrived', `only the medic who was sent is called; the answer waits for the push (${JSON.stringify(s)})`);

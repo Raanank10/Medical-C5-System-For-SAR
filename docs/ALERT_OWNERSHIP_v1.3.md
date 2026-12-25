@@ -28,7 +28,7 @@ Medical Chamal alerts focus on data integrity and cross-incident picture quality
 
 ### Trip alerts (WP-32)
 
-`EVAC_TRANSIT_LONG` (on the way, no arrival), `EVAC_POINT_NO_MEDIC` and `EVAC_POINT_WAIT_LONG`: owner `pc`, audience medic, physician, PC, CC, RPC and RCC, escalates to `cc` (at once when critical, else after 10 minutes). Actions `contact_transit_team`, `send_medic_evac_point`, `request_evac`, `complete_handover`. `EVAC_POINT_MEDIC_NEEDED` (no medic at the נאפ״ל and none sent): PC, and CC after 5 minutes. `EVAC_POINT_MEDIC_UNCONFIRMED` (sent 10 minutes ago, not confirmed): PC, action `contact_evac_medic`. They close when the arrival, the medic's takeover or the handover is recorded, not by "בטיפול".
+`EVAC_TRANSIT_LONG` (on the way, no arrival), `EVAC_POINT_NO_MEDIC` and `EVAC_POINT_WAIT_LONG`: owner `pc`, audience medic, physician, PC, CC, RPC and RCC, escalates to `cc` (at once when critical, else after 10 minutes). Actions `contact_transit_team`, `send_medic_evac_point`, `request_evac`, `complete_handover`. `EVAC_POINT_MEDIC_NEEDED` (no medic at the נאפ״ל and none sent; again after it emptied): PC, and CC after 5 minutes. `EVAC_POINT_MEDIC_UNCONFIRMED` (sent 10 minutes ago, not confirmed): PC, and CC after 15 minutes, action `contact_evac_medic`. They close when the arrival, the medic's takeover or the handover is recorded, not by "בטיפול".
 
 ## Commander UI Buckets
 
