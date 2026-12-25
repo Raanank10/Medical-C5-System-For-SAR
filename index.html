@@ -1073,7 +1073,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99111</div>
+      <div class="demo-kicker">Demo V2.99112</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1171,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99111</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99112</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1181,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99111</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99112</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3835,7 +3835,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.111';
+const APP_VERSION = '2.99.112';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -8492,14 +8492,37 @@ function sortedPatientsByEvacPriority(list=patients){
 // first of site T0 / the active incident's T0 / opening / registration, always SITE_A and the active
 // incident signed in, and never an entered time. A clock in the future is unknown (null), so the
 // rule falls back to the priority check. The server (database/086) gets the same rule separately.
+// Owner 2026-12-25 (database/108): the rescue chain's phones also get each trapped casualty's start
+// from the server, which knows the incident's times, an entered injury time and the registration
+// (database/099's rule). A casualty this phone only knows from the board is stamped with the moment
+// it arrived here, so on its own the phone would count from then. The earlier of the two wins, as
+// everywhere ("the earlier beats everything else"); a server registration start is a lower limit.
+const SERVER_ENTRAPMENT_SOURCE_TO_CLOCK={alert:'incident_open', opened:'incident_open', entered:'entered', registration:'event_time'};
+// The phone's 5-minute drift rule (recordBeatsIncident, clinical review 2026-12-12) holds across the
+// two clocks too: a registration less than 5 minutes before a known incident time is drift, not an
+// earlier start, and an incident or entered time arriving from the server replaces a lower limit
+// that is less than 5 minutes earlier (the block lifts, as when the phone learns the incident time).
+// Ties go to the incident's time, as on the server (database/099).
+function rescueEntrapmentClock(p){
+  const local=injuryTimerClock(p);
+  const ms=Number(p?.serverEntrapmentStartMs);
+  const src=SERVER_ENTRAPMENT_SOURCE_TO_CLOCK[p?.serverEntrapmentSource];
+  if(!Number.isFinite(ms) || !src || ms>Date.now()+60000) return local;
+  const server={ms, source:src, estimated:src==='event_time', futureEntered:false, fromServer:true};
+  if(!Number.isFinite(local.ms)) return server;
+  const localLower=isLowerLimitInjurySource(local.source), serverLower=isLowerLimitInjurySource(src);
+  if(serverLower) return (localLower ? ms<local.ms : recordBeatsIncident(ms, local.ms)) ? server : local;
+  if(localLower) return recordBeatsIncident(local.ms, ms) ? local : server;
+  return ms<local.ms ? server : local;
+}
 function rescueTrappedMinutes(p){
-  const clock=injuryTimerClock(p);
+  const clock=rescueEntrapmentClock(p);
   if(!Number.isFinite(clock.ms) || clock.ms>Date.now()+60000) return null;
   return Math.max(0,Math.floor((Date.now()-clock.ms)/60000));
 }
 // A lower-limit clock (no incident time: registration or site opening, "לפחות") is passed on, so a
 // lower limit under 60 minutes asks for a medic's check (owner 2026-12-12).
-function rescueTrappedIsLowerLimit(p){ return isLowerLimitInjurySource(injuryTimerClock(p).source); }
+function rescueTrappedIsLowerLimit(p){ return isLowerLimitInjurySource(rescueEntrapmentClock(p).source); }
 function rescueExtractionRequirementOf(p){ return C5Rules.rescueExtractionRequirement(rescuePriorityOf(p), rescueTrappedMinutes(p), rescueTrappedIsLowerLimit(p)); }
 function rescueExtractionNeedsMedic(p){ return !!rescueExtractionRequirementOf(p); }
 function openExtractionMedicRequest(p){
@@ -8519,7 +8542,7 @@ function extractionCallEscalation(r){
     const e=C5Rules.extractionMedicCallEscalation(r.urgency, r.reasonCodes, rescueExtractionRequirementOf(p),
       {open:isRequestOpen(r), trapped:isTrappedForRescue(p), deceased:isDeceasedForEvac(p)});
     // When it escalated: 60 minutes after the entrapment clock's start (for the CC hand-off timer).
-    if(e.escalated || e.urgency!==r.urgency){ const start=injuryTimerClock(p).ms; return {...e, atMs:Number.isFinite(start)?start+C5Rules.LONG_ENTRAPMENT_MINUTES*60000:NaN}; }
+    if(e.escalated || e.urgency!==r.urgency){ const start=rescueEntrapmentClock(p).ms; return {...e, atMs:Number.isFinite(start)?start+C5Rules.LONG_ENTRAPMENT_MINUTES*60000:NaN}; }
   }
   return none;
 }
@@ -8574,7 +8597,7 @@ function resolveExtractionCallsLocally(patientId){
 function rescueExtractionBlockedHtml(p){
   const need=rescueExtractionRequirementOf(p);
   const text=need==='medic_present'
-    ? `⚕ לכוד ${isLowerLimitInjurySource(injuryTimerClock(p).source)?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
+    ? `⚕ לכוד ${rescueTrappedIsLowerLimit(p)?'לפחות ':''}${rescueTrappedMinutes(p)} דק׳ — חילוץ רק בנוכחות חובש (סכנת תסמונת מעיכה); החובש מסמן את החילוץ`
     : need==='medic_check_unknown_time'
       ? (rescueTrappedMinutes(p)!==null
         ? `⚕ לכוד לפחות ${rescueTrappedMinutes(p)} דק׳ · זמן הלכידה המלא לא ידוע — נדרשת בדיקת חובש; החובש מסמן את החילוץ`
@@ -9220,8 +9243,10 @@ function rccLocalPatients(siteId){
 function rescueBoardRowPatient(row, incidentId){
   const raw=(row.location_json && typeof row.location_json==='object') ? row.location_json : {};
   const order=Number.isFinite(Number(row.evac_order)) ? Number(row.evac_order) : null;
+  const start=serverEntrapmentStartOf(incidentId, row.id);
   return {
     id:row.id, visualId:row.visual_id, incidentId, sourcedFromRemote:true,
+    serverEntrapmentStartMs:start.ms, serverEntrapmentSource:start.source,
     fullName:row.optional_name||'לא מזוהה', temporaryDescription:row.identifying_description||'',
     location:sanitizeRemoteText(raw.label)||sanitizeRemoteText(raw.zone)||'',
     trapStatus:accessibilityFromServerStatus(row.access_status).trapStatus||null,
@@ -9470,6 +9495,8 @@ async function pullRescueAllIncidents(client){
     }catch(e){ if(_rescueIncidentBoards[id]) boards[id]=_rescueIncidentBoards[id]; }
   }));
   _rescueIncidentBoards=boards;
+  // database/108: each incident's entrapment starts for the overview's trapped line (kept on failure).
+  await Promise.all(ids.map(id=>fetchRescueEntrapmentStarts(client, id)));
   if(ids.length){
     try{
       const r=await client.from('incident_site_authority').select(SITE_AUTHORITY_COLUMNS).in('incident_id', ids);
@@ -9522,24 +9549,38 @@ function renderRccResponsibilities(cfg){
 function rccTrappedTiming(r){
   const trapped=(r.pts||[]).filter(p=>rescueEvacStage(p)==='on_site' && isTrappedForRescue(p));
   if(!trapped.length) return null;
-  const firstReport=Math.min(...trapped.map(p=>Date.parse(p.createdAt||'')).filter(Number.isFinite));
+  // Server starts (database/108): an incident time the phone lacks counts as the incident's; a
+  // registration or entered start counts with the casualties' own registrations.
+  const serverStart=(p,kinds)=>kinds.includes(p.serverEntrapmentSource)?Number(p.serverEntrapmentStartMs):NaN;
+  const firstReport=Math.min(...trapped.flatMap(p=>[Date.parse(p.createdAt||''), serverStart(p,['registration','entered'])]).filter(Number.isFinite));
   const fromT0=Date.parse(r.t0||'');
   const fromOpen=Date.parse(r.openedAt||'');
+  const fromServer=Math.min(...trapped.map(p=>serverStart(p,['alert','opened'])).filter(Number.isFinite));
   // The earlier of T0 and the opening, never a time in the future (a wrong clock; clinical review).
-  const incidentStart=C5Rules.goldenHourStartMs([fromT0, fromOpen], Date.now());
+  const incidentStart=C5Rules.goldenHourStartMs([fromT0, fromOpen, fromServer], Date.now());
   const start=Number.isFinite(incidentStart)?incidentStart:Number.isFinite(firstReport)?firstReport:null;
   const updates=trapped.map(p=>Date.parse(p.lastModifiedAt||p.createdAt||'')).filter(Number.isFinite);
+  // A server entered injury time earlier than the incident start counts as it is; a server
+  // registration only when more than 5 minutes earlier (drift), as a lower limit. Same as the cards.
+  const entered=Math.min(...trapped.map(p=>serverStart(p,['entered'])).filter(Number.isFinite));
+  const registered=Math.min(...trapped.map(p=>serverStart(p,['registration'])).filter(Number.isFinite));
+  if(Number.isFinite(incidentStart) && (entered<incidentStart || recordBeatsIncident(registered, incidentStart))){
+    const useEntered=entered<incidentStart && !(recordBeatsIncident(registered, incidentStart) && registered<entered);
+    const t=useEntered?entered:registered;
+    return { minutes:Math.max(0,Math.floor((Date.now()-t)/60000)), atLeast:!useEntered, from:useEntered?'entered':'registration',
+      oldestUpdateMin:(()=>{ const u=trapped.map(p=>Date.parse(p.lastModifiedAt||p.createdAt||'')).filter(Number.isFinite); return u.length?Math.max(0,Math.floor((Date.now()-Math.min(...u))/60000)):null; })() };
+  }
   return {
     minutes:start===null?null:Math.max(0,Math.floor((Date.now()-start)/60000)),
     atLeast:!Number.isFinite(incidentStart),
-    from:!Number.isFinite(incidentStart) ? 'registration' : incidentStart===fromT0 ? 't0' : 'opened',
+    from:!Number.isFinite(incidentStart) ? 'registration' : incidentStart===fromT0 ? 't0' : incidentStart===fromOpen ? 'opened' : 'server',
     oldestUpdateMin:updates.length?Math.max(0,Math.floor((Date.now()-Math.min(...updates))/60000)):null
   };
 }
 function rccTrappedLine(r){
   const t=rccTrappedTiming(r);
   if(!t) return '';
-  const since=t.minutes===null?'לכודים · זמן לא ידוע':`⏱ לכודים ${t.atLeast?'לפחות ':''}${t.minutes} דק׳${t.from==='t0'?' (מ-T0)':t.from==='opened'?' (מפתיחת האירוע)':''}`;
+  const since=t.minutes===null?'לכודים · זמן לא ידוע':`⏱ לכודים ${t.atLeast?'לפחות ':''}${t.minutes} דק׳${t.from==='t0'?' (מ-T0)':t.from==='opened'?' (מפתיחת האירוע)':t.from==='server'?' (משעת האירוע בשרת)':t.from==='entered'?' (משעת פציעה שהוזנה)':''}`;
   const fresh=t.oldestUpdateMin===null?'':` · דיווח לכוד ישן ביותר: לפני ${t.oldestUpdateMin} דק׳`;
   return `<div class="rcc-trapped-line" data-rcc-trapped-since="${t.minutes??''}" data-rcc-trapped-oldest="${t.oldestUpdateMin??''}">${since}${fresh}</div>`;
 }
@@ -19518,7 +19559,44 @@ async function pullRescuePatientBoard(client, incidentId){
   catch(e){ return; } // offline/network failure - next interval retries
   if(result.error || !Array.isArray(result.data)) return;
   applyRescuePatientBoard(result.data, incidentId);
+  await pullRescueEntrapmentStarts(client, incidentId);
   await pullRescueZoneSweeps(client, incidentId);
+}
+// ── Entrapment start per trapped casualty, for rpc / rcc (database/108, owner 2026-12-25) ──
+// Before 108 is applied the call fails and the phone keeps its own clock. A casualty no longer in
+// the answer (freed) drops its server start.
+let _rescueEntrapmentStarts={}; // incidentId -> Map(patientId -> row), for the overview's rows
+function serverEntrapmentStartOf(incidentId, patientId){
+  const row=_rescueEntrapmentStarts[incidentId]?.get(patientId);
+  const ms=row ? Date.parse(row.entrapment_start||'') : NaN;
+  return Number.isFinite(ms) && SERVER_ENTRAPMENT_SOURCE_TO_CLOCK[row.start_source] ? {ms, source:row.start_source} : {ms:null, source:null};
+}
+async function fetchRescueEntrapmentStarts(client, incidentId){
+  let r;
+  try{ r=await client.rpc('get_rescue_entrapment_starts', {p_incident_id:incidentId}); }
+  catch(e){ return null; }
+  if(r.error || !Array.isArray(r.data)) return null;
+  const byId=new Map(r.data.filter(x=>x && x.id).map(x=>[x.id,x]));
+  _rescueEntrapmentStarts[incidentId]=byId;
+  return byId;
+}
+async function pullRescueEntrapmentStarts(client, incidentId){
+  const byId=await fetchRescueEntrapmentStarts(client, incidentId);
+  if(!byId) return;
+  const site=INCIDENT_ID_TO_SITE[incidentId];
+  let changed=false;
+  for(const p of patients){
+    const row=byId.get(p.id);
+    const inIncident=row || p.incidentId===incidentId || (site && p.siteId===site && p.sourcedFromRemote);
+    if(!inIncident) continue;
+    const ms=row ? Date.parse(row.entrapment_start||'') : NaN;
+    const src=row && SERVER_ENTRAPMENT_SOURCE_TO_CLOCK[row.start_source] ? row.start_source : null;
+    const nextMs=Number.isFinite(ms) && src ? ms : null;
+    if((p.serverEntrapmentStartMs??null)!==nextMs || (p.serverEntrapmentSource??null)!==(nextMs===null?null:src)){
+      p.serverEntrapmentStartMs=nextMs; p.serverEntrapmentSource=nextMs===null?null:src; changed=true;
+    }
+  }
+  if(changed) refreshActiveScreenData();
 }
 // ── Zones the medics swept, for rpc / rcc (database/106, owner 2026-12-24) ──
 // The rescue chain cannot read the medic's sweep summary (MSTART_SWEEP_COMPLETED carries clinical
