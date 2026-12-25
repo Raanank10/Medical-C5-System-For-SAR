@@ -3569,8 +3569,14 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // more), an immediate call for a medic present at the release. Nothing new is written: every phone
   // works it out from the casualty's own clock, offline too, so there are no duplicate calls.
   // escalated: the call's own reason does not already say long entrapment (show "הוסלם").
-  function extractionMedicCallEscalation(urgency, reasonCodes, requirement) {
-    if (requirement !== "medic_present") return { urgency: urgency, escalated: false };
+  // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
+  // dead (black / deceased): the crush-syndrome reason does not apply (clinical review 2026-12-25;
+  // the call stays as sent, nothing is hidden).
+  function extractionMedicCallEscalation(urgency, reasonCodes, requirement, state) {
+    const s = state || {};
+    const none = { urgency: urgency, escalated: false };
+    if (s.open === false || s.trapped === false || s.deceased === true) return none;
+    if (requirement !== "medic_present") return none;
     const reasons = Array.isArray(reasonCodes) ? reasonCodes : [];
     return { urgency: "immediate", escalated: !reasons.includes("long_entrapment") };
   }
@@ -8378,7 +8384,7 @@ function pcDrilldownHtml(key){
     return roleSection('סטטוס פצועים', rows);
   }
   if(key==='requests'){
-    const rows=roleScopedRequests('pc').map(r=>roleRow(`${REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType}`,`${r.targetLocation} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status} · ${REINFORCEMENT_URGENCY_LABELS[requestUrgencyOf(r)]||r.urgency}${extractionCallEscalation(r).escalated?' · '+EXTRACTION_ESCALATED_TEXT:''}`)).join('');
+    const rows=byShownUrgency(roleScopedRequests('pc')).map(r=>roleRow(`${REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType}`,`${r.targetLocation} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status} · ${REINFORCEMENT_URGENCY_LABELS[requestUrgencyOf(r)]||r.urgency}${extractionCallEscalation(r).escalated?' · '+EXTRACTION_ESCALATED_TEXT:''}`)).join('');
     return roleSection('בקשות ומשאבים', rows);
   }
   const rows=roleAlertRows('pc').slice(0,8).map(a=>renderAlertCard(a,'commander')).join('');
@@ -8494,15 +8500,33 @@ function openExtractionMedicRequest(p){
 // Automatic escalation (owner 2026-12-25): an open call for an extraction medic whose casualty has
 // reached "medic_present" (60 min trapped or more) is shown on every phone as immediate, with the
 // escalation in place of the outdated "unknown time" reason. Nothing new is written.
-function extractionCallPatient(r){
-  return (r?.linkedPatientIds||[]).map(id=>patients.find(x=>x.id===id)).find(Boolean)||null;
-}
+// A call linked to several casualties escalates when any of them does. A casualty this phone does
+// not hold cannot be judged here: the call then shows as sent.
 function extractionCallEscalation(r){
-  const none={urgency:r?.urgency, escalated:false};
-  if(!r || r.resourceType!=='extraction_medic' || !isRequestOpen(r)) return none;
-  const p=extractionCallPatient(r);
-  if(!p || !['trapped','access_blocked'].includes(normalizeTrapStatus(p))) return none;
-  return C5Rules.extractionMedicCallEscalation(r.urgency, r.reasonCodes, rescueExtractionRequirementOf(p));
+  const none={urgency:r?.urgency, escalated:false, atMs:NaN};
+  if(!r || r.resourceType!=='extraction_medic') return none;
+  for(const id of (r.linkedPatientIds||[])){
+    const p=patients.find(x=>x.id===id);
+    if(!p) continue;
+    const e=C5Rules.extractionMedicCallEscalation(r.urgency, r.reasonCodes, rescueExtractionRequirementOf(p),
+      {open:isRequestOpen(r), trapped:isTrappedForRescue(p), deceased:isDeceasedForEvac(p)});
+    // When it escalated: 60 minutes after the entrapment clock's start (for the CC hand-off timer).
+    if(e.escalated || e.urgency!==r.urgency){ const start=injuryTimerClock(p).ms; return {...e, atMs:Number.isFinite(start)?start+C5Rules.LONG_ENTRAPMENT_MINUTES*60000:NaN}; }
+  }
+  return none;
+}
+// The 30-second tick redraws the open screen when a call crosses the line (offline too).
+let _extractionEscalationSig='';
+function checkExtractionEscalations(){
+  const sig=reinforcementRequests.filter(r=>r.resourceType==='extraction_medic' && extractionCallEscalation(r).urgency!==r.urgency).map(r=>r.id).sort().join(',');
+  if(sig===_extractionEscalationSig) return;
+  _extractionEscalationSig=sig;
+  refreshActiveScreenData();
+}
+// Open requests, the most urgent first (as shown, so an escalated call moves up); order kept otherwise.
+const REQUEST_URGENCY_RANK={immediate:0, high:1, routine:2};
+function byShownUrgency(list){
+  return list.map((r,i)=>({r,i})).sort((a,b)=>((REQUEST_URGENCY_RANK[requestUrgencyOf(a.r)]??3)-(REQUEST_URGENCY_RANK[requestUrgencyOf(b.r)]??3)) || a.i-b.i).map(x=>x.r);
 }
 function requestUrgencyOf(r){ return r?.resourceType==='extraction_medic' ? extractionCallEscalation(r).urgency : r?.urgency; }
 const EXTRACTION_ESCALATED_TEXT='⬆ הוסלם: לכוד 60+ דק׳ · נדרש חובש נוכח בחילוץ';
@@ -8822,7 +8846,7 @@ function renderCcCommandBoard(){
     roleMetric(patients.filter(p=>p.triage==='red'&&normalizeTrapStatus(p)==='trapped').length,'אדום לכוד'),
     roleMetric(patients.filter(p=>p.triage==='red'&&assessmentDebtList(p).includes('missing_vitals')).length,'אדום ללא מדדים')
   ].join('');
-  const reqQueue=focusedOpenReqs.slice(0,6).map(r=>roleRow(
+  const reqQueue=byShownUrgency(focusedOpenReqs).slice(0,6).map(r=>roleRow(
     `${r.type==='resupply'?'השלמת ציוד':(REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType)} · ${REINFORCEMENT_URGENCY_LABELS[requestUrgencyOf(r)]||r.urgency}`,
     `${r.type==='resupply'?resupplyItemsText(r):r.targetLocation} · ${r.eventName||siteNameById(r.siteId)} · פתוח ${minutesSinceIso(r.createdAt)} דק׳${extractionCallEscalation(r).escalated?' · '+EXTRACTION_ESCALATED_TEXT:''}`,
     `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
@@ -11783,7 +11807,8 @@ function requestAlertObjects(reqs){
     const isDeathCert=r.resourceType==='doctor_death_cert';
     const isDoctorTx=['doctor_treatment','paramedic'].includes(r.resourceType);
     if(r.resourceType==='extraction_medic'){
-      pushAlert(alerts,{id:`reinforcement-${r.id}`,type:'MEDICAL_REINFORCEMENT_REQUEST',severity:requestUrgencyOf(r)==='immediate'?'high':'medium',owner:'pc',audience:['medic','pc','cc','chamal'],escalatesTo:'cc',escalateAfterMin:requestUrgencyOf(r)==='immediate'?3:10,actionRequired:'request_reinforcement',scope:'patient',category:'forces',siteId:r.siteId,patientId:(r.linkedPatientIds||[])[0],title:`${REINFORCEMENT_RESOURCE_LABELS.extraction_medic} — ${r.targetLocation||''}`,detail:`${requestReasonText(r)} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status}`});
+      pushAlert(alerts,{id:`reinforcement-${r.id}`,type:'MEDICAL_REINFORCEMENT_REQUEST',severity:requestUrgencyOf(r)==='immediate'?'high':'medium',owner:'pc',audience:['medic','pc','cc','chamal'],escalatesTo:'cc',escalateAfterMin:requestUrgencyOf(r)==='immediate'?3:10,actionRequired:'request_reinforcement',scope:'patient',category:'forces',siteId:r.siteId,patientId:(r.linkedPatientIds||[])[0],title:`${REINFORCEMENT_RESOURCE_LABELS.extraction_medic} — ${r.targetLocation||''}`,detail:`${requestReasonText(r)} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status}`,
+        createdAt:(()=>{ const e=extractionCallEscalation(r); const t=e.urgency!==r.urgency && Number.isFinite(e.atMs) ? e.atMs : Date.parse(r.createdAt||''); return Number.isFinite(t) ? new Date(t).toISOString() : new Date().toISOString(); })()});
       return;
     }
     pushAlert(alerts,{id:`reinforcement-${r.id}`,type:isDeathCert?'DOCTOR_DEATH_CERTIFICATION_REQUEST':'MEDICAL_REINFORCEMENT_REQUEST',severity:r.urgency==='immediate'?'high':'medium',owner:isDeathCert||isDoctorTx?'physician':'cc',audience:isDeathCert?['pc','cc','physician','chamal']:isDoctorTx?['pc','cc','physician','chamal']:['pc','cc','chamal'],escalatesTo:'cc',escalateAfterMin:r.urgency==='immediate'?3:10,actionRequired:isDeathCert?'certify_death':'request_reinforcement',scope:isDeathCert?'patient':'company',category:isDeathCert?'forces':'forces',siteId:r.siteId,patientId:(r.linkedPatientIds||[])[0],title:`בקשת תגבור — ${REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType}`,detail:`${r.targetLocation} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status} · ${(r.reasonCodes||[]).map(x=>REINFORCEMENT_REASON_LABELS[x]||x).join(' / ')}`});
@@ -12022,7 +12047,7 @@ function openTourniquetAlert(patientId, tqId){
   renderTourniquetTimeAlert();
   if(p) openPatient(p.id);
 }
-setInterval(()=>{ renderAlerts(); renderDashboard(); checkTourniquetTimeAlerts(); checkPcReviewAlerts(); updateDemoStatus(); renderMedicExtractionBanner(); },30000);
+setInterval(()=>{ renderAlerts(); renderDashboard(); checkTourniquetTimeAlerts(); checkPcReviewAlerts(); updateDemoStatus(); renderMedicExtractionBanner(); checkExtractionEscalations(); },30000);
 
 // LEGACY_FULL_ASSESSMENT_DO_NOT_DELETE_WITHOUT_TESTS
 // ── Fix 7: block new patient if no site open ──────────────

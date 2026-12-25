@@ -705,8 +705,14 @@
   // more), an immediate call for a medic present at the release. Nothing new is written: every phone
   // works it out from the casualty's own clock, offline too, so there are no duplicate calls.
   // escalated: the call's own reason does not already say long entrapment (show "הוסלם").
-  function extractionMedicCallEscalation(urgency, reasonCodes, requirement) {
-    if (requirement !== "medic_present") return { urgency: urgency, escalated: false };
+  // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
+  // dead (black / deceased): the crush-syndrome reason does not apply (clinical review 2026-12-25;
+  // the call stays as sent, nothing is hidden).
+  function extractionMedicCallEscalation(urgency, reasonCodes, requirement, state) {
+    const s = state || {};
+    const none = { urgency: urgency, escalated: false };
+    if (s.open === false || s.trapped === false || s.deceased === true) return none;
+    if (requirement !== "medic_present") return none;
     const reasons = Array.isArray(reasonCodes) ? reasonCodes : [];
     return { urgency: "immediate", escalated: !reasons.includes("long_entrapment") };
   }

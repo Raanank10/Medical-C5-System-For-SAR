@@ -639,6 +639,11 @@ assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapmen
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_check"), { urgency: "high", escalated: false });
 assert.deepEqual(rules.extractionMedicCallEscalation("high", undefined, null), { urgency: "high", escalated: false });
 assert.deepEqual(rules.extractionMedicCallEscalation("high", undefined, "medic_present"), { urgency: "immediate", escalated: true });
+// Only an open call, a casualty still trapped, not one confirmed dead (clinical review 2026-12-25).
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: true, deceased: false }), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: false, trapped: true }), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: false }), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: true, deceased: true }), { urgency: "high", escalated: false });
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
