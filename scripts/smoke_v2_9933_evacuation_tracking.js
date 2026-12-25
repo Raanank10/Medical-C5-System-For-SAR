@@ -39,10 +39,10 @@ for (const rel of files) {
   assert(html.includes("roleSection('לוח נפגעים לפי מיקום — מוקד ואזור', renderCasualtyLocationBoard(casualtyBoardSiteIds('pc'), {truckSiteId:pcPlatoonSite()}))")
     && html.includes("roleSection('לוח נפגעים לפי מיקום — מוקד ואזור', renderCasualtyLocationBoard(casualtyBoardSiteIds('cc')))"), `${rel}: PC and CC role dashboards must show the location board`);
   assert(html.includes('id="cmd-location-board"') && html.includes('locations:true'), `${rel}: command screen must have the location board panel`);
-  assert(html.includes("return role==='pc' ? pcCompanySites() : allSites.filter(s=>s.id!=='ALL').map(s=>s.id);"), `${rel}: board: CC every site, PC every site of its own company (V2.99.96)`);
+  assert(html.includes("return role==='pc' ? pcCompanySites() : allSites.filter(s=>s.id!=='ALL').map(s=>s.id);"), `${rel}: board: CC every site, PC every site of its own company (V2.99.109)`);
   assert(html.includes("renderCasualtyLocationBoard(cmdActiveSite==='ALL'?commandVisibleSites().filter(id=>id!=='ALL'):[cmdActiveSite])"), `${rel}: command screen board follows the command scope`);
 
-  // Command hierarchy: PC scoped to its own company's sites (V2.99.96, owner 2026-11-28), CC sees every site.
+  // Command hierarchy: PC scoped to its own company's sites (V2.99.109, owner 2026-11-28), CC sees every site.
   assert(html.includes("function commandVisibleSites(){\n  if(commandRole==='pc') return pcCompanySites();\n  return allSites.map(s=>s.id);"), `${rel}: only the PC is narrowed on the command screen, to its company`);
   assert(!html.includes('ccCompanySite'), `${rel}: the CC must no longer be pinned to one site`);
   assert(html.includes("const visible=reinforcementRequests.filter(r=>commandRole!=='pc' || pcCompanySites().includes(r.siteId||'SITE_A'));"), `${rel}: PC sees its own company's reinforcement requests, CC all`);
@@ -52,7 +52,7 @@ for (const rel of files) {
   // Location now syncs, and new pulls never break the main patient pull.
   assert(/function reconcileLocationSync\(\)\{[\s\S]{0,700}?type:'PATIENT_LOCATION_UPDATED'/.test(html), `${rel}: patient zone must sync`);
   assert(html.includes('pullProjectedPatientState(id); pullPatientLocations(id); pullEvacuationTracking(id); pullEvacPointArrivals(id); pullExternalReports(id);'), `${rel}: separate pulls for location, evacuation and reports`);
-  assert(html.includes("const PROJECTED_PATIENT_COLUMNS = 'id,incident_id,visual_id,current_triage,current_status,status_recorded_at,access_status,needs_full_assessment,is_pediatric,pediatric_age_years,last_vitals_at,version,optional_name,identifying_description,physician_death_confirmed_at,physician_death_confirmed_by';"), `${rel}: the main patient pull must not depend on database/044 columns`);
+  assert(html.includes("const PROJECTED_PATIENT_COLUMNS = 'id,incident_id,created_at,visual_id,current_triage,current_status,status_recorded_at,access_status,needs_full_assessment,is_pediatric,pediatric_age_years,last_vitals_at,version,optional_name,identifying_description,physician_death_confirmed_at,physician_death_confirmed_by';"), `${rel}: the main patient pull must not depend on database/044 columns`);
 
   // database/045 client side: refused self-join explained, CC assigns PCs and owns the roster.
   assert(html.includes("toast(r.error.code==='42501' ? 'נדרש שיבוץ לאירוע · פנה/י למ״פ רפואה או לחוג״ד שלך'"), `${rel}: a refused self-join must say an assignment is needed`);

@@ -149,7 +149,23 @@ assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, cr
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 25 }), "HIGH");
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 40 }), null);
 
-assert.equal(rules.computeMstartTriage({ rr: 0 }), "black");
+// MSTART black only after the airway was opened (owner 2026-11-28/29). A rate of 0 without a
+// recorded airway opening is red ("open the airway and recheck"), never an automatic black.
+assert.equal(rules.computeMstartTriage({ rr: 0 }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: false }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: "yes" }), "red"); // only a real true counts
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true }), "black");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true, bp_estimate: "radial", avpu: "A" }), "black");
+assert.equal(rules.computeMstartTriage({ rr: null, airwayOpened: true }), "yellow"); // not counted is not apnoea
+{
+  const s0 = rules.suggestMstartTriage({ vitals: { rr: 0 } });
+  assert.equal(s0.triage, "red");
+  assert.match(s0.reason, /פתח נתיב אוויר/);
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, airwayOpened: true } }).triage, "black");
+  // Children: no JumpSTART rescue breaths (owner 2026-11-29), same rule as adults.
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5 } }).triage, "red");
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5, airwayOpened: true } }).triage, "black");
+}
 assert.equal(rules.computeMstartTriage({ rr: 34, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
@@ -184,7 +200,45 @@ assert.equal(
   rules.suggestedSweepColor({ breathing: "no", airwayOpened: true, breathingAfterAirway: "yes" }),
   "red",
 );
-assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "black");
+// JumpSTART breathing bands for children under 8 (owner 2026-11-29): red below 15 or above 45.
+{
+  const okVitals = { bp_estimate: "radial", avpu: "A", spo2: 98 };
+  const child = { patientAge: 6 };
+  const adult = { patientAge: 30 };
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, child), "red");    // slow for a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, adult), "green"); // fine for an adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 14 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 15 }, child), "green"); // edge: 15 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, child), "green"); // normal toddler rate
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, adult), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 45 }, child), "green"); // edge: 45 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 46 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAgeGroup: "pediatric" }), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8 }), "green"); // 8 = adult (cutoff)
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "green");         // no patient = adult bands
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 7 }), "red");    // 7: child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 9 }), "green");  // 9: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 0, patientAgeGroup: "pediatric" }), "red"); // infant
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc" }), "green"); // unreadable age: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc", patientAgeGroup: "pediatric" }), "red");
+  // the existing isPediatricPatient rule: a stated pediatric group or an age under 8 makes a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 5, patientAgeGroup: "adult" }), "red");
+  for (const [rr, want] of [[14, "red"], [15, "green"], [45, "green"], [46, "red"]]) {
+    assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr }, patient: child }).triage, want, `suggest child rr ${rr}`);
+  }
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 0 }, child), "red");      // apnoea: same airway rule
+  const s = rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: child });
+  assert.equal(s.triage, "red");
+  assert.ok(s.reasons.some((r) => r.includes("ילד: 15-45")), `child reason names the band (got ${JSON.stringify(s.reasons)})`);
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: adult }).triage, "green");
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: child }).triage, "green"); // normal toddler rate
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: adult }).triage, "red");
+}
+
+// Breathing with no palpable pulse is profound shock or a missed pulse: red, never black (owner 2026-11-28).
+assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "red");
+assert.equal(rules.suggestedSweepColor({ perfusion: "absent" }), "red"); // breathing not yet checked
+assert.equal(rules.suggestedSweepColor({ breathing: "unsure", perfusion: "absent" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "carotid_only" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_weak" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_strong", avpu: "V" }), "red");
@@ -222,6 +276,51 @@ assert.deepEqual(rules.detectDeterioration({ rr: 13 }, { rr: 21 }), ["⬆ נשי
 assert.deepEqual(rules.detectDeterioration({ rr: 28 }, { rr: 18 }), []);   // falling is not this flag
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: null }), []); // not counted this time
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // apnoea -> breathing: MSTART's call
+// Rising rate for children under 8 (owner 2026-12-11): the same rise of 8, ending above the top of
+// normal for the age (PALS 2015): infant 46 (54 capped at the red line), 1-2 y 38, 3-5 y 29, 6-7 y 26,
+// no age 26. Adults unchanged (21).
+{
+  const ped = (age, band) => ({ patientAgeGroup: "pediatric", patientAgeBand: band, patientAge: age });
+  assert.equal(rules.rrRiseFloor(ped(1, "infant")), 38);          // infant band default age 1: the age decides, as on other phones
+  assert.equal(rules.rrRiseFloor(ped(3, "infant")), 29);          // infant band, slider moved to 3
+  assert.equal(rules.rrRiseFloor(ped(null, "infant")), 46);       // infant band, no age at all
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 0 }), 46); // age 0 from another phone
+  assert.equal(rules.rrRiseFloor(ped(0, "child")), 46);           // slider at 0
+  assert.equal(rules.rrRiseFloor(ped(1, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(2, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(3, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(5, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(6, "child")), 26);
+  assert.equal(rules.rrRiseFloor(ped(7, "child")), 26);           // also the child band's default
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 1 }), 38); // another phone: more sensitive
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric" }), 26);               // no age
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: "abc" }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: -1 }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAge: 30 }), 21);
+  assert.equal(rules.rrRiseFloor({ patientAge: 8 }), 21);          // 8 = adult
+  assert.equal(rules.rrRiseFloor(undefined), 21);
+  const kid = ped(7, "child"), toddler = ped(2, "child"), preschool = ped(4, "child"), baby = ped(0, "infant");
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 26 }, kid), ["⬆ נשימות 18→26"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 29 }, kid), ["⬆ נשימות 18→29"]); // the case 12/32 missed
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 25 }, kid), []);   // +7
+  assert.deepEqual(rules.detectDeterioration({ rr: 17 }, { rr: 25 }, kid), []);   // ends at 25, still normal
+  assert.deepEqual(rules.detectDeterioration({ rr: 22 }, { rr: 30 }, preschool), ["⬆ נשימות 22→30"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 28 }, preschool), []); // top of normal at 3-5
+  assert.deepEqual(rules.detectDeterioration({ rr: 26 }, { rr: 36 }, toddler), []);   // normal toddler
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 38 }, toddler), ["⬆ נשימות 30→38"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 40 }, baby), []);      // crying infant
+  assert.deepEqual(rules.detectDeterioration({ rr: 38 }, { rr: 46 }, baby), ["⬆ נשימות 38→46"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);          // adult unchanged
+  assert.deepEqual(rules.detectDeterioration({ rr: 12 }, { rr: 20 }, { patientAge: 30 }), []);      // adult ends at 20
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 0 }, kid), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+}
+
+// WP-48: a newly counted rate of 0 is a deterioration (it no longer suggests black by itself).
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]); // still apnoeic: flag again
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
+assert.equal(rules.computeMstartTriage({ rr: 1, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 
 // FINAL_PATIENT_STATUSES / canChangePatientStatus: once a patient reaches deceased,
 // handed_over, evacuated, closed, or self_evacuated, mutation sites (handover, manual
@@ -347,8 +446,8 @@ assert.equal(rules.tourniquetAlertToRaise("hours_4", "hours_3"), "hours_4");
 assert.equal(rules.tourniquetAlertToRaise("hours_5", "warn"), "hours_5");
 assert.equal(rules.tourniquetAlertToRaise("critical", "hours_4"), null);
 
-// Converting a tourniquet to direct pressure (owner, 2026-10-26 / 27 / 11-08): medic and PC up to
-// 120 min, paramedic up to 4 h, physician up to 6 h, other roles never.
+// Converting a tourniquet to direct pressure (owner, 2026-10-26 / 27 / 11-08 / 11-26): medic and PC up
+// to 120 min, paramedic and physician up to 6 h, other roles never.
 {
   const M = 60 * 1000;
   const ok = (role, min) => rules.tourniquetConversionAllowed(role, min * M);
@@ -357,8 +456,9 @@ assert.equal(rules.tourniquetAlertToRaise("critical", "hours_4"), null);
   assert.equal(ok("pc", 119).allowed, true);
   assert.equal(ok("pc", 121).reason, "time");
   assert.equal(ok("paramedic", 121).allowed, true);
-  assert.equal(ok("paramedic", 240).allowed, true);
-  assert.deepEqual(ok("paramedic", 241), { allowed: false, limitMs: 240 * M, reason: "time" });
+  assert.equal(ok("paramedic", 241).allowed, true); // was the 4 h limit until 2026-11-26
+  assert.deepEqual(ok("paramedic", 360), { allowed: true, limitMs: 360 * M, reason: null });
+  assert.deepEqual(ok("paramedic", 361), { allowed: false, limitMs: 360 * M, reason: "time" });
   assert.deepEqual(ok("physician", 300), { allowed: true, limitMs: 360 * M, reason: null });
   assert.deepEqual(ok("physician", 360), { allowed: true, limitMs: 360 * M, reason: null });
   assert.deepEqual(ok("physician", 361), { allowed: false, limitMs: 360 * M, reason: "time" });
@@ -519,7 +619,17 @@ assert.equal(rules.rescueExtractionRequirement("pending", 10), "medic_check");
 assert.equal(rules.rescueExtractionRequirement(undefined, null), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("not_urgent", 60), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 90), "medic_present");
-assert.equal(rules.rescueExtractionRequirement("urgent", NaN), null);
+// Owner 2026-11-29: sorted but the entrapment time cannot be known: a medic's check first.
+assert.equal(rules.rescueExtractionRequirement("urgent", NaN), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("not_urgent", null), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 0), null);
+// Owner 2026-12-12: a lower limit under 60 min is not a short entrapment: a medic checks first.
+assert.equal(rules.rescueExtractionRequirement("not_urgent", 20, true), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 59, true), "medic_check_unknown_time");
+assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_present");
+assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
+assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
+assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
@@ -541,6 +651,43 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.RELIEF_OVERDUE_MS, 30 * 60000);
 }
 
+// Incident clock (owner 2026-11-27): earlier of T0 and the opening time; never a guess.
+{
+  const t0 = Date.parse("2026-11-27T10:00:00Z"), opened = Date.parse("2026-11-27T10:07:00Z");
+  assert.equal(rules.incidentClockStartMs(t0, opened), t0);          // alert first
+  assert.equal(rules.incidentClockStartMs(opened, t0), t0);          // order does not matter
+  assert.equal(rules.incidentClockStartMs(NaN, opened), opened);     // no T0: when it was opened
+  assert.equal(rules.incidentClockStartMs(t0, undefined), t0);
+  assert.ok(Number.isNaN(rules.incidentClockStartMs(NaN, NaN)));     // neither: unknown, not "now"
+  assert.ok(Number.isNaN(rules.incidentClockStartMs(0, null)));
+}
+
+// Golden-hour start (owner 2026-11-27): the earliest known time wins, never a future one.
+{
+  const now = Date.parse("2026-11-27T09:45:00Z");
+  const at = (hhmm) => Date.parse(`2026-11-27T${hhmm}:00Z`);
+  assert.equal(rules.goldenHourStartMs([at("09:05"), at("09:07"), at("08:40")], now), at("08:40")); // entered earlier than the alert: entered
+  assert.equal(rules.goldenHourStartMs([at("09:05"), at("09:07"), at("09:30")], now), at("09:05")); // entered later: the alert, never shorter
+  assert.equal(rules.goldenHourStartMs([NaN, at("09:07"), undefined], now), at("09:07"));
+  assert.equal(rules.goldenHourStartMs([at("10:30"), at("09:20")], now), at("09:20"));             // a T0 in the future is not used
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([at("10:30")], now)));                             // only a future time: unknown
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([], now)));
+  assert.equal(rules.goldenHourStartMs([now + 60000], now), now + 60000);   // the 1-minute tolerance edge: kept
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([now + 60001], now)));     // past it: a wrong clock
+  assert.ok(Number.isNaN(rules.goldenHourStartMs([0, -5, "x", null], now)));
+}
+
+// Long-running incident warning (owner 2026-11-28): over 12 hours since the incident began.
+{
+  const now = Date.parse("2026-11-29T20:00:00Z");
+  assert.equal(rules.LONG_RUNNING_INCIDENT_HOURS, 12);
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000, now), false);     // exactly 12 h: not yet
+  assert.equal(rules.isLongRunningIncident(now - 12 * 3600000 - 1, now), true);
+  assert.equal(rules.isLongRunningIncident(now - 3 * 86400000, now), true);
+  assert.equal(rules.isLongRunningIncident(NaN, now), false);
+  assert.equal(rules.isLongRunningIncident(0, now), false);
+}
+
 // WP-40 (owner 2026-11-19): waiting for a vehicle after leaving for the נאפ״ל, from when the patient was sent.
 {
   const now = Date.parse("2026-11-19T12:00:00Z");
@@ -557,6 +704,122 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.evacPointWaitAlert({ patientStatus: "evacuating", triage: "red" }, now), null); // send time unknown
   assert.equal(rules.EVAC_POINT_WAIT_WARN_MS, 30 * 60000);
   assert.equal(rules.EVAC_POINT_WAIT_CRITICAL_MS, 60 * 60000);
+}
+
+// WP-31 (owner 2026-11-23): MARCH completion. Treated needs a reassessment; clear is complete with
+// no vitals (R and C too); H also needs an AVPU; PAWS is not judged.
+{
+  const all = (v) => ({ m: v, a: v, r: v, c: v, h: v });
+  assert.deepEqual(rules.MARCH_LETTERS, ["m", "a", "r", "c", "h"]);
+  // Nothing documented
+  let s = rules.marchStatus({}, null);
+  assert.equal(s.complete, false);
+  assert.deepEqual(s.missing, ["m", "a", "r", "c", "h"]);
+  assert.equal(s.letters.m, "not_documented");
+  assert.equal(rules.marchStatus(null, "A").letters.a, "not_documented");
+  // Treated is not complete until reassessed
+  s = rules.marchStatus(all("treated"), "A");
+  assert.deepEqual(Object.values(s.letters), Array(5).fill("needs_reassessment"));
+  assert.equal(s.complete, false);
+  // Effective and clear are complete with an AVPU
+  assert.equal(rules.marchStatus(all("effective"), "A").complete, true);
+  assert.equal(rules.marchStatus(all("clear"), "U").complete, true);
+  // R and C clear need no vitals; only H looks at AVPU
+  s = rules.marchStatus(all("clear"), null);
+  assert.equal(s.letters.r, "complete");
+  assert.equal(s.letters.c, "complete");
+  assert.equal(s.letters.h, "needs_avpu");
+  assert.deepEqual(s.missing, ["h"]);
+  assert.equal(rules.marchStatus({ ...all("clear"), h: "effective" }, "").letters.h, "needs_avpu");
+  assert.equal(rules.marchStatus({ ...all("clear"), h: "clear" }, "x").letters.h, "needs_avpu"); // not an AVPU value
+  // H treated without AVPU: reassessment is what is asked first
+  assert.equal(rules.marchStatus({ h: "treated" }, null).letters.h, "needs_reassessment");
+  // Unknown values and PAWS keys are ignored
+  assert.equal(rules.marchStatus({ m: "done" }, "A").letters.m, "not_documented");
+  assert.equal(rules.marchStatus({ ...all("clear"), p: null, ab: "treated" }, "A").complete, true);
+  assert.equal(Object.keys(rules.marchStatus(all("clear"), "A").letters).length, 5);
+
+  // Merge: newest documented value per letter wins; nulls never erase
+  const t0 = Date.parse("2026-11-23T10:00:00Z");
+  const merged = rules.mergeMarchReviews([
+    { at: t0, review: { m: "treated", a: "clear", r: null, c: "clear", h: "clear", p: "treated" } },
+    { at: t0 + 60000, review: { m: "effective", a: null } }, // reassessment closes M; A untouched
+    { at: t0 + 120000, review: { c: "treated" } }, // a later treatment reopens C
+  ]);
+  assert.deepEqual(merged, { m: "effective", a: "clear", c: "treated", h: "clear", p: "treated" });
+  // Order of entries does not matter, only their time
+  assert.deepEqual(
+    rules.mergeMarchReviews([{ at: t0 + 5, review: { m: "treated" } }, { at: t0, review: { m: "effective" } }]),
+    { m: "treated" }
+  );
+  // Bad entries are skipped
+  assert.deepEqual(rules.mergeMarchReviews([null, { at: "x", review: { m: "clear" } }, { at: t0, review: "m" }, { at: t0, review: { m: "bogus" } }]), {});
+  assert.deepEqual(rules.mergeMarchReviews(undefined), {});
+
+  // Owner 2026-11-25: treated wins across phones. A closing save from another source closes a
+  // treatment only if its `seen` covers it; clocks are compared only within one source.
+  const T = t0;
+  // Clock skew: phone A (fast clock) marks C effective without having seen B's later treatment.
+  assert.equal(rules.mergeMarchReviews([
+    { at: T + 300000, source: "A", review: { c: "effective" }, seen: { c: {} } },
+    { at: T + 180000, source: "B", review: { c: "treated" } },
+  ]).c, "treated");
+  // "Nothing needed" never closes a treatment, even from the same phone, and once a treatment is
+  // reassessed a later "nothing needed" keeps the letter "effective" (the treatment stays visible).
+  assert.equal(rules.mergeMarchReviews([{ at: T, source: "A", review: { m: "treated" } }, { at: T + 1, source: "A", review: { m: "clear" } }]).m, "treated");
+  assert.equal(rules.mergeMarchReviews([
+    { at: T, source: "A", review: { m: "treated" } },
+    { at: T + 1, source: "A", review: { m: "effective" } },
+    { at: T + 2, source: "B", review: { m: "clear" } },
+  ]).m, "effective");
+  // Stale offline phone: B's "nothing needed" never saw A's M treatment.
+  assert.equal(rules.mergeMarchReviews([
+    { at: T, source: "A", review: { m: "treated" } },
+    { at: T + 60000, source: "B", review: { m: "clear" } },
+  ]).m, "treated");
+  // B saw A's treatment (seen stamp is A's own clock) and reassessed it: closed.
+  assert.equal(rules.mergeMarchReviews([
+    { at: T, source: "A", review: { m: "treated" } },
+    { at: T - 999999, source: "B", review: { m: "effective" }, seen: { m: { A: T } } }, // B's clock far behind
+  ]).m, "effective");
+  // ...but a newer A treatment B had not seen reopens it.
+  assert.equal(rules.mergeMarchReviews([
+    { at: T, source: "A", review: { m: "treated" } },
+    { at: T + 1, source: "B", review: { m: "effective" }, seen: { m: { A: T } } },
+    { at: T + 5, source: "A", review: { m: "treated" } },
+    { at: T + 9, source: "B", review: { m: "effective" }, seen: { m: { A: T } } },
+  ]).m, "treated");
+  // Same source: its own later save closes its treatment without `seen`.
+  assert.equal(rules.mergeMarchReviews([
+    { at: T, source: "A", review: { r: "treated" } },
+    { at: T + 1, source: "A", review: { r: "effective" } },
+  ]).r, "effective");
+  // A tourniquet known from elsewhere (its own stable key) needs a closer that saw it.
+  const tq = { at: T, source: "tq:left_leg:123", review: { m: "treated" } };
+  assert.equal(rules.mergeMarchReviews([tq, { at: T + 1, source: "A", review: { m: "clear" } }]).m, "treated");
+  assert.equal(rules.mergeMarchReviews([tq, { at: T + 1, source: "A", review: { m: "effective" }, seen: { m: { "tq:left_leg:123": T } } }]).m, "effective");
+  // Aliases: a reassessment that saw the tourniquet under its limb + minute name still covers it once
+  // its event key is known; seen records both names.
+  const tqEv = { at: 0, source: "tq:dev1:local-1", aliases: ["tq:right_leg:999"], review: { m: "treated" } };
+  assert.equal(rules.mergeMarchReviews([tqEv, { at: T, source: "B", review: { m: "effective" }, seen: { m: { "tq:right_leg:999": 0 } } }]).m, "effective");
+  assert.deepEqual(rules.marchSeenFrom([tqEv]), { m: { "tq:dev1:local-1": 0 } });
+  // Two tourniquets on one limb in one minute share the alias: seeing one never covers the other.
+  const tqA = { at: 0, source: "tq:devY:local-A", aliases: ["tq:left_leg:29000000"], review: { m: "treated" } };
+  const tqB = { at: 0, source: "tq:devZ:local-B", aliases: ["tq:left_leg:29000000"], review: { m: "treated" } };
+  assert.equal(rules.mergeMarchReviews([tqA, tqB, { at: T, source: "X", review: { m: "effective" }, seen: rules.marchSeenFrom([tqA]) }]).m, "treated");
+  assert.equal(rules.mergeMarchReviews([tqA, tqB, { at: T, source: "X", review: { m: "effective" }, seen: rules.marchSeenFrom([tqA, tqB]) }]).m, "effective");
+  // A seen map's inherited keys never count.
+  assert.equal(rules.mergeMarchReviews([{ at: 0, source: "constructor", review: { m: "treated" } }, { at: T, source: "B", review: { m: "effective" }, seen: { m: {} } }]).m, "treated");
+  // PAWS letters keep plain newest-wins.
+  assert.equal(rules.mergeMarchReviews([{ at: T, source: "A", review: { s: "treated" } }, { at: T + 1, source: "B", review: { s: "clear" } }]).s, "clear");
+  // marchSeenFrom: latest treated stamp per source per MARCH letter.
+  assert.deepEqual(rules.marchSeenFrom([
+    { at: T, source: "A", review: { m: "treated", c: "clear", s: "treated" } },
+    { at: T + 7, source: "A", review: { m: "treated" } },
+    tq,
+    { at: T, source: "B", review: { c: "treated" } },
+  ]), { m: { A: T + 7, "tq:left_leg:123": T }, c: { B: T } });
+  assert.deepEqual(rules.marchSeenFrom(null), {});
 }
 
 console.log("Domain rule tests passed.");
