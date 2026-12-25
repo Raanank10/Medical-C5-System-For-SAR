@@ -8542,7 +8542,7 @@ function extractionCallEscalation(r){
     const e=C5Rules.extractionMedicCallEscalation(r.urgency, r.reasonCodes, rescueExtractionRequirementOf(p),
       {open:isRequestOpen(r), trapped:isTrappedForRescue(p), deceased:isDeceasedForEvac(p)});
     // When it escalated: 60 minutes after the entrapment clock's start (for the CC hand-off timer).
-    if(e.escalated || e.urgency!==r.urgency){ const start=injuryTimerClock(p).ms; return {...e, atMs:Number.isFinite(start)?start+C5Rules.LONG_ENTRAPMENT_MINUTES*60000:NaN}; }
+    if(e.escalated || e.urgency!==r.urgency){ const start=rescueEntrapmentClock(p).ms; return {...e, atMs:Number.isFinite(start)?start+C5Rules.LONG_ENTRAPMENT_MINUTES*60000:NaN}; }
   }
   return none;
 }
