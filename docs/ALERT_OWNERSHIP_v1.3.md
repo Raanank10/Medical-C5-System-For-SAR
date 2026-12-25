@@ -26,6 +26,10 @@ Medic alerts focus on direct action: treat, reassess, complete missing rescue-cr
 
 Medical Chamal alerts focus on data integrity and cross-incident picture quality: sync gaps, external report conflicts, duplicate suspicion, and official incident visibility.
 
+### Trip alerts (WP-32)
+
+`EVAC_TRANSIT_LONG` (on the way, no arrival), `EVAC_POINT_NO_MEDIC` and `EVAC_POINT_WAIT_LONG`: owner `pc`, audience medic, physician, PC, CC, RPC and RCC, escalates to `cc` (at once when critical, else after 10 minutes). Actions `contact_transit_team`, `send_medic_evac_point`, `request_evac`, `complete_handover`. They close when the arrival, the medic's takeover or the handover is recorded, not by "בטיפול".
+
 ## Commander UI Buckets
 
 The חוג״ד/Medical Chamal board routes alerts into:

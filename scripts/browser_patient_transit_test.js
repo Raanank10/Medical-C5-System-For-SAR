@@ -59,6 +59,7 @@ async function rescue(browser) {
     __rcc();
   });
   await page.click('[data-rescue-extract="r1"]');
+  await page.waitForTimeout(400); // the sheet slides up for 0.2 s
   await shot(page, '1_destination.png');
   const layout = await page.evaluate(() => { const b = [...document.querySelectorAll('#transit-sheet button')].map((x) => x.getBoundingClientRect()); return b.every((r) => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.height >= 48); });
   assert(layout, 'every sheet button is inside a 390x844 screen and at least 48px high');
@@ -73,10 +74,7 @@ async function rescue(browser) {
   // 12 minutes with no arrival: everyone is alerted.
   await page.evaluate(() => { __p('r1').evacSentAt -= 12 * 60000; __p('r2').evacSentAt -= 21 * 60000; __rcc(); });
   s = await page.evaluate(() => ({ roles: Object.fromEntries(['medic', 'pc', 'cc', 'rpc', 'rcc', 'physician'].map((r) => [r, __alerts(r)])), issue: document.querySelector('[data-rescue-transit="r1"]').dataset.transitIssue }));
-  // The physician's queue holds only part of the patients (roleScopedPatients), so r1 only.
-  assert(s.roles.physician.join() === 'r1:EVAC_TRANSIT_LONG:high', `physician is alerted for a patient in their queue (got ${s.roles.physician})`);
-  delete s.roles.physician;
-  Object.entries(s.roles).forEach(([r, a]) => assert(a.join() === 'r1:EVAC_TRANSIT_LONG:high,r2:EVAC_TRANSIT_LONG:critical', `${r} is alerted: 10 minutes warns, 20 is critical (got ${a})`));
+  Object.entries(s.roles).forEach(([r, a]) => assert([...a].sort().join() === 'r1:EVAC_TRANSIT_LONG:high,r2:EVAC_TRANSIT_LONG:critical', `${r} is alerted: 10 minutes warns, 20 is critical (got ${a})`));
   assert(s.issue === 'transit', 'the row shows the problem');
   await shot(page, '2_on_the_way.png', '[data-rescue-transit="r1"]');
 
@@ -99,6 +97,13 @@ async function rescue(browser) {
   await page.evaluate(() => { __p('r2').evacPointArrivedAt -= 31 * 60000; });
   s = await page.evaluate(() => roleAlertRows('pc').find((a) => a.patientId === 'r2' && a.type === 'EVAC_POINT_WAIT_LONG'));
   assert(s && s.title.includes('חסרה מסירת MIST') && s.actionRequired === 'complete_handover', `30 minutes later the missing handover is an alert (${JSON.stringify(s)})`);
+
+  // A wrong "at the ambulance" can be corrected; the first arrival time stays.
+  await page.evaluate(() => __rcc());
+  const ambAt = await page.evaluate(() => __p('r2').evacPointArrivedAt);
+  await page.click('[data-rescue-not-ambulance="r2"]'); await choose(page, 'no_medic');
+  s = await page.evaluate(() => ({ at: __p('r2').evacPointArrivedAt, e: __ev('r2', 'PATIENT_EVAC_POINT_ARRIVED').map((x) => x.place + x.medic_present).sort().join(), a: __alerts('cc').filter((x) => x.startsWith('r2')), ack: renderAlertCard(roleAlertRows('cc').find((x) => x.patientId === 'r2' && x.type === 'EVAC_POINT_NO_MEDIC')).includes('ack-btn') }));
+  assert(s.at === ambAt && s.e === 'ambulancefalse,evac_pointfalse' && s.a.join() === 'r2:EVAC_POINT_NO_MEDIC:critical' && !s.ack, `not at the ambulance: no-medic alert, arrival time kept, no "בטיפול" on a trip alert (${JSON.stringify(s)})`);
 
   // The medic takes over; the arrival time stays.
   const before = await page.evaluate(() => __p('r1').evacPointArrivedAt);
@@ -125,6 +130,10 @@ async function medic(browser) {
   await page.click('#detail-bar-more-btn'); await page.click('[data-transit-to-point="m1"]');
   s = await page.evaluate(() => ({ at: isAtEvacPoint(__p('m1')), e: __ev('m1', 'PATIENT_EVAC_POINT_ARRIVED'), no: C5Rules.evacPointWithoutMedic(__p('m1')) }));
   assert(s.at && s.e[0].place === 'evac_point' && s.e[0].medic_present === true && !s.no, `no ambulance: at the נאפ״ל with a medic (${JSON.stringify(s)})`);
+  // A treatment on the way keeps the trip running.
+  s = await page.evaluate(() => { __add('m3', { patientStatus: 'evacuating', evacSentAt: Date.now() - 12 * 60000, transitDestination: 'ambulance', mstart: {} }); activeSweepPatientId = 'm3'; recordSweepTreatment('airway'); const el = document.createElement('div'); el.innerHTML = renderCasualtyLocationBoard(['SITE_A']); return { st: __p('m3').patientStatus, a: __alerts('medic').filter((x) => x.startsWith('m3:EVAC')), toPoint: el.innerHTML.includes("markPatientArrivedAtEvacPoint('m3')"), listed: el.innerHTML.includes('לאמבולנס') }; });
+  assert(s.st === 'evacuating' && s.a.length === 1, `a treatment does not end the trip (${JSON.stringify(s)})`);
+  assert(s.listed && !s.toPoint, `the location board has no one-tap "at the נאפ״ל" for a patient going to an ambulance (${JSON.stringify(s)})`);
   s = await page.evaluate(() => { markPatientAtCollectionPoint('m2'); __p('m2').evacSentAt = Date.now() - 90 * 60000; return __alerts('pc').filter((x) => x.startsWith('m2')); });
   assert(!s.length, 'black never alerts');
   assert(!errors.length, `page errors: ${errors.join(' | ')}`);
@@ -147,6 +156,17 @@ async function otherPhone(browser) {
     out.banner = document.getElementById('evac-point-banner')?.innerText || '';
     closeEvacPointBanner(); checkTransitIssues(); await new Promise((r) => setTimeout(r, 400));
     out.again = !!document.getElementById('evac-point-banner');
+    // The trip data never comes: after two minutes the phone says so instead of staying silent.
+    patients.splice(0, patients.length); patients.push(rec('o3'));
+    __p('o3').tripPendingSince -= 3 * 60000; out.noData = transitIssue(__p('o3'))?.title || '';
+    // The arrival lands before the trip row: no false "no medic", but not for ever.
+    applyEvacPointArrivals([{ id: 'o3', evac_point_arrived_at: ago(3), evac_point_arrived_role: 'rpc' }]);
+    out.unknownMedic = transitIssue(__p('o3')); __p('o3').evacPointMedicUnknownSince -= 3 * 60000; out.stillUnknown = transitIssue(__p('o3'))?.kind;
+    applyPatientTransit([{ id: 'o3', destination: 'evac_point', sent_at: ago(20), arrived_at: ago(3), arrived_role: 'rpc', medic_at: ago(3) }], 'SITE_A'); out.medicThere = transitIssue(__p('o3'));
+    // A patient this phone knew turns evacuating: nothing about the arrival until it is pulled.
+    __p('o3').patientStatus = 'stabilizing'; __p('o3').evacSentAt = null; __p('o3').evacPointArrivedAt = null; __p('o3')._serverVersion = 1;
+    applyProjectedPatientState([{ id: 'o3', incident_id: SITE_TO_INCIDENT_ID.SITE_A, visual_id: 'o3', version: 9, current_triage: 'red', current_status: 'evacuating', status_recorded_at: ago(25), access_status: 'free' }]);
+    out.known = [__p('o3').patientStatus, __p('o3').tripPending, transitIssue(__p('o3'))];
     // The rescue chain: the board says evacuating, the clock comes from the trip row only.
     currentUser = { id: 'u2', role: 'rcc', display_name: 'מ״פ' }; activeIncident = { id: 'x' }; patients.splice(0, patients.length);
     patients.push({ id: 'q1', visualId: 'Q1', siteId: 'SITE_A', sourcedFromRemote: true, rescueEvacState: 'evacuating', rescueEvacPointAt: null, rescuePriority: 'urgent', events: [], vitals: {}, trapStatus: 'not_trapped' });
@@ -160,6 +180,9 @@ async function otherPhone(browser) {
   assert(s.after.join() === 'o1:EVAC_POINT_NO_MEDIC:critical,o2:EVAC_TRANSIT_LONG:high', `the other phone's alerts (got ${s.after})`);
   assert(s.sender === 'נשלח ע״י מ״מ bבדיקה/b · מ״מ חילוץ', `sender shown as text (got ${s.sender})`);
   assert(s.banner.includes('בלי חובש') && s.banner.includes('לאמבולנס') && !s.again, `one banner per problem, not on every check (${JSON.stringify([s.banner, s.again])})`);
+  assert(s.noData.includes('אין מידע על הגעה'), `missing trip data is said, not hidden (got ${s.noData})`);
+  assert(s.unknownMedic === null && s.stillUnknown === 'no_medic' && s.medicThere === null, `arrival before the trip row (${JSON.stringify([s.unknownMedic, s.stillUnknown, s.medicThere])})`);
+  assert(s.known[0] === 'evacuating' && s.known[1] === true && s.known[2] === null, `a known patient that was sent waits for the arrival data (${JSON.stringify(s.known)})`);
   assert(s.rescueNoRow === null && s.rescue === 'transit' && s.rescueBanner.includes('לא סומנה הגעה') && s.may, `the rescue chain's clock (${JSON.stringify(s)})`);
   assert(s.ended === null && !s.endedMay, 'an ended trip clears the rescue clock');
   assert(!errors.length, `page errors: ${errors.join(' | ')}`);

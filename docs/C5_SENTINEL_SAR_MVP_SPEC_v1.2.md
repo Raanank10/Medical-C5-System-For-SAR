@@ -802,7 +802,7 @@ Actiq: [count]
 Bandage / Combat Gauze / TQ / Airway: [count]
 ```
 
-### Moved to the Evacuation Point (optional intermediate step)
+### Moved to the Evacuation Point or an Ambulance (optional intermediate step)
 
 Button:
 
@@ -817,7 +817,7 @@ Action:
 - Represents the rescuers having moved the patient from the extraction site to the site's evacuation point (נאפ״ל, נקודת איסוף פלוגתית; WP-39, owner 2026-11-18): each site has one, where rescued patients wait for an MDA ambulance and where the PC truck and its supplies stand (the company's own ambulance carries the doctor between sites, not patients). Still under the platoon commander's supervision, not yet formally handed to MDA
 - Since V2.99.113 the button asks where to (WP-32): the נאפ״ל, or straight to an ambulance (`destination: 'ambulance'`)
 - For the נאפ״ל the payload keeps `destination: 'company_collection_point'` for continuity; only the wording changed: "נקודת פינוי" from V2.99.62 to V2.99.76, "נאפ״ל" (נקודת איסוף פלוגתית) since V2.99.77 (WP-39, owner 2026-11-18)
-- Command views show three separate stages per site: at the extraction site, at the evacuation point, evacuated by MDA / handed over
+- Command views show three separate stages per site: at the extraction site, at the evacuation point, evacuated by MDA / handed over; a patient on the way to an ambulance counts with those on the way
 - Only shown while the patient is not already `evacuating` or in a terminal status
 
 ### Handover Confirmation

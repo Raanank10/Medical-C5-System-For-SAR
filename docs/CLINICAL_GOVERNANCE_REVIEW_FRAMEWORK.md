@@ -76,6 +76,18 @@ Current rules (exact, from `src/domain/rules.js`):
 
 **Questions for the reviewer**: Is a single "effective" tap enough as the reassessment, or should each letter name what was checked (for example distal pulse absent for a tourniquet, chest rise after a chest seal)? Should "nothing needed" for R and C require a measured rate or pulse? Should continued bleeding also raise an alert, or is reopening M on the strip and the debt row enough?
 
+## 8. Following a Patient to the Destination (WP-32)
+
+Owner numbers of 2026-12-25, "could be changed later"; no published source. Every colour except black.
+
+| Rule | Value |
+|---|---|
+| On the way, no arrival marked (`transitAlert`, from the send) | 10 min warning, 20 min critical |
+| At the נאפ״ל, rescue chain marked the arrival, no medic (`evacPointWithoutMedic`) | critical at once |
+| Waiting at the נאפ״ל, or at an ambulance without MIST (`evacPointWaitAlert`, from the arrival) | 30 min warning, 60 min critical |
+
+**Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
+
 ## What the System Already Does to Support Human Override
 
 Not everything above is a rigid, unoverridable rule — cataloging what already exists matters for the reviewer's assessment of overall risk:
