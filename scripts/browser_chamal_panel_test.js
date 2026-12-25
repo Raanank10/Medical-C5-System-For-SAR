@@ -253,7 +253,7 @@ async function checkReportWithoutCasualties(browser) {
     // The count sits in the duplicates panel (collapsed by default), so read its text directly.
     const dupPanel = document.getElementById('cmd-duplicates').textContent;
     // The full screen was left on ALL as chamal; a PC dashboard opened now takes its scope from its
-    // role, never from the last command screen state: every site of its own company (V2.99.109, owner
+    // role, never from the last command screen state: every site of its own company (V2.99.110, owner
     // 2026-11-28; both demo platoons are its company's, so site B's gap is its own), and once site B's
     // platoon belongs to another company, never site B's.
     const gapSites = () => roleAlertRows('pc').filter((a) => a.type === 'EXTERNAL_REPORT_CONFLICT').map((a) => a.siteId);

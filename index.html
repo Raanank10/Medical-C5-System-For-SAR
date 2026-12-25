@@ -1073,7 +1073,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99109</div>
+      <div class="demo-kicker">Demo V2.99110</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1171,7 +1171,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99109</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99110</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1181,7 +1181,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99109</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99110</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3816,7 +3816,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.109';
+const APP_VERSION = '2.99.110';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -9581,8 +9581,8 @@ function renderRccIncidentView(cfg){
       <div class="rcc-incident-name">${escAttr(name)}</div>
       <div class="role-row-sub">${escAttr(incidentTypeLabel(siteId))}${ensureSiteStatusFields(siteId).buildingStatus?` · מבנה: ${BUILDING_STATUS_LABELS[ensureSiteStatusFields(siteId).buildingStatus]}`:''}</div>
     </div>
-    ${renderRescueEvacOrderPanel(pts, 'סדר פינוי — הפצועים באירוע')}
     ${renderRescueZoneSweepsPanel(rescueZoneSweepRows())}
+    ${renderRescueEvacOrderPanel(pts, 'סדר פינוי — הפצועים באירוע')}
     ${evacuated.length?`<details class="rcc-evacuated" data-rcc-evacuated><summary>פונו (${evacuated.length})</summary>${evacuated.map(tacticalPatientRow).join('')}</details>`:''}
     ${renderRccSiteManagement(siteId, pts)}
     ${alerts.length?roleSection('התראות שדורשות פעולה ממני', alerts.slice(0,8).map(a=>renderAlertCard(a,'commander')).join('')):''}
@@ -9602,18 +9602,23 @@ function rescueZoneSweepRows(){
   });
   return Object.values(latest);
 }
+const RESCUE_ZONES_SHOWN=3;
 function renderRescueZoneSweepsPanel(rows){
   const num=v=>{ const n=Number(v); return Number.isFinite(n) && n>=0 ? Math.round(n) : null; };
   const list=(Array.isArray(rows)?rows:[]).slice().sort((a,b)=>(Date.parse(b.completed_at)||0)-(Date.parse(a.completed_at)||0));
-  const body=list.map(r=>{
+  const items=list.map(r=>{
     const zone=sanitizeRemoteText(r.zone||'אזור לא צוין', 80);
     const n=num(r.casualty_count), trapped=num(r.trapped_count), times=num(r.sweeps_in_zone);
     const at=Date.parse(r.completed_at);
     const time=Number.isFinite(at)?new Date(at).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}):'';
-    const found=n===0 ? 'לא נמצאו פצועים' : n==null ? 'מספר פצועים לא דווח' : `${n} פצועים${trapped?` · ${trapped} לכודים / לא ניידים`:''}`;
+    const found=n===0 ? 'לא נמצאו פצועים' : n==null ? 'מספר פצועים לא דווח' : `${n===1?'פצוע אחד':`${n} פצועים`}${trapped?` · ${trapped===1?'אחד לכוד / לא נייד':`${trapped} לכודים / לא ניידים`}`:''}`;
     const sub=[sanitizeRemoteText(r.medic_name||'חובש', 60), time, times>1?`נסרק ${times} פעמים`:''].filter(Boolean).join(' · ');
     return `<div class="role-row" data-rescue-zone-sweep="${escAttr(zone)}"><div class="role-row-title">${escAttr(zone)} · ${escAttr(found)}</div><div class="role-row-sub">${escAttr(sub)}</div></div>`;
-  }).join('');
+  });
+  // Above the evacuation order (owner 2026-12-25), so only the newest stay open; the rest fold.
+  const rest=items.slice(RESCUE_ZONES_SHOWN);
+  const body=items.slice(0,RESCUE_ZONES_SHOWN).join('')
+    + (rest.length?`<details class="rcc-evacuated" data-rescue-zones-more><summary>${rest.length===1?'עוד אזור אחד':`עוד ${rest.length} אזורים`}</summary>${rest.join('')}</details>`:'');
   return roleSection(`אזורים שנסרקו${list.length?` (${list.length})`:''}`, body || roleRow('אין אזורים שנסרקו עדיין','כשחובש מסיים סריקה באזור, האזור יופיע כאן עם מספר הפצועים שנמצאו.'));
 }
 function renderRccOverview(){
