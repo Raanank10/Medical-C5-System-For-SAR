@@ -437,7 +437,6 @@ async function checkSignedIn(browser, rel, file) {
   await context.close();
 }
 
-// RPC (owner, 2026-11-19): the same panel, only the incidents of the RPC's own platoon.
 // database/108 (owner 2026-12-25): the RCC's card counts a trapped casualty from the server's start
 // when it is earlier than the phone's own. INC-2 was opened just now on this phone's data, so on its
 // own the phone counts 0 minutes and offers "חולץ".
@@ -477,6 +476,26 @@ async function checkEntrapmentStarts(browser, rel, file) {
   const alert = await read();
   assert(alert.minutes === 45 && !alert.lower && alert.need === null && alert.extract && alert.line.includes('לכודים 45 דק׳') && alert.line.includes('(משעת האירוע בשרת)'),
     `${rel}: a server alert time 45 min ago: exactly 45 min, sorted not-urgent may be extracted, the incident line says so (got ${JSON.stringify(alert)})`);
+  // A server registration under 60 min is a lower limit: a medic's check first (owner 2026-12-12).
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: ago(40), start_source: 'registration' }] };
+  const reg40 = await read();
+  assert(reg40.minutes === 40 && reg40.lower && reg40.need === 'medic_check_unknown_time' && !reg40.extract && reg40.blocked.includes('לכוד לפחות 40'),
+    `${rel}: a server registration 40 min ago: a lower limit under 60, a medic's check (got ${JSON.stringify(reg40)})`);
+  // A server registration 3 min before the phone's incident time is clock drift, not an earlier start.
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: ago(3), start_source: 'registration' }] };
+  const drift = await read();
+  assert(drift.minutes === 0 && !drift.lower && drift.need === null, `${rel}: a registration within 5 min of the incident time is drift (got ${JSON.stringify(drift)})`);
+  // An entered injury time 70 min ago is a real time: 70 min, medic present, no "לפחות"; the incident line says where it came from.
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: ago(70), start_source: 'entered' }] };
+  const ent = await read();
+  assert(ent.minutes === 70 && !ent.lower && ent.need === 'medic_present' && ent.blocked.includes('לכוד 70 דק׳') && ent.line.includes('לכודים 70 דק׳') && ent.line.includes('(משעת פציעה שהוזנה)'),
+    `${rel}: a server entered time 70 min ago: exactly 70, medic present, the incident line agrees (got ${JSON.stringify(ent)})`);
+  // The phone's own earlier start wins: T0 50 min ago here, the server's alert time 30 min ago.
+  const savedT0 = await page.evaluate(() => { const t = activeIncident.t_zero; activeIncident.t_zero = new Date(Date.now() - 50 * 60000).toISOString(); return t; });
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: ago(30), start_source: 'alert' }] };
+  const localWins = await read();
+  await page.evaluate((t) => { activeIncident.t_zero = t; }, savedT0);
+  assert(localWins.minutes === 50 && !localWins.lower, `${rel}: the phone's earlier start wins over a later server start (got ${JSON.stringify(localWins)})`);
   SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: new Date(Date.now() + 30 * 60000).toISOString(), start_source: 'alert' }] };
   const future = await read();
   assert(future.minutes === 0 && future.need === null, `${rel}: a server start in the future is not used (got ${JSON.stringify(future)})`);
@@ -487,6 +506,7 @@ async function checkEntrapmentStarts(browser, rel, file) {
   await context.close();
 }
 
+// RPC (owner, 2026-11-19): the same panel, only the incidents of the RPC's own platoon.
 async function checkRpc(browser, rel, file) {
   const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
   const page = await context.newPage();

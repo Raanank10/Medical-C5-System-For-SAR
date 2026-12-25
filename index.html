@@ -8471,13 +8471,22 @@ function sortedPatientsByEvacPriority(list=patients){
 // it arrived here, so on its own the phone would count from then. The earlier of the two wins, as
 // everywhere ("the earlier beats everything else"); a server registration start is a lower limit.
 const SERVER_ENTRAPMENT_SOURCE_TO_CLOCK={alert:'incident_open', opened:'incident_open', entered:'entered', registration:'event_time'};
+// The phone's 5-minute drift rule (recordBeatsIncident, clinical review 2026-12-12) holds across the
+// two clocks too: a registration less than 5 minutes before a known incident time is drift, not an
+// earlier start, and an incident or entered time arriving from the server replaces a lower limit
+// that is less than 5 minutes earlier (the block lifts, as when the phone learns the incident time).
+// Ties go to the incident's time, as on the server (database/099).
 function rescueEntrapmentClock(p){
   const local=injuryTimerClock(p);
   const ms=Number(p?.serverEntrapmentStartMs);
   const src=SERVER_ENTRAPMENT_SOURCE_TO_CLOCK[p?.serverEntrapmentSource];
   if(!Number.isFinite(ms) || !src || ms>Date.now()+60000) return local;
-  if(Number.isFinite(local.ms) && local.ms<=ms) return local; // a tie keeps the phone's own reading
-  return {ms, source:src, estimated:src==='event_time', futureEntered:false, fromServer:true};
+  const server={ms, source:src, estimated:src==='event_time', futureEntered:false, fromServer:true};
+  if(!Number.isFinite(local.ms)) return server;
+  const localLower=isLowerLimitInjurySource(local.source), serverLower=isLowerLimitInjurySource(src);
+  if(serverLower) return (localLower ? ms<local.ms : recordBeatsIncident(ms, local.ms)) ? server : local;
+  if(localLower) return recordBeatsIncident(local.ms, ms) ? local : server;
+  return ms<local.ms ? server : local;
 }
 function rescueTrappedMinutes(p){
   const clock=rescueEntrapmentClock(p);
@@ -9482,6 +9491,16 @@ function rccTrappedTiming(r){
   const incidentStart=C5Rules.goldenHourStartMs([fromT0, fromOpen, fromServer], Date.now());
   const start=Number.isFinite(incidentStart)?incidentStart:Number.isFinite(firstReport)?firstReport:null;
   const updates=trapped.map(p=>Date.parse(p.lastModifiedAt||p.createdAt||'')).filter(Number.isFinite);
+  // A server entered injury time earlier than the incident start counts as it is; a server
+  // registration only when more than 5 minutes earlier (drift), as a lower limit. Same as the cards.
+  const entered=Math.min(...trapped.map(p=>serverStart(p,['entered'])).filter(Number.isFinite));
+  const registered=Math.min(...trapped.map(p=>serverStart(p,['registration'])).filter(Number.isFinite));
+  if(Number.isFinite(incidentStart) && (entered<incidentStart || recordBeatsIncident(registered, incidentStart))){
+    const useEntered=entered<incidentStart && !(recordBeatsIncident(registered, incidentStart) && registered<entered);
+    const t=useEntered?entered:registered;
+    return { minutes:Math.max(0,Math.floor((Date.now()-t)/60000)), atLeast:!useEntered, from:useEntered?'entered':'registration',
+      oldestUpdateMin:(()=>{ const u=trapped.map(p=>Date.parse(p.lastModifiedAt||p.createdAt||'')).filter(Number.isFinite); return u.length?Math.max(0,Math.floor((Date.now()-Math.min(...u))/60000)):null; })() };
+  }
   return {
     minutes:start===null?null:Math.max(0,Math.floor((Date.now()-start)/60000)),
     atLeast:!Number.isFinite(incidentStart),
@@ -9492,7 +9511,7 @@ function rccTrappedTiming(r){
 function rccTrappedLine(r){
   const t=rccTrappedTiming(r);
   if(!t) return '';
-  const since=t.minutes===null?'לכודים · זמן לא ידוע':`⏱ לכודים ${t.atLeast?'לפחות ':''}${t.minutes} דק׳${t.from==='t0'?' (מ-T0)':t.from==='opened'?' (מפתיחת האירוע)':t.from==='server'?' (משעת האירוע בשרת)':''}`;
+  const since=t.minutes===null?'לכודים · זמן לא ידוע':`⏱ לכודים ${t.atLeast?'לפחות ':''}${t.minutes} דק׳${t.from==='t0'?' (מ-T0)':t.from==='opened'?' (מפתיחת האירוע)':t.from==='server'?' (משעת האירוע בשרת)':t.from==='entered'?' (משעת פציעה שהוזנה)':''}`;
   const fresh=t.oldestUpdateMin===null?'':` · דיווח לכוד ישן ביותר: לפני ${t.oldestUpdateMin} דק׳`;
   return `<div class="rcc-trapped-line" data-rcc-trapped-since="${t.minutes??''}" data-rcc-trapped-oldest="${t.oldestUpdateMin??''}">${since}${fresh}</div>`;
 }
