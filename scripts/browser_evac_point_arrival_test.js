@@ -250,7 +250,8 @@ async function checkFile(browser, file) {
   const id = await m1.page.evaluate(() => { siteData.currentZone = 'קומה 2'; createImmediateInterventionPatient('airway'); return patients[0].id; });
   await syncAll(m1.page); await syncAll(m1.page);
   await m1.page.evaluate((pid) => openPatient(pid), id);
-  await m1.page.click('#detail-bottom-bar button:has-text("יצא לנאפ״ל")');
+  await m1.page.click('#detail-bottom-bar [data-transit-send], #detail-bottom-bar [data-medic-extract]');
+  await m1.page.click('#transit-sheet [data-transit-choice="evac_point"]');
   await m1.page.waitForTimeout(150);
   assert(await m1.page.locator('#detail-bottom-bar button:has-text("הגיע לנאפ״ל")').isVisible(),
     `${rel}: on the way to the evacuation point, the bar must offer "הגיע לנאפ״ל"`);

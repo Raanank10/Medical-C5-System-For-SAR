@@ -307,6 +307,8 @@ async function checkDemo(browser, rel, file) {
   assert(!lowerLimit.btn && lowerLimit.req === 'medic_check_unknown_time' && lowerLimit.note.includes('לפחות 20'), `${rel}: no T0, b2 has only a lower limit under 60: a medic's check, no "חולץ" (${JSON.stringify(lowerLimit)})`);
   await page.evaluate(() => { ensureSiteStatusFields('SITE_B').t0 = new Date(Date.now() - 25 * 60000).toISOString(); renderRoleDashboard(); });
   await page.click('[data-rescue-extract="b2"]');
+  assert((await page.evaluate(() => patients.find((x) => x.id === 'b2').trapStatus)) !== 'not_trapped', `${rel}: nothing is recorded before the destination is chosen`);
+  await page.click('#transit-sheet [data-transit-choice="evac_point"]');
   const ext = await page.evaluate(() => {
     const p = patients.find((x) => x.id === 'b2');
     const ev = getOutbox().filter((e) => e.type === 'PATIENT_EXTRACTED').map((e) => `${e.patient_id}:${e.payload_json.next}`);
@@ -342,6 +344,7 @@ async function checkDemo(browser, rel, file) {
   await page.evaluate(() => openPatient('b5'));
   await page.waitForSelector('[data-medic-extract="b5"]', { timeout: 3000 });
   await page.click('[data-medic-extract="b5"]');
+  await page.click('#transit-sheet [data-transit-choice="evac_point"]');
   const med = await page.evaluate(() => { const p = patients.find((x) => x.id === 'b5'); return { trap: p.trapStatus, status: p.patientStatus, stage: rescueEvacStage(p) }; });
   assert(med.trap === 'not_trapped' && med.status === 'evacuating' && med.stage === 'moving', `${rel}: medic extraction: freed, on the way to the נאפ״ל (got ${JSON.stringify(med)})`);
   // Option A: the call for b5 closes itself with the extraction; b3's (checked, not extracted) stays open.
@@ -405,6 +408,7 @@ async function checkSignedIn(browser, rel, file) {
   // "חולץ" signed in: sent for the server patient; the next board pull (the server has not
   // projected it yet) does not put the casualty back under the rubble.
   await page.click(`[data-rescue-extract="${pid(1)}"]`);
+  await page.click('#transit-sheet [data-transit-choice="evac_point"]');
   await page.evaluate((id) => pullProjectedPatientState(id), INC1);
   await page.waitForTimeout(300);
   const ext = await page.evaluate((id) => ({ ev: getOutbox().filter((e) => e.type === 'PATIENT_EXTRACTED').map((e) => e.patient_id),

@@ -715,6 +715,15 @@ Recommended dashboard behavior:
 
 `get_rescue_zone_sweeps(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`: the caller's role, and `app.can_read_incident_patients()` for the incident (a closed incident: admin only). It returns, from the medics' `MSTART_SWEEP_COMPLETED` events, only the non-clinical part, one row per zone: `site_id`, `zone`, `medic_name` (the names of the medics who swept it, from `profiles.display_name` by the server-set `actor_id`, or "חובש"; `database/107`), `completed_at` (the latest, never in the future), `casualty_count` and `trapped_count` (trapped, including immobile), each the sum of every phone's latest sweep of the zone, since a sweep counts only that phone's patients (`database/107`; 0 only when every phone that swept it found nobody), and `sweeps_in_zone`. No colours, tourniquets, airway or vitals counts: the rescue chain still cannot read the event itself (`database/074`). No new event and no change to the `events` read policy or `sync-log`. The client pulls it with the rescue board (`pullRescueZoneSweeps`) and shows "אזורים שנסרקו" on the RPC/RCC incident view; before 106 the call fails and the panel says nothing has been reported yet.
 
+### The patient's trip to the destination (`database/109`, WP-32)
+
+`patients.transit_destination` (`evac_point` / `ambulance`), `transit_sent_at`, `transit_sent_by`, `evac_point_medic_at`, filled by the trigger `app.project_patient_transit()`:
+- `PATIENT_STATUS_UPDATED` `evacuating`: payload `destination` `ambulance`, anything else (`company_collection_point`) is the נאפ״ל. `PATIENT_EXTRACTED`: payload `next` `evac_point` / `ambulance`. Only when that event set the status. A second send keeps the first time and sender; the newest destination counts.
+- `PATIENT_EVAC_POINT_ARRIVED`: payload `place`, `medic_present`. A medical role means a medic is there; rpc / rcc say so. The arrival time itself stays with `database/077` (earliest wins).
+- A later on-scene status ends the trip.
+
+`get_patient_transit(p_incident_id)`, `SECURITY DEFINER`, for medic, paramedic, physician, pc, cc, chamal, rpc, rcc and admin who pass `app.can_read_incident_patients()`: the open trips (`evacuating`, not black) with `id, destination, sent_at, sent_by_name, sent_by_role, arrived_at, arrived_role, medic_at`. Nothing clinical. `sync-log` accepts `PATIENT_EVAC_POINT_ARRIVED` from rpc / rcc since the same change.
+
 ## Logistics Resupply Queue API
 
 Backs the Logistics Hub's supply request queue (`C5_SENTINEL_SAR_MVP_SPEC_v1.2.md` §5.6).

@@ -613,20 +613,50 @@
   // sorted (pending / unknown) is its own value and is never shown as not urgent. The server
   // computes the same in get_rescue_patient_board().
   const RESCUE_PRIORITIES = ["urgent", "pending", "not_urgent"];
-  // Waiting for a vehicle after leaving for the נאפ״ל (WP-40, owner 2026-11-19): counted from when the
-  // patient was sent there, not from the recorded arrival, so a patient nobody marked as arrived
-  // is caught too. Every colour except black; 30 minutes warns, 60 minutes is critical. Only while
-  // the status is still "evacuating": once a vehicle takes the patient the clock is gone.
+  // Following a patient from the extraction to the destination (WP-32, owner 2026-11-26 / 2026-12-25).
+  // Two clocks, one after the other, every colour except black, only while the status is "evacuating"
+  // (a handover to MDA ends both):
+  // 1. On the way: from the send until someone marks the arrival, to the נאפ״ל or an ambulance. 10
+  //    minutes warns, 20 is critical, so the team carrying the patient is never lost.
+  // 2. Waiting there for the vehicle or the MIST handover: from the arrival. 30 minutes warns, 60 is
+  //    critical. Until 2026-12-25 this ran from the send (WP-40) to catch a patient nobody marked as
+  //    arrived; the first clock now catches them, sooner.
+  const TRANSIT_WARN_MS = 10 * 60 * 1000;
+  const TRANSIT_CRITICAL_MS = 20 * 60 * 1000;
   const EVAC_POINT_WAIT_WARN_MS = 30 * 60 * 1000;
   const EVAC_POINT_WAIT_CRITICAL_MS = 60 * 60 * 1000;
 
+  function clockTime(v) {
+    const t = v === null || v === undefined || v === "" ? NaN : Number(v);
+    return Number.isFinite(t) && t > 0 ? t : NaN;
+  }
+
+  function clockAlert(startMs, nowMs, warnMs, criticalMs) {
+    const ms = nowMs - startMs;
+    if (!(ms >= warnMs)) return null;
+    return { level: ms >= criticalMs ? "critical" : "warning", minutes: Math.floor(ms / 60000) };
+  }
+
+  function transitAlert(patient, nowMs = Date.now()) {
+    if (!patient || patient.patientStatus !== "evacuating" || patient.triage === "black") return null;
+    if (Number.isFinite(clockTime(patient.evacPointArrivedAt))) return null;
+    return clockAlert(clockTime(patient.evacSentAt), nowMs, TRANSIT_WARN_MS, TRANSIT_CRITICAL_MS);
+  }
+
   function evacPointWaitAlert(patient, nowMs = Date.now()) {
     if (!patient || patient.patientStatus !== "evacuating" || patient.triage === "black") return null;
-    const sentAt = Number(patient.evacSentAt);
-    if (!Number.isFinite(sentAt) || sentAt <= 0) return null;
-    const ms = nowMs - sentAt;
-    if (ms < EVAC_POINT_WAIT_WARN_MS) return null;
-    return { level: ms >= EVAC_POINT_WAIT_CRITICAL_MS ? "critical" : "warning", minutes: Math.floor(ms / 60000) };
+    return clockAlert(clockTime(patient.evacPointArrivedAt), nowMs, EVAC_POINT_WAIT_WARN_MS, EVAC_POINT_WAIT_CRITICAL_MS);
+  }
+
+  // The rescue chain (rpc / rcc) may mark the arrival at the נאפ״ל, but does not leave the patient
+  // alone when no medic is there (owner): an alert at once, until a medic takes the patient over. An
+  // arrival marked by a medical role means a medic is there. At an ambulance its crew is with them.
+  function evacPointWithoutMedic(patient) {
+    return !!patient && patient.patientStatus === "evacuating" && patient.triage !== "black"
+      && patient.transitDestination !== "ambulance"
+      && Number.isFinite(clockTime(patient.evacPointArrivedAt))
+      && ["rpc", "rcc"].includes(patient.evacPointArrivedRole)
+      && !Number.isFinite(clockTime(patient.evacPointMedicAt));
   }
 
   // Incident clock (owner 2026-11-27): the golden hour of a casualty with no injury time entered
@@ -832,6 +862,10 @@
     elapsedMinutes,
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,
+    TRANSIT_WARN_MS,
+    TRANSIT_CRITICAL_MS,
+    transitAlert,
+    evacPointWithoutMedic,
     evacPointWaitAlert,
     incidentClockStartMs,
     goldenHourStartMs,

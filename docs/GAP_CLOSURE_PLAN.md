@@ -697,6 +697,8 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 
 **Steps.** (1) `get_rescue_patient_board()` (`database/074`) returns moving vs arrived instead of "בפינוי" for both, without colours (074's rule). (2) The stored report (`068`) adds waiting time at the evacuation point: count, median, longest, from `evac_point_arrived_at` to handover. (3) Truck stock per evacuation point stays out until the owner asks.
 
+**Step 4, following the patient (owner 2026-11-26 / 2026-11-28 / 2026-12-25).** Two clocks: on the way (10 / 20 minutes without an arrival) and at the נאפ״ל (30 / 60 minutes from the arrival; WP-40 counted from the send). Destination נאפ״ל or ambulance, chosen by whoever sends; best with a medic along to the ambulance. The rescue chain may mark the arrival but does not leave the patient alone without a medic. At an ambulance the patient stays open until a medic or the PC completes MIST. The alert names who pressed send (enough, owner). To medics, physician, PC, CC, RPC, RCC. Self-evacuated patients never get here; black has no clock. Client V2.99.113, `database/109` (draft, not applied; `scripts/sql_test_109_patient_transit.sql` 22/22 on local Postgres 16), `sync-log` lets rpc / rcc send the arrival (not deployed). `scripts/browser_patient_transit_test.js`. **Order:** 109, `sync-log`, client. Known limits: alerts need the app open and connected; the sender may not be the one carrying.
+
 **Verify.** Extend `scripts/browser_evac_point_arrival_test.js` and `scripts/browser_incident_close_report_test.js`; rolled-back live check of both functions.
 
 ---
@@ -799,6 +801,8 @@ No rows were written to the migration list to make it look complete: a row there
 ---
 
 ### WP-40: 30 minutes waiting at the נאפ"ל alerts the PC and CC (P2, owner 2026-11-18/19)
+
+**Changed 2026-12-25 (WP-32 step 4):** the 30 / 60 minutes now run from the arrival; before the arrival the 10 / 20 minute clock runs. The text below is the 2026-11-19 version.
 
 **Why.** WP-18 showed the waiting time at the evacuation point without an alert, until the owner set a threshold. Owner, 2026-11-18: 30 minutes, seen by the PC and the CC. Owner, 2026-11-19: every colour except black; counted from when the patient was sent to the נאפ"ל, not from the recorded arrival ("it will catch most patients that should go to hospital", including one nobody marked as arrived); two levels.
 
@@ -1000,7 +1004,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-29 Dead Man's Switch on the server | P2 | Not started | | builds on 081's watchdog (live) |
 | WP-30 Telegram alerts (B1) | P2 | Waiting on owner's 19 answers | | |
 | WP-31 MARCH completion + hands-on PC | P2 | Done V2.99.98 (owner criteria 2026-11-23, follow-ups 2026-11-25 / 2026-11-26), awaiting merge | #163 | B2 |
-| WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Open: waiting time in the stored report | #141 | WP-18 remainder |
+| WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Step 4 (trip clocks) built V2.99.113, `database/109` + `sync-log` await the owner. Open: waiting time in the stored report (#180) | #141 | WP-18 remainder |
 | WP-33 CC all-incidents alert rule | P3 | Done (V2.99.76), no SQL | this PR | owner 2026-11-18: one line per incident; a red patient counts until a vehicle takes them; "פצוע אדום" no longer fires after a vehicle took the patient |
 | WP-34 Test gaps | P3 | Not started | | AAR screen test, analytics pytest in CI |
 | WP-35 Record what is applied live | P3 | Started: `081`-`092` checked 2026-11-20/21 (all applied; only `085`, `090`, `091` listed); `004`-`080` left | | read-only |

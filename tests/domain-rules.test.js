@@ -691,17 +691,43 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
 // WP-40 (owner 2026-11-19): waiting for a vehicle after leaving for the נאפ״ל, from when the patient was sent.
 {
   const now = Date.parse("2026-11-19T12:00:00Z");
+  // WP-32 (owner 2026-12-25): the wait runs from the arrival, no longer from the send.
+  const there = (min, extra = {}) => ({ patientStatus: "evacuating", triage: "yellow", evacSentAt: now - (min + 50) * 60000, evacPointArrivedAt: now - min * 60000, ...extra });
+  assert.equal(rules.evacPointWaitAlert(there(29), now), null);
+  assert.deepEqual(rules.evacPointWaitAlert(there(30), now), { level: "warning", minutes: 30 });
+  assert.deepEqual(rules.evacPointWaitAlert(there(59), now), { level: "warning", minutes: 59 });
+  assert.deepEqual(rules.evacPointWaitAlert(there(60), now), { level: "critical", minutes: 60 });
+  assert.deepEqual(rules.evacPointWaitAlert(there(45, { triage: "green" }), now), { level: "warning", minutes: 45 }); // every colour
+  assert.deepEqual(rules.evacPointWaitAlert(there(45, { triage: "pending" }), now), { level: "warning", minutes: 45 });
+  assert.equal(rules.evacPointWaitAlert(there(90, { triage: "black" }), now), null); // except black
+  assert.equal(rules.evacPointWaitAlert(there(90, { patientStatus: "handed_over" }), now), null); // a vehicle took them
+  assert.equal(rules.evacPointWaitAlert(there(90, { patientStatus: "stabilizing" }), now), null);
+  assert.equal(rules.evacPointWaitAlert(there(0, { evacPointArrivedAt: null }), now), null); // null is "no arrival", not 1970
+  // On the way: 10 minutes warns, 20 is critical, until the arrival is marked.
   const sent = (min, extra = {}) => ({ patientStatus: "evacuating", triage: "yellow", evacSentAt: now - min * 60000, ...extra });
-  assert.equal(rules.evacPointWaitAlert(sent(29), now), null);
-  assert.deepEqual(rules.evacPointWaitAlert(sent(30), now), { level: "warning", minutes: 30 });
-  assert.deepEqual(rules.evacPointWaitAlert(sent(59), now), { level: "warning", minutes: 59 });
-  assert.deepEqual(rules.evacPointWaitAlert(sent(60), now), { level: "critical", minutes: 60 });
-  assert.deepEqual(rules.evacPointWaitAlert(sent(45, { triage: "green" }), now), { level: "warning", minutes: 45 }); // every colour
-  assert.deepEqual(rules.evacPointWaitAlert(sent(45, { triage: "pending" }), now), { level: "warning", minutes: 45 });
-  assert.equal(rules.evacPointWaitAlert(sent(90, { triage: "black" }), now), null); // except black
-  assert.equal(rules.evacPointWaitAlert(sent(90, { patientStatus: "handed_over" }), now), null); // a vehicle took them
-  assert.equal(rules.evacPointWaitAlert(sent(90, { patientStatus: "stabilizing" }), now), null);
-  assert.equal(rules.evacPointWaitAlert({ patientStatus: "evacuating", triage: "red" }, now), null); // send time unknown
+  assert.equal(rules.transitAlert(sent(9), now), null);
+  assert.deepEqual(rules.transitAlert(sent(10), now), { level: "warning", minutes: 10 });
+  assert.deepEqual(rules.transitAlert(sent(19), now), { level: "warning", minutes: 19 });
+  assert.deepEqual(rules.transitAlert(sent(20), now), { level: "critical", minutes: 20 });
+  assert.deepEqual(rules.transitAlert(sent(12, { evacPointArrivedAt: null, transitDestination: "ambulance" }), now), { level: "warning", minutes: 12 });
+  assert.equal(rules.transitAlert(sent(40, { evacPointArrivedAt: now - 60000 }), now), null); // arrived: the wait clock takes over
+  assert.equal(rules.transitAlert(sent(40, { triage: "black" }), now), null);
+  assert.equal(rules.transitAlert(sent(40, { patientStatus: "handed_over" }), now), null);
+  assert.equal(rules.transitAlert({ patientStatus: "evacuating", triage: "red" }, now), null); // send time unknown
+  assert.equal(rules.transitAlert({ patientStatus: "evacuating", triage: "red", evacSentAt: null }, now), null);
+  assert.equal(rules.TRANSIT_WARN_MS, 10 * 60000);
+  assert.equal(rules.TRANSIT_CRITICAL_MS, 20 * 60000);
+  // At the נאפ״ל without a medic: only when the rescue chain marked the arrival and no medic took over.
+  const rescueThere = { patientStatus: "evacuating", triage: "red", evacPointArrivedAt: now - 60000, evacPointArrivedRole: "rpc" };
+  assert.equal(rules.evacPointWithoutMedic(rescueThere), true);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedRole: "rcc", evacPointMedicAt: null }), true);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointMedicAt: now }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedRole: "medic" }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedRole: null }), false); // recorded before database/109
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, transitDestination: "ambulance" }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedAt: null }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, triage: "black" }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, patientStatus: "handed_over" }), false);
   assert.equal(rules.EVAC_POINT_WAIT_WARN_MS, 30 * 60000);
   assert.equal(rules.EVAC_POINT_WAIT_CRITICAL_MS, 60 * 60000);
 }
