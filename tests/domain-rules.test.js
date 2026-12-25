@@ -630,6 +630,15 @@ assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_prese
 assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
+// Owner 2026-12-25: a call becomes immediate by itself once the casualty needs a medic present.
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapment_time"], "medic_present"), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present"), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("immediate", ["unknown_entrapment_time"], "medic_present"), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("immediate", ["long_entrapment"], "medic_present"), { urgency: "immediate", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapment_time"], "medic_check_unknown_time"), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_check"), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", undefined, null), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", undefined, "medic_present"), { urgency: "immediate", escalated: true });
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
