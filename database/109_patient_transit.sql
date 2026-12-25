@@ -12,7 +12,7 @@
 -- No policy change: events_insert_by_role already lets rpc / rcc insert; sync-log is what keeps them
 -- from sending PATIENT_EVAC_POINT_ARRIVED today, and gets that type for them in the same change.
 -- Order: this file, then sync-log, then the client.
--- DRAFT - NOT APPLIED: apply only after the owner approves it in the conversation.
+-- Applied live 2026-12-25 (owner approved in chat), sync-log v24 deployed after it.
 -- No begin/commit: apply_migration runs it in its own transaction.
 
 alter table patients

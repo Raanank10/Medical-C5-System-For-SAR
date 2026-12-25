@@ -721,18 +721,18 @@ Recommended dashboard behavior:
 
 ### The patient's trip to the destination (`database/109`, WP-32)
 
-**Draft: 109 is not applied and the `sync-log` change is not deployed.**
+109 applied live 2026-12-25, `sync-log` v24 deployed the same day.
 
 `patients.transit_destination` (`evac_point` / `ambulance`), `transit_sent_at`, `transit_sent_by`, `evac_point_medic_at`, filled by the trigger `app.project_patient_transit()`:
 - `PATIENT_STATUS_UPDATED` `evacuating`: payload `destination` `ambulance`, anything else (`company_collection_point`) is the נאפ״ל. `PATIENT_EXTRACTED`: payload `next` `evac_point` / `ambulance`. Only when that event set the status. A second send keeps the earliest time and its sender, whichever syncs first; the newest destination counts. An arrival older than the trip's first send is dropped.
 - `PATIENT_EVAC_POINT_ARRIVED`: payload `place`, `medic_present`. A medical role means a medic is there; rpc / rcc say so. The arrival time itself stays with `database/077` (earliest wins), which 109 also limits to a patient of the event's own incident.
 - An on-scene status ends the trip.
 
-`get_patient_transit(p_incident_id)`, `SECURITY DEFINER`, for medic, paramedic, physician, pc, cc, chamal, rpc, rcc and admin who pass `app.can_read_incident_patients()`: the open trips (`evacuating`, not black) with `id, destination, sent_at, sent_by_name, sent_by_role, arrived_at, arrived_role, medic_at`. Nothing clinical. A PC's or admin's arrival counts as a medic being there unless the payload says `medic_present: false`. `sync-log` will accept `PATIENT_EVAC_POINT_ARRIVED` from rpc / rcc with the same change.
+`get_patient_transit(p_incident_id)`, `SECURITY DEFINER`, for medic, paramedic, physician, pc, cc, chamal, rpc, rcc and admin who pass `app.can_read_incident_patients()`: the open trips (`evacuating`, not black) with `id, destination, sent_at, sent_by_name, sent_by_role, arrived_at, arrived_role, medic_at`. Nothing clinical. A PC's or admin's arrival counts as a medic being there unless the payload says `medic_present: false`. `sync-log` (v24) accepts `PATIENT_EVAC_POINT_ARRIVED` from rpc / rcc with the same change.
 
 ### A medic for the evacuation point (`database/109`, WP-32)
 
-**Draft: not applied.** Existing event types, no `sync-log` change:
+Applied live 2026-12-25. Existing event types, no `sync-log` change:
 - `MEDICAL_REINFORCEMENT_REQUESTED`, `resourceType: 'evac_point_medic'`, `assignedTo` (profile id; null means "a medic is already there"). From pc / cc / admin (role from `profiles`); the assignee must be an active medic or paramedic with a working membership in the incident, otherwise nothing is stored. A row in `medical_resource_requests` (`assigned_to` is new), status `assigned` or `acknowledged`. The newest one counts; older unanswered ones become `cancelled` (reason `replaced`).
 - `MEDICAL_REINFORCEMENT_STATUS_UPDATED` with `server_request_id` and `status` `arrived` or `denied`: only from the assignee.
 - `get_evac_point_medic(p_incident_id)`: always one row, for the same roles and gate as `get_patient_transit()`: `id, assigned_to, medic_name, status, sent_at, sent_by_name, updated_at` of the latest one (nulls when none; a refusal only when nothing else stands) and `medic_seen_at`, when a medic last received a patient there (it outlives the handover).
