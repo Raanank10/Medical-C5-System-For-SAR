@@ -711,6 +711,10 @@ Recommended dashboard behavior:
 - do not recalculate command aggregates on arbitrary button clicks
 - use `vw_command_incident_throughput_funnel` for backend analytics and AAR throughput analysis, not as the hot dashboard endpoint
 
+### Zones swept, for the rescue chain (`database/106`, owner 2026-12-24)
+
+`get_rescue_zone_sweeps(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`: the caller's role, and `app.can_read_incident_patients()` for the incident (a closed incident: admin only). It returns, from the medics' `MSTART_SWEEP_COMPLETED` events, only the non-clinical part, one row per zone: `site_id`, `zone`, `medic_name` (the names of the medics who swept it, from `profiles.display_name` by the server-set `actor_id`, or "חובש"; `database/107`), `completed_at` (the latest, never in the future), `casualty_count` and `trapped_count` (trapped, including immobile), each the sum of every phone's latest sweep of the zone, since a sweep counts only that phone's patients (`database/107`; 0 only when every phone that swept it found nobody), and `sweeps_in_zone`. No colours, tourniquets, airway or vitals counts: the rescue chain still cannot read the event itself (`database/074`). No new event and no change to the `events` read policy or `sync-log`. The client pulls it with the rescue board (`pullRescueZoneSweeps`) and shows "אזורים שנסרקו" on the RPC/RCC incident view; before 106 the call fails and the panel says nothing has been reported yet.
+
 ## Logistics Resupply Queue API
 
 Backs the Logistics Hub's supply request queue (`C5_SENTINEL_SAR_MVP_SPEC_v1.2.md` §5.6).
