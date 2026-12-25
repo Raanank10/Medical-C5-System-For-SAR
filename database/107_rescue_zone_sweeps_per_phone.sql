@@ -10,7 +10,7 @@
 --    the sign-in email). Now it is profiles.display_name of the event's actor_id, which the server
 --    sets, or "חובש". All the medics who swept the zone are listed.
 -- Same signature, so create or replace keeps the owner, grants, SECURITY DEFINER and search_path.
--- DRAFT - NOT APPLIED: apply only after the owner approves it in the conversation.
+-- Approved by the owner 2026-12-25 ("Yes") and applied live with apply_migration (107_rescue_zone_sweeps_per_phone).
 -- No begin/commit: apply_migration runs it in its own transaction.
 
 create or replace function public.get_rescue_zone_sweeps(p_incident_id uuid)
