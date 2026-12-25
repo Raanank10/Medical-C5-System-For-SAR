@@ -499,9 +499,14 @@ Known and left as is:
 - `app.can_write_incident_event()` (`017`) still counts a read-only membership. Checked live 2026-11-25: no policy and no function references it (read-only query on `pg_policies` and `pg_get_functiondef`), so this is latent. Any new policy must use `can_access_incident()` for writes, not this function.
 - `device_presence` writes stay full-access only, so a read-only phone stops showing as working the site.
 
-### `database/108`: the rescue chain gets each trapped casualty's entrapment start (not applied live yet: waits for the owner's approval of the SQL)
+### `database/108`: the rescue chain gets each trapped casualty's entrapment start (applied live 2026-12-25)
 
-Owner 2026-12-25. No policy changed. New `public.get_rescue_entrapment_starts(p_incident_id)`, SECURITY DEFINER, `search_path=public`, stable, the same gate as `get_rescue_patient_board()` (role rpc / rcc / admin and `app.can_read_incident_patients()`), `revoke all ... from public, anon`, execute for `authenticated`. It returns only `id`, a timestamp and its source for trapped / partial / blocked casualties: no triage, vitals or treatment. Live role check (rolled back, real profiles) to be recorded here once applied.
+Owner 2026-12-25. No policy changed. New `public.get_rescue_entrapment_starts(p_incident_id)`, SECURITY DEFINER, `search_path=public`, stable, the same gate as `get_rescue_patient_board()` (role rpc / rcc / admin and `app.can_read_incident_patients()`), `revoke all ... from public, anon`, execute for `authenticated`. It returns only `id`, a timestamp and its source for trapped / partial / blocked casualties: no triage, vitals or treatment. Applied 2026-12-25 with `apply_migration` (`108_rescue_entrapment_starts`), owner approved in chat. Grants live: `authenticated`, `postgres`, `service_role` only (no `anon`, no `PUBLIC`). `get_advisors`: one expected new `authenticated_security_definer_function_executable` finding (44 to 45, same class as the board; the gate is inside the function); no other new security or performance finding.
+
+Live role check, each in a transaction that was rolled back, with real profiles and a synthetic trapped and a synthetic free casualty added to the one active incident (both gone after the rollback; patient count 27 before and after):
+- rcc with a membership in the incident: one row, the trapped casualty only (the free one is not returned), start = the incident's T0, source `alert`; the board returned both casualties under the same conditions (same gate).
+- admin: the same row; admin on a closed incident: allowed (0 rows).
+- denied with 42501: medic, pc, cc, chamal, logistics_officer, paramedic, an inactive medic, rpc and rcc with no link to the incident, rcc with a membership in a closed incident, rcc with a null incident, and `anon`.
 
 ### `database/106` / `107`: the rescue chain sees the zones medics swept (106 applied live 2026-12-24, 107 on 2026-12-25)
 
