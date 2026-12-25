@@ -5,6 +5,7 @@
 -- and access check, no table, column, trigger, policy or stored row changes.
 -- * A stay at the point: from the arrival until the patient was handed over, died, was closed, or was
 --   taken back to the site (077 clears that arrival, so its event is read). Not at an ambulance.
+--   Finished without the arrival tap: a stay of no length, at the handover.
 -- * emptied_at: the latest time a stay ended with nobody else there. It stands after the next patient
 --   arrives, until a medic is there again. A leave time is never later than when the server got it (a
 --   phone clock that is ahead) and never before that patient's own arrival or takeover (one behind).
@@ -43,27 +44,44 @@ begin
      or not app.can_read_incident_patients(p_incident_id) then
     raise exception 'access denied to incident %', p_incident_id using errcode = '42501';
   end if;
-  with stay as (
-    select p.evac_point_arrived_at as t_in, p.evac_point_medic_at as t_medic,
+  with ended as (
+    select p.*,
            case when p.current_status::text = 'evacuating' then 'infinity'::timestamptz
                 else greatest(least(p.status_recorded_at, coalesce(e.server_timestamp, p.updated_at)),
                               p.evac_point_arrived_at, p.evac_point_medic_at) end as t_out
       from patients p
       -- The event that set the status, by its time: a handover does not touch status_set_by_event_id (041).
       left join lateral (select max(x.server_timestamp) as server_timestamp from events x
-                          where x.patient_id = p.id and x.local_timestamp = p.status_recorded_at) e on true
-     where p.incident_id = p_incident_id and p.evac_point_arrived_at is not null
-       and p.transit_destination is distinct from 'ambulance'
+                          where x.patient_id = p.id and x.incident_id = p.incident_id
+                            and x.local_timestamp = p.status_recorded_at) e on true
+     where p.incident_id = p_incident_id and p.transit_destination is distinct from 'ambulance'
        and ((p.current_status::text = 'evacuating' and coalesce(p.current_triage::text, '') <> 'black')
             or p.current_status::text in ('handed_over', 'evacuated', 'self_evacuated', 'closed', 'deceased'))
+  ), stay as (
+    select d.evac_point_arrived_at as t_in, d.evac_point_medic_at as t_medic, d.t_out
+      from ended d where d.evac_point_arrived_at is not null
     union all
-    select max(least(a.local_timestamp, a.server_timestamp)), null, least(p.evac_point_cleared_at, p.updated_at)
-      from patients p
-      join events a on a.patient_id = p.id and a.type::text = 'PATIENT_EVAC_POINT_ARRIVED'
-                   and a.local_timestamp < p.evac_point_cleared_at
-                   and coalesce(a.payload_json->>'place', '') <> 'ambulance'
-     where p.incident_id = p_incident_id and p.evac_point_cleared_at is not null
-     group by p.id, p.evac_point_cleared_at, p.updated_at
+    -- Sent to the point and finished without the arrival tap (it is optional): a stay of no length.
+    select d.t_out, d.evac_point_medic_at, d.t_out
+      from ended d where d.evac_point_arrived_at is null and d.transit_sent_at is not null
+       and d.transit_destination = 'evac_point' and d.t_out < 'infinity'
+    union all
+    -- Taken back to the site: until the first on-site status after that arrival.
+    select b.t_in, null, coalesce((
+             select min(least(s.local_timestamp, s.server_timestamp)) from events s
+              where s.patient_id = b.id and s.incident_id = p_incident_id and s.type::text = 'PATIENT_STATUS_UPDATED'
+                and s.local_timestamp > b.t_in
+                and s.payload_json->>'status' not in ('evacuating', 'handed_over', 'evacuated', 'self_evacuated', 'closed', 'deceased')),
+             b.cleared)
+      from (select p.id, least(p.evac_point_cleared_at, p.updated_at) as cleared,
+                   max(least(a.local_timestamp, a.server_timestamp)) as t_in
+              from patients p
+              join events a on a.patient_id = p.id and a.incident_id = p.incident_id
+                           and a.type::text = 'PATIENT_EVAC_POINT_ARRIVED'
+                           and a.local_timestamp < p.evac_point_cleared_at
+                           and coalesce(a.payload_json->>'place', '') <> 'ambulance'
+             where p.incident_id = p_incident_id and p.evac_point_cleared_at is not null
+             group by p.id) b
   ), emptied as (
     select max(s.t_out) as at from stay s
      where s.t_out < 'infinity'

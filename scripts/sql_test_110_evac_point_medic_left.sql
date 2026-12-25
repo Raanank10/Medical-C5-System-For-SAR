@@ -33,7 +33,9 @@ select rq(5,'assigned',10,10); select pt(5,'handed_over',5,18,18); select chk('s
 select rq(6,'acknowledged',30,30); select pt(6,'handed_over',5,18,18); select chk('"already there" from before', rd(6)='left/5/-');
 select rq(7,'acknowledged',2,2); select pt(7,'handed_over',5,18,18); select chk('"already there" said after it emptied', rd(7)='acknowledged/2/-');
 select rq(8,'arrived',30,25); select pt(8,'handed_over',5,18,18,'ambulance'); select chk('an ambulance patient does not empty the point', rd(8)='arrived/25/-');
-select rq(9,'arrived',30,25); select pt(9,'handed_over',5,null,null); select chk('a handover at the site does not either', rd(9)='arrived/25/-');
+select rq(9,'arrived',30,25); select pt(9,'handed_over',5,null,null,null); select chk('a handover at the site does not either', rd(9)='arrived/25/-');
+update patients set transit_destination='evac_point', transit_sent_at=now()-interval '20 minutes' where incident_id=inc(9); select chk('sent there and handed over without the arrival tap: emptied', rd(9)='left/5/-');
+select pt(9,'evacuating',9,8,8); select chk('... not while someone else is there', rd(9)='arrived/25/8');
 select rq(10,'arrived',30,25); select pt(10,'deceased',4,18,18); select chk('a death there: no living patient left', rd(10)='left/4/-');
 select rq(11,'denied',30,25); select pt(11,'handed_over',5,18,18); select chk('an old refusal is not repeated', rd(11)='left/5/-');
 -- after the reviews
@@ -50,6 +52,10 @@ alter table events disable trigger all;
 insert into events(incident_id, patient_id, type, payload_json, local_timestamp, server_timestamp) values (inc(17), '20000000-0000-0000-0000-000000000017', 'PATIENT_EVAC_POINT_ARRIVED', '{"place":"evac_point"}', now()-interval '20 minutes', now()-interval '20 minutes');
 alter table events enable trigger all;
 select chk('taken back to the site: the point emptied', rd(17)='left/6/-');
+alter table events disable trigger all;
+insert into events(incident_id, patient_id, type, payload_json, local_timestamp, server_timestamp) select inc(17), '20000000-0000-0000-0000-000000000017', 'PATIENT_STATUS_UPDATED', '{"status":"stabilizing"}', now()-make_interval(mins=>x), now()-make_interval(mins=>x) from unnest(array[15,6]) x;
+alter table events enable trigger all;
+select chk('a later on-site status does not move it', rd(17)='left/15/-');
 select rq(18,'arrived',60,55); select pt(18,'handed_over',10,40,40); select pt(18,'evacuating',30,20,20); select pt(18,'handed_over',4,18,18); select chk('never empty since the first arrival', rd(18)='arrived/55/18' or rd(18)='arrived/55/20');
 select rq(19,'arrived',60,55); select pt(19,'handed_over',10,40,40);
 alter table events disable trigger all;

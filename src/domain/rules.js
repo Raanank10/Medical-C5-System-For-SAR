@@ -669,9 +669,11 @@
   // without it, patients who left the point carry leftAt.
   // evacPointEmptiedAt: the latest time a patient left the point (leftAt) with nobody else there, 0 if never.
   function evacPointEmptiedAt(patients) {
-    const stays = (patients || []).filter((p) => p.transitDestination !== "ambulance" && Number.isFinite(clockTime(p.evacPointArrivedAt)))
+    // Sent there and handed over without the arrival tap (it is optional): a stay of no length.
+    const stays = (patients || []).filter((p) => p.transitDestination !== "ambulance"
+        && (Number.isFinite(clockTime(p.evacPointArrivedAt)) || (p.patientStatus !== "evacuating" && Number.isFinite(clockTime(p.evacSentAt)))))
       .map((p) => {
-        const from = clockTime(p.evacPointArrivedAt), left = clockTime(p.leftAt);
+        const left = clockTime(p.leftAt), arrived = clockTime(p.evacPointArrivedAt), from = Number.isFinite(arrived) ? arrived : left;
         if (p.patientStatus === "evacuating") return { from, to: p.triage === "black" ? NaN : Infinity };
         return { from, to: Number.isFinite(left) ? Math.max(left, from, clockTime(p.evacPointMedicAt) || 0) : NaN };
       }).filter((s) => !Number.isNaN(s.to));
@@ -683,7 +685,7 @@
   function evacPointMedicNeed(patients, dispatch, nowMs = Date.now()) {
     const list = patients || [];
     const latest = (times) => times.map(clockTime).filter(Number.isFinite).reduce((a, b) => Math.max(a, b), 0);
-    const medicSeen = latest(list.map((p) => p.evacPointMedicAt));
+    const medicSeen = latest(list.filter((p) => p.transitDestination !== "ambulance").map((p) => p.evacPointMedicAt));
     const sentAt = clockTime(dispatch?.sentAt), updatedAt = clockTime(dispatch?.updatedAt), status = dispatch?.status;
     const trips = list.filter((p) => p.patientStatus === "evacuating" && p.triage !== "black" && p.transitDestination !== "ambulance");
     const emptied = Math.max(status === "left" ? updatedAt || 0 : 0, evacPointEmptiedAt(list));
