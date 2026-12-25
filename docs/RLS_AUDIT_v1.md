@@ -510,7 +510,7 @@ Live role check, each in a transaction that was rolled back, with real profiles 
 
 ### `database/110`: `get_evac_point_medic()` knows the point emptied (draft, not applied)
 
-Owner 2026-12-25. Same signature, roles, access check and grants as in 109; it reads two more `patients` columns (`current_status`, `status_recorded_at`) and returns only the time the last patient left. No policy, table or trigger change.
+Owner 2026-12-25. Same signature, roles, access check and grants as in 109; it also reads when patients arrived at and left the point (`patients`, and `events` for the arrival of one taken back to the site and the server time of a handover) and returns one time, when the point last emptied. The rescue chain gets that time too: with the board it can hint that a patient there died or was taken back, never which. No policy, table or trigger change.
 
 ### `database/109`: the patient's trip and the medic for the evacuation point (applied live 2026-12-25)
 

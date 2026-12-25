@@ -109,7 +109,7 @@ function assert(c, m) { if (!c) throw new Error(m); }
     await page.evaluate(() => { const p = __p('p2'); p.patientStatus = 'evacuating'; startTransit(p, 'evac_point', Date.now() - __min(9)); });
     assert(await page.evaluate(() => __alerts('pc') === ''), 'a medic is there: no reminder for the next patient');
     // The first patient was handed over: the point is empty and p2 is still on the way, so the PC is asked again.
-    await page.evaluate(() => { const p = __p('p1'); p.patientStatus = 'handed_over'; p.lastModifiedAt = new Date(Date.now() - __min(2)).toISOString(); });
+    await page.evaluate(() => { const p = __p('p1'), d = evacPointMedicOf('SITE_A'); p.evacPointArrivedAt = p.evacPointMedicAt = Date.now() - __min(6); d.sentAt = Date.now() - __min(8); d.updatedAt = Date.now() - __min(7); handoverPatient('p1'); p.handedOverAt = Date.now() - __min(2); });
     await show('pc'); c = await card();
     assert(c && c.state === 'send' && c.text.includes('הנאפ״ל התרוקן ופצוע נוסף בדרך') && c.text.includes('P002') && c.text.includes('2 דק׳') && c.btn, `the point emptied: asked again, counted from then (${JSON.stringify(c)})`);
     await shot('6_point_emptied.png');

@@ -667,6 +667,16 @@
   // finds no medic, or the point emptied (owner 2026-12-25: that medic may be sent elsewhere; again:true
   // when the next patient leaves). Emptied: the server says status 'left' at updatedAt (database/110);
   // without it, patients who left the point carry leftAt.
+  // evacPointEmptiedAt: the latest time a patient left the point (leftAt) with nobody else there, 0 if never.
+  function evacPointEmptiedAt(patients) {
+    const stays = (patients || []).filter((p) => p.transitDestination !== "ambulance" && Number.isFinite(clockTime(p.evacPointArrivedAt)))
+      .map((p) => {
+        const from = clockTime(p.evacPointArrivedAt), left = clockTime(p.leftAt);
+        if (p.patientStatus === "evacuating") return { from, to: p.triage === "black" ? NaN : Infinity };
+        return { from, to: Number.isFinite(left) ? Math.max(left, from, clockTime(p.evacPointMedicAt) || 0) : NaN };
+      }).filter((s) => !Number.isNaN(s.to));
+    return stays.filter((s) => s.to < Infinity && !stays.some((o) => o.from < s.to && o.to > s.to)).reduce((a, s) => Math.max(a, s.to), 0);
+  }
   const EVAC_MEDIC_ESCALATE_MS = 5 * 60 * 1000;
   const EVAC_MEDIC_CONFIRM_MS = 10 * 60 * 1000;
   const EVAC_MEDIC_UNCONFIRMED_CC_MS = 15 * 60 * 1000;
@@ -676,9 +686,7 @@
     const medicSeen = latest(list.map((p) => p.evacPointMedicAt));
     const sentAt = clockTime(dispatch?.sentAt), updatedAt = clockTime(dispatch?.updatedAt), status = dispatch?.status;
     const trips = list.filter((p) => p.patientStatus === "evacuating" && p.triage !== "black" && p.transitDestination !== "ambulance");
-    const wasThere = list.filter((p) => p.transitDestination !== "ambulance" && Number.isFinite(clockTime(p.evacPointArrivedAt)));
-    const emptied = status === "left" ? updatedAt || 0
-      : wasThere.some((p) => p.patientStatus === "evacuating") ? 0 : latest(wasThere.map((p) => p.leftAt));
+    const emptied = Math.max(status === "left" ? updatedAt || 0 : 0, evacPointEmptiedAt(list));
     if (status === "assigned" && !(medicSeen >= sentAt)) {
       const minutes = Math.max(0, Math.floor((nowMs - sentAt) / 60000));
       return { kind: "sent", minutes, overdue: trips.length > 0 && nowMs - sentAt >= EVAC_MEDIC_CONFIRM_MS,

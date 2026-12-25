@@ -3532,6 +3532,16 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // finds no medic, or the point emptied (owner 2026-12-25: that medic may be sent elsewhere; again:true
   // when the next patient leaves). Emptied: the server says status 'left' at updatedAt (database/110);
   // without it, patients who left the point carry leftAt.
+  // evacPointEmptiedAt: the latest time a patient left the point (leftAt) with nobody else there, 0 if never.
+  function evacPointEmptiedAt(patients) {
+    const stays = (patients || []).filter((p) => p.transitDestination !== "ambulance" && Number.isFinite(clockTime(p.evacPointArrivedAt)))
+      .map((p) => {
+        const from = clockTime(p.evacPointArrivedAt), left = clockTime(p.leftAt);
+        if (p.patientStatus === "evacuating") return { from, to: p.triage === "black" ? NaN : Infinity };
+        return { from, to: Number.isFinite(left) ? Math.max(left, from, clockTime(p.evacPointMedicAt) || 0) : NaN };
+      }).filter((s) => !Number.isNaN(s.to));
+    return stays.filter((s) => s.to < Infinity && !stays.some((o) => o.from < s.to && o.to > s.to)).reduce((a, s) => Math.max(a, s.to), 0);
+  }
   const EVAC_MEDIC_ESCALATE_MS = 5 * 60 * 1000;
   const EVAC_MEDIC_CONFIRM_MS = 10 * 60 * 1000;
   const EVAC_MEDIC_UNCONFIRMED_CC_MS = 15 * 60 * 1000;
@@ -3541,9 +3551,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     const medicSeen = latest(list.map((p) => p.evacPointMedicAt));
     const sentAt = clockTime(dispatch?.sentAt), updatedAt = clockTime(dispatch?.updatedAt), status = dispatch?.status;
     const trips = list.filter((p) => p.patientStatus === "evacuating" && p.triage !== "black" && p.transitDestination !== "ambulance");
-    const wasThere = list.filter((p) => p.transitDestination !== "ambulance" && Number.isFinite(clockTime(p.evacPointArrivedAt)));
-    const emptied = status === "left" ? updatedAt || 0
-      : wasThere.some((p) => p.patientStatus === "evacuating") ? 0 : latest(wasThere.map((p) => p.leftAt));
+    const emptied = Math.max(status === "left" ? updatedAt || 0 : 0, evacPointEmptiedAt(list));
     if (status === "assigned" && !(medicSeen >= sentAt)) {
       const minutes = Math.max(0, Math.floor((nowMs - sentAt) / 60000));
       return { kind: "sent", minutes, overdue: trips.length > 0 && nowMs - sentAt >= EVAC_MEDIC_CONFIRM_MS,
@@ -8907,8 +8915,8 @@ function applyEvacPointMedic(row, siteId){
 function evacPointMedicNeedOf(pts, d, seenAt=null){
   return C5Rules.evacPointMedicNeed([{evacPointMedicAt:seenAt}, ...pts.map(p=>{
     const v=transitView(p);
-    // Not on a trip. Signed in, the server knows who was at the point and when it emptied; in the demo this phone does.
-    if(!v) return currentUser ? {} : {patientStatus:p.patientStatus, transitDestination:p.transitDestination, evacPointArrivedAt:p.evacPointArrivedAt, evacPointMedicAt:p.evacPointMedicAt, leftAt:p.lastModifiedAt};
+    // Handed over on this phone: it knows when the point emptied, also offline. For the others the server says (database/110).
+    if(!v) return p.patientStatus==='handed_over' && p.handedOverAt ? {patientStatus:p.patientStatus, transitDestination:p.transitDestination, evacPointArrivedAt:p.evacPointArrivedAt, evacPointMedicAt:p.evacPointMedicAt, leftAt:p.handedOverAt} : {};
     // Destination not received from the server: the trip alert says so, no medic is asked for.
     return medicPresenceWaiting(p) || (p.tripPending && !p.transitDestination && !Number.isFinite(v.evacPointArrivedAt)) ? {} : {id:p.id, ...v};
   })], d);
@@ -8940,7 +8948,7 @@ function evacPointMedicCardHtml(role, onlySite=null){
       const names=need.patientIds.map(id=>patients.find(p=>p.id===id)).filter(Boolean).map(p=>p.visualId||p.id).slice(0,3).join(', ');
       return card(need.escalated||need.arrived?'red':'orange', escAttr(evacPointMedicNeedText(need, d)), `${escAttr(names)} · ${need.minutes} דק׳ בלי מענה${role==='pc'&&!need.escalated?' · אחרי 5 דק׳ ההתראה עוברת גם למ״פ רפואה':''}`, send('שלח חובש לנאפ״ל'));
     }
-    if(need?.kind==='sent') return card(need.overdue?'red':'accent', `חובש בדרך לנאפ״ל · ${escAttr(d.name||'')}`, `נשלח לפני ${need.minutes} דק׳${d.byName?` ע״י ${escAttr(d.byName)}`:''} · עדיין לא אישר הגעה${d.serverId||!currentUser?'':' · ההודעה עוד לא הגיעה לשרת'}`, need.overdue?send('שלח חובש אחר'):'');
+    if(need?.kind==='sent') return card(need.overdue?'red':'accent', `חובש בדרך לנאפ״ל · ${escAttr(d.name||'')}`, `נשלח לפני ${need.minutes} דק׳${d.byName?` ע״י ${escAttr(d.byName)}`:''} · עדיין לא אישר הגעה${d.serverId||!currentUser?'':' · ההודעה עוד לא הגיעה לשרת'}`, need.overdue && (role!=='cc' || need.escalated)?send('שלח חובש אחר'):'');
     if(rescue && d?.status==='arrived') return card('green', `חובש בנאפ״ל · ${escAttr(d.name||'')}`, `אישר הגעה ב-${new Date(d.updatedAt).toTimeString().slice(0,5)}`);
     return '';
   }).join('');
@@ -13761,6 +13769,7 @@ function handoverPatient(id, {destination='', mdaClassification=null}={}){
   const evacPayload=evacuationPayload(destination, mdaClassification);
   applyEvacuationPayloadLocally(p, evacPayload);
   p.patientStatus='handed_over';
+  p.handedOverAt=Date.now();
   p.needsFullAssessment=false;
   p.lastTouchedBy=deviceId;
   p.lastModifiedAt=new Date().toISOString();
@@ -13812,6 +13821,7 @@ async function generateQrHandover(id){
   const {secret, tokenHash, tokenSignature, expiresAt}=await generateHandoverToken();
   const deviceId=getDeviceId();
   p.patientStatus='handed_over';
+  p.handedOverAt=Date.now();
   p.needsFullAssessment=false;
   p.lastTouchedBy=deviceId;
   p.lastModifiedAt=new Date().toISOString();
