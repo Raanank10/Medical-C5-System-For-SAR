@@ -508,6 +508,10 @@ Live role check, each in a transaction that was rolled back, with real profiles 
 - admin: the same row; admin on a closed incident: allowed (0 rows).
 - denied with 42501: medic, pc, cc, chamal, logistics_officer, paramedic, an inactive medic, rpc and rcc with no link to the incident, rcc with a membership in a closed incident, rcc with a null incident, and `anon`.
 
+### `database/110`: `get_evac_point_medic()` knows the point emptied (draft, not applied)
+
+Owner 2026-12-25. Same signature, roles, access check and grants as in 109; it reads two more `patients` columns (`current_status`, `status_recorded_at`) and returns only the time the last patient left. No policy, table or trigger change.
+
 ### `database/109`: the patient's trip and the medic for the evacuation point (applied live 2026-12-25)
 
 Owner 2026-12-25 (WP-32). No policy changed: `events_insert_by_role` already let rpc / rcc insert `PATIENT_EVAC_POINT_ARRIVED`, `sync-log` is the gate and lets them since v24 (2026-12-25). `project_evac_point_arrival()` (077) gets an incident check in the same file, since rpc / rcc can now reach it. New `app.project_patient_transit()` (SECURITY DEFINER, no execute for API roles) checks the event's incident against the patient's and the role. New `public.get_patient_transit()` (SECURITY DEFINER, `search_path=public`, execute for authenticated only): role list without logistics, then `app.can_read_incident_patients()`; no colour, vitals or treatment, black left out for everyone. `app.project_evac_point_medic()` writes `medical_resource_requests` for the medic the PC sends (role and assignee checked against `profiles` and `incident_memberships`; only the assignee answers), read through `public.get_evac_point_medic()` with the same gate as `get_patient_transit()`. Security advisors after applying: `authenticated_security_definer_function_executable` 45 to 47 (the two read functions), nothing else new.

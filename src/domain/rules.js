@@ -662,30 +662,39 @@
   // The PC sends a medic to the נאפ״ל when the first patient leaves for it (owner 2026-12-25).
   // patients: the site's; dispatch: the latest medic sent, {status, sentAt, updatedAt}, or null.
   // {kind:'send'}: nobody is there and nobody was sent; 5 minutes unanswered it goes to the CC too.
-  // {kind:'sent'}: on the way, not confirmed; overdue after 10 minutes. null: a medic confirmed being
-  // there (or the PC says one is), until a patient arrives after that and finds no medic.
+  // {kind:'sent'}: on the way, not confirmed; overdue after 10 minutes, the CC too after 15 (escalated).
+  // null: a medic confirmed being there (or the PC says one is), until a patient arrives after that and
+  // finds no medic, or the point emptied (owner 2026-12-25: that medic may be sent elsewhere; again:true
+  // when the next patient leaves). Emptied: the server says status 'left' at updatedAt (database/110);
+  // without it, patients who left the point carry leftAt.
   const EVAC_MEDIC_ESCALATE_MS = 5 * 60 * 1000;
   const EVAC_MEDIC_CONFIRM_MS = 10 * 60 * 1000;
+  const EVAC_MEDIC_UNCONFIRMED_CC_MS = 15 * 60 * 1000;
   function evacPointMedicNeed(patients, dispatch, nowMs = Date.now()) {
     const list = patients || [];
     const latest = (times) => times.map(clockTime).filter(Number.isFinite).reduce((a, b) => Math.max(a, b), 0);
     const medicSeen = latest(list.map((p) => p.evacPointMedicAt));
     const sentAt = clockTime(dispatch?.sentAt), updatedAt = clockTime(dispatch?.updatedAt), status = dispatch?.status;
     const trips = list.filter((p) => p.patientStatus === "evacuating" && p.triage !== "black" && p.transitDestination !== "ambulance");
+    const wasThere = list.filter((p) => p.transitDestination !== "ambulance" && Number.isFinite(clockTime(p.evacPointArrivedAt)));
+    const emptied = status === "left" ? updatedAt || 0
+      : wasThere.some((p) => p.patientStatus === "evacuating") ? 0 : latest(wasThere.map((p) => p.leftAt));
     if (status === "assigned" && !(medicSeen >= sentAt)) {
       const minutes = Math.max(0, Math.floor((nowMs - sentAt) / 60000));
-      return { kind: "sent", minutes, overdue: trips.length > 0 && nowMs - sentAt >= EVAC_MEDIC_CONFIRM_MS };
+      return { kind: "sent", minutes, overdue: trips.length > 0 && nowMs - sentAt >= EVAC_MEDIC_CONFIRM_MS,
+        escalated: trips.length > 0 && nowMs - sentAt >= EVAC_MEDIC_UNCONFIRMED_CC_MS };
     }
-    const present = Math.max(medicSeen, status === "arrived" ? updatedAt || 0 : 0, status === "acknowledged" ? sentAt || 0 : 0);
+    const known = Math.max(medicSeen, status === "arrived" ? updatedAt || 0 : 0, status === "acknowledged" ? sentAt || 0 : 0);
+    const present = known > emptied ? known : 0;
     const alone = trips.filter((p) => evacPointWithoutMedic(p) && clockTime(p.evacPointArrivedAt) > present);
     const onWay = present ? [] : trips.filter((p) => !Number.isFinite(clockTime(p.evacPointArrivedAt)) && Number.isFinite(clockTime(p.evacSentAt)));
     const need = [...alone, ...onWay];
     if (!need.length) return null;
     const starts = need.map((p) => clockTime(alone.includes(p) && present ? p.evacPointArrivedAt : p.evacSentAt || p.evacPointArrivedAt));
-    // "לא יכול": the PC gets the full time again for the next one.
-    const since = Math.max(Math.min(...starts), status === "denied" ? updatedAt || 0 : 0);
+    // "לא יכול", or the point just emptied: the PC gets the full time again.
+    const since = Math.max(Math.min(...starts), status === "denied" ? updatedAt || 0 : 0, emptied);
     return { kind: "send", minutes: Math.max(0, Math.floor((nowMs - since) / 60000)), escalated: nowMs - since >= EVAC_MEDIC_ESCALATE_MS,
-      arrived: alone.length > 0, patientIds: need.map((p) => p.id) };
+      arrived: alone.length > 0, again: emptied > 0, patientIds: need.map((p) => p.id) };
   }
 
   // Incident clock (owner 2026-11-27): the golden hour of a casualty with no injury time entered

@@ -870,9 +870,9 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(need([], null), null);
   assert.equal(need([way(1, { transitDestination: 'ambulance' })], null), null, 'an ambulance needs no medic at the point');
   assert.equal(need([way(1, { triage: 'black' })], null), null);
-  assert.deepEqual(need([way(4)], null), { kind: 'send', minutes: 4, escalated: false, arrived: false, patientIds: ['a'] });
+  assert.deepEqual(need([way(4)], null), { kind: 'send', minutes: 4, escalated: false, arrived: false, again: false, patientIds: ['a'] });
   assert.equal(need([way(5)], null).escalated, true, '5 minutes unanswered goes to the CC');
-  assert.deepEqual(need([way(9)], { status: 'assigned', sentAt: m(9), updatedAt: m(9) }), { kind: 'sent', minutes: 9, overdue: false });
+  assert.deepEqual(need([way(9)], { status: 'assigned', sentAt: m(9), updatedAt: m(9) }), { kind: 'sent', minutes: 9, overdue: false, escalated: false });
   assert.equal(need([way(12)], { status: 'assigned', sentAt: m(10), updatedAt: m(10) }).overdue, true);
   assert.equal(need([], { status: 'assigned', sentAt: m(10), updatedAt: m(10) }).overdue, false);
   assert.equal(need([way(12)], { status: 'arrived', sentAt: m(10), updatedAt: m(3) }), null);
@@ -886,6 +886,21 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   const taken = way(20, { evacPointArrivedAt: m(15), evacPointArrivedRole: 'medic', evacPointMedicAt: m(15) });
   assert.equal(need([taken, way(2)], null), null, 'a medic received the first patient: no reminder for the next');
   assert.equal(need([taken], { status: 'assigned', sentAt: m(18), updatedAt: m(18) }), null, 'taking a patient confirms the medic');
+  // Unconfirmed: the PC at 10 minutes, the CC too at 15 (owner 2026-12-25).
+  const sentFor = (x) => need([way(20)], { status: 'assigned', sentAt: m(x), updatedAt: m(x) });
+  assert.deepEqual([sentFor(14).overdue, sentFor(14).escalated, sentFor(15).escalated], [true, false, true]);
+  assert.equal(need([], { status: 'assigned', sentAt: m(30), updatedAt: m(30) }).escalated, false, 'nobody on the way');
+  // The point emptied: its medic may be sent elsewhere, so the next patient asks again.
+  const gone = (left, x = {}) => ({ ...taken, id: 'g', patientStatus: 'handed_over', leftAt: m(left), ...x });
+  const next = need([gone(3), way(12)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) });
+  assert.deepEqual([next.kind, next.again, next.minutes, next.escalated], ['send', true, 3, false], 'counted from when it emptied, not from the send');
+  assert.equal(need([gone(3), taken, way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }), null, 'someone is still there');
+  assert.equal(need([gone(3), way(2)], { status: 'acknowledged', sentAt: m(1), updatedAt: m(1) }), null, 'said to be there after it emptied');
+  assert.equal(need([gone(3)], null), null, 'empty and nobody on the way');
+  assert.equal(need([gone(3), way(2)], { status: 'assigned', sentAt: m(1), updatedAt: m(1) }).kind, 'sent');
+  assert.equal(need([gone(3, { transitDestination: 'ambulance' }), way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }), null, 'an ambulance patient does not empty the point');
+  const server = need([way(12)], { status: 'left', sentAt: m(30), updatedAt: m(6) });
+  assert.deepEqual([server.kind, server.again, server.minutes, server.escalated], ['send', true, 6, true], 'the server says it emptied');
   assert.equal(rules.evacPointWithoutMedic(way(5, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'pc' })), true, 'a PC who says no medic');
 }
 
