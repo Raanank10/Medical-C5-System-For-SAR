@@ -65,9 +65,30 @@ async function zones(browser) {
     rccDemoIncidentOpen = true;
     goTo('role-dashboard'); renderRoleDashboard('rcc');
     const rows = [...document.querySelectorAll('#screen-role-dashboard [data-rescue-zone-sweep], .screen.active [data-rescue-zone-sweep]')];
-    return { n: rows.length, visible: rows.some((r) => r.checkVisibility()) };
+    const evac = [...document.querySelectorAll('.screen.active *')].find((el) => !el.children.length && el.textContent.includes('סדר פינוי — הפצועים באירוע'));
+    return { n: rows.length, visible: rows.some((r) => r.checkVisibility()), evac: !!evac, above: !!evac && rows.every((r) => r.getBoundingClientRect().bottom <= evac.getBoundingClientRect().top) };
   });
   assert(onScreen.n >= 2 && onScreen.visible, `the zones are on the RCC incident view (got ${JSON.stringify(onScreen)})`);
+
+  assert(onScreen.evac && onScreen.above, `the zones are above the evacuation order (owner 2026-12-25; got ${JSON.stringify(onScreen)})`);
+
+  // singular wording, and only the 3 newest zones open
+  const many = await page.evaluate(() => {
+    const now = Date.now();
+    const mk = (i, c, t) => ({ zone: `אזור ${i}`, medic_name: 'חובש', completed_at: new Date(now - i * 60000).toISOString(), casualty_count: c, trapped_count: t, sweeps_in_zone: 1 });
+    const box = document.createElement('div'); document.body.appendChild(box);
+    const read = (rows) => {
+      box.innerHTML = renderRescueZoneSweepsPanel(rows);
+      const all = [...box.querySelectorAll('[data-rescue-zone-sweep]')];
+      return { titles: all.map((r) => r.querySelector('.role-row-title').textContent), folded: all.filter((r) => r.closest('[data-rescue-zones-more]')).length, more: box.querySelector('[data-rescue-zones-more] summary')?.textContent || '' };
+    };
+    const out = { five: read([mk(1, 1, 1), mk(2, 1, 0), mk(3, 0, 0), mk(4, 2, 1), mk(5, 3, 3)]), four: read([1, 2, 3, 4].map((i) => mk(i, 0, 0))), three: read([1, 2, 3].map((i) => mk(i, 0, 0))) };
+    box.remove();
+    return out;
+  });
+  assert(many.five.titles[0] === 'אזור 1 · פצוע אחד · אחד לכוד / לא נייד' && many.five.titles[1] === 'אזור 2 · פצוע אחד' && many.five.titles[3] === 'אזור 4 · 2 פצועים · אחד לכוד / לא נייד', `singular wording (got ${JSON.stringify(many.five)})`);
+  assert(many.five.titles.length === 5 && many.five.folded === 2 && many.five.more === 'עוד 2 אזורים', `the 3 newest open, 2 folded, none lost (got ${JSON.stringify(many.five)})`);
+  assert(many.four.more === 'עוד אזור אחד' && many.three.folded === 0 && !many.three.more, `one folded / nothing to fold (got ${JSON.stringify([many.four, many.three])})`);
 
   // 2. server rows, as get_rescue_zone_sweeps returns them
   const server = await page.evaluate(() => {
@@ -96,7 +117,7 @@ async function zones(browser) {
   const browser = await chromium.launch();
   try {
     await zones(browser);
-    console.log('browser_rescue_zone_sweeps_test: passed - RCC sees every swept zone with its casualty count (empty zone "לא נמצאו פצועים"), trapped, times swept, newest first, no colours; remote text escaped; empty state');
+    console.log('browser_rescue_zone_sweeps_test: passed - RCC sees every swept zone with its casualty count (empty zone "לא נמצאו פצועים"), trapped, times swept, newest first, above the evacuation order, 3 newest open and the rest folded, singular wording, no colours; remote text escaped; empty state');
   } finally {
     await browser.close();
   }
