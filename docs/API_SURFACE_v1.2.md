@@ -318,7 +318,7 @@ Example payload:
 
 Server projection rules:
 
-- update `patients.current_status = 'handed_over'` — this is the final custody state; distinct from `'evacuating'`, which is a separate, earlier status set by `PATIENT_STATUS_UPDATED` when the rescuers move a patient from the extraction site to the site's evacuation point (נאפ״ל) to wait for an ambulance, not yet formally handed to MDA (still under the platoon commander's supervision). A completed handover must not leave a patient looking identical to one still waiting at the collection point.
+- update `patients.current_status = 'handed_over'` — this is the final custody state; distinct from `'evacuating'`, which is a separate, earlier status set by `PATIENT_STATUS_UPDATED` when the rescuers move a patient from the extraction site to the site's evacuation point (נאפ״ל) or straight to an ambulance (WP-32), not yet formally handed to MDA (still under the platoon commander's supervision). A completed handover must not leave a patient looking identical to one still waiting at the collection point.
 - set `patients.needs_full_assessment = false`
 - set `patients.handed_over_at` and `patients.handed_over_to`
 - resolve active vitals, reassessment, tourniquet, and missing-full-assessment watchdog alerts for that patient
@@ -367,7 +367,7 @@ Server projection rules:
 | `stabilizing` | Care is ongoing at the treatment site, such as tourniquet, medication, or airway management. |
 | `observing` | Care milestone completed; patient waits for extraction or reassessment. |
 | `extricating` | Casualty is being physically moved through the structure or ruins. |
-| `evacuating` | Moved by the rescuers from the extraction site to the site's evacuation point (נאפ״ל, נקודת איסוף פלוגתית, where the PC truck stands), waiting for an MDA ambulance, still under the platoon commander's supervision - not yet formally handed to MDA. The stored payload keeps `destination: 'company_collection_point'` (renamed in the UI only, V2.99.62). Set via `PATIENT_STATUS_UPDATED` (`payload_json.status = 'evacuating'`), an optional intermediate step before `handed_over`. |
+| `evacuating` | Moved by the rescuers from the extraction site to the site's evacuation point (נאפ״ל, נקודת איסוף פלוגתית, where the PC truck stands), waiting for an MDA ambulance, still under the platoon commander's supervision - not yet formally handed to MDA. The stored payload keeps `destination: 'company_collection_point'` (renamed in the UI only, V2.99.62), or `'ambulance'` when sent straight to one (WP-32). Set via `PATIENT_STATUS_UPDATED` (`payload_json.status = 'evacuating'`), an optional intermediate step before `handed_over`. |
 | `handed_over` | Transferred to MDA / evacuation force through `מסירת מצב רפואי לפינוי` (MIST) or secure QR. Final custody state. |
 | `deceased` | Black triage fast-path or casualty expired during care. |
 
@@ -376,7 +376,7 @@ The projection is event-driven (`project_patient_state()` in the schema - the si
 - `PATIENT_TRIAGED_EXPECTANT` or payload `current_triage = black` -> `deceased`
 - `TOURNIQUET_APPLIED`, `MEDICATION_ADMINISTERED`, `AIRWAY_MANAGED` -> `stabilizing`
 - `VITALS_RECORDED` from stabilizing -> `observing`
-- `PATIENT_STATUS_UPDATED` with payload `status` -> that status (e.g. `evacuating` for the evacuation-point (נאפ״ל) step)
+- `PATIENT_STATUS_UPDATED` with payload `status` -> that status (e.g. `evacuating` for the step to the evacuation point (נאפ״ל) or an ambulance)
 - `PATIENT_HANDED_OVER` -> `handed_over`
 
 One deliberate exception to "single trigger function": `project_evacuation_tracking()` (`database/044`, V2.99.33) writes only `patients.evacuation_destination`, `mda_classification` and `evacuation_updated_at` (plus `version`/`updated_at`), from `PATIENT_HANDED_OVER` and `PATIENT_EVACUATION_UPDATED`, and inserts `external_reports` rows from `EXTERNAL_REPORT_CREATED`. It never touches triage, status or any column `project_patient_state()` owns, so the race that consolidation fixed cannot recur. It was kept separate so the triage-authority logic in `project_patient_state()` (021/041) did not have to be redefined to add three columns.
@@ -718,6 +718,24 @@ Recommended dashboard behavior:
 ### Entrapment start per trapped casualty, for the rescue chain (`database/108`, owner 2026-12-25)
 
 `get_rescue_entrapment_starts(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`. For every casualty of the incident whose `access_status` is `trapped`, `partial` or `blocked` it returns `id`, `entrapment_start` and `start_source` (`alert` / `opened` / `entered` / `registration`), computed as in `database/099`: the earliest of the site's official T0, the incident's `t_zero` and `opened_at`, a real injury time (`t_injury_source` `entered` or `incident_open`) and `created_at`, leaving out times more than a minute in the future. No clinical fields. The RCC phone (`pullRescueEntrapmentStarts` after the board, and each incident's starts for the overview) takes the earlier of its own clock and this start; a `registration` start is a lower limit ("לפחות"). Without the function the phone keeps its own clock. Status: applied live 2026-12-25 with the connector (`apply_migration`, migration `108_rescue_entrapment_starts`), owner approved in chat; rolled-back role check with real profiles passed (see `docs/RLS_AUDIT_v1.md`).
+
+### The patient's trip to the destination (`database/109`, WP-32)
+
+109 applied live 2026-12-25, `sync-log` v24 deployed the same day.
+
+`patients.transit_destination` (`evac_point` / `ambulance`), `transit_sent_at`, `transit_sent_by`, `evac_point_medic_at`, filled by the trigger `app.project_patient_transit()`:
+- `PATIENT_STATUS_UPDATED` `evacuating`: payload `destination` `ambulance`, anything else (`company_collection_point`) is the נאפ״ל. `PATIENT_EXTRACTED`: payload `next` `evac_point` / `ambulance`. Only when that event set the status. A second send keeps the earliest time and its sender, whichever syncs first; the newest destination counts. An arrival older than the trip's first send is dropped.
+- `PATIENT_EVAC_POINT_ARRIVED`: payload `place`, `medic_present`. A medical role means a medic is there; rpc / rcc say so. The arrival time itself stays with `database/077` (earliest wins), which 109 also limits to a patient of the event's own incident.
+- An on-scene status ends the trip.
+
+`get_patient_transit(p_incident_id)`, `SECURITY DEFINER`, for medic, paramedic, physician, pc, cc, chamal, rpc, rcc and admin who pass `app.can_read_incident_patients()`: the open trips (`evacuating`, not black) with `id, destination, sent_at, sent_by_name, sent_by_role, arrived_at, arrived_role, medic_at`. Nothing clinical. A PC's or admin's arrival counts as a medic being there unless the payload says `medic_present: false`. `sync-log` (v24) accepts `PATIENT_EVAC_POINT_ARRIVED` from rpc / rcc with the same change.
+
+### A medic for the evacuation point (`database/109`, WP-32)
+
+Applied live 2026-12-25. Existing event types, no `sync-log` change:
+- `MEDICAL_REINFORCEMENT_REQUESTED`, `resourceType: 'evac_point_medic'`, `assignedTo` (profile id; null means "a medic is already there"). From pc / cc / admin (role from `profiles`); the assignee must be an active medic or paramedic with a working membership in the incident, otherwise nothing is stored. A row in `medical_resource_requests` (`assigned_to` is new), status `assigned` or `acknowledged`. The newest one counts; older unanswered ones become `cancelled` (reason `replaced`).
+- `MEDICAL_REINFORCEMENT_STATUS_UPDATED` with `server_request_id` and `status` `arrived` or `denied`: only from the assignee.
+- `get_evac_point_medic(p_incident_id)`: always one row, for the same roles and gate as `get_patient_transit()`: `id, assigned_to, medic_name, status, sent_at, sent_by_name, updated_at` of the latest one (nulls when none; a refusal only when nothing else stands) and `medic_seen_at`, when a medic last received a patient there (it outlives the handover).
 
 ## Logistics Resupply Queue API
 

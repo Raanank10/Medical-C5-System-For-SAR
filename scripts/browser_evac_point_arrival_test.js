@@ -81,6 +81,8 @@ function push(server, userId, body) {
     if (p && e.type === 'PATIENT_HANDED_OVER') { p.current_status = 'handed_over'; p.version++; }
     if (p && e.type === 'PATIENT_STATUS_UPDATED' && pj.status) {
       p.current_status = pj.status; p.status_recorded_at = e.local_timestamp; p.version++; // database/013
+      // database/109: the trip. The first send counts; on the site again it ends.
+      if (pj.status === 'evacuating') { p.transit = { at: p.transit && p.transit.at < e.local_timestamp ? p.transit.at : e.local_timestamp, dest: pj.destination === 'ambulance' ? 'ambulance' : 'evac_point' }; } else if (pj.status !== 'handed_over') { p.transit = null; p.medic_at = null; }
       // database/077: a later status that is neither evacuating nor final takes the patient back.
       if (!['evacuating', 'handed_over', 'deceased', 'closed', 'self_evacuated'].includes(p.current_status)
         && (!p.evac_point_cleared_at || Date.parse(p.evac_point_cleared_at) < ts)) {
@@ -92,6 +94,7 @@ function push(server, userId, body) {
     // recorded before the patient was taken back from the point.
     if (p && e.type === 'PATIENT_EVAC_POINT_ARRIVED') {
       const at = Math.min(ts, Date.now());
+      if (['medic', 'paramedic', 'physician'].includes(u.role) || pj.medic_present !== false) p.medic_at = new Date(at).toISOString(); // database/109
       if ((!p.evac_point_arrived_at || Date.parse(p.evac_point_arrived_at) > at) && (!p.evac_point_cleared_at || Date.parse(p.evac_point_cleared_at) < at)) {
         p.evac_point_arrived_at = new Date(at).toISOString(); p.evac_point_arrived_role = u.role; p.version++;
       }
@@ -130,6 +133,7 @@ function handle(server, req) {
       return { data: { id: p.p_incident_id }, error: null };
     }
     if (req.name === 'get_incident_command_state') { const inc = server.incidents.find((i) => i.id === p.p_incident_id); return { data: inc ? { incident_id: inc.id, status: inc.status, state_json: {} } : null, error: null }; }
+    if (req.name === 'get_patient_transit') return { error: null, data: server.patients.filter((x) => x.incident_id === p.p_incident_id && x.current_status === 'evacuating' && x.current_triage !== 'black').map((x) => ({ id: x.id, destination: x.transit?.dest || 'evac_point', sent_at: x.transit?.at || x.status_recorded_at, sent_by_name: null, sent_by_role: null, arrived_at: x.evac_point_arrived_at || null, arrived_role: x.evac_point_arrived_role || null, medic_at: x.medic_at || null })) };
     return { data: null, error: null };
   }
   if (req.table === 'profiles') {
@@ -250,7 +254,8 @@ async function checkFile(browser, file) {
   const id = await m1.page.evaluate(() => { siteData.currentZone = 'קומה 2'; createImmediateInterventionPatient('airway'); return patients[0].id; });
   await syncAll(m1.page); await syncAll(m1.page);
   await m1.page.evaluate((pid) => openPatient(pid), id);
-  await m1.page.click('#detail-bottom-bar button:has-text("יצא לנאפ״ל")');
+  await m1.page.click('#detail-bottom-bar [data-transit-send], #detail-bottom-bar [data-medic-extract]');
+  await m1.page.click('#transit-sheet [data-transit-choice="evac_point"]');
   await m1.page.waitForTimeout(150);
   assert(await m1.page.locator('#detail-bottom-bar button:has-text("הגיע לנאפ״ל")').isVisible(),
     `${rel}: on the way to the evacuation point, the bar must offer "הגיע לנאפ״ל"`);
@@ -287,6 +292,8 @@ async function checkFile(browser, file) {
   assert(!(await banner(m2.page)), `${rel}: the banner closes by itself after 15 seconds`);
   await pullAll(m2.page);
   assert(!(await banner(m2.page)), `${rel}: the next pull does not bring the same news back`);
+  // Offline for real: its 45-second auto push must not run before the PC's.
+  await m2.page.evaluate(() => { window.__push = syncPush; syncPush = async () => {}; });
   await m2.page.evaluate((pid) => markPatientArrivedAtEvacPoint(pid), id);
   const sixMinAgo = new Date(Date.now() - 6 * 60000).toISOString();
   await m2.page.evaluate((at) => {
@@ -296,10 +303,12 @@ async function checkFile(browser, file) {
 
   // The PC marks the arrival now from its board and pushes first.
   await pc.page.click('#role-dashboard-body .evac-arrived-btn');
+  await pc.page.click('#transit-sheet [data-transit-choice="medic"]'); // the PC is asked whether a medic is there
   await syncAll(pc.page);
   sp = SERVER.patients.find((p) => p.id === id);
   assert(sp.evac_point_arrived_at && sp.evac_point_arrived_role === 'pc', `${rel}: the PC's arrival must reach the server`);
   // Medic 2 comes back online: its earlier arrival time wins.
+  await m2.page.evaluate(() => { syncPush = window.__push; });
   await syncAll(m2.page);
   sp = SERVER.patients.find((p) => p.id === id);
   assert(sp.evac_point_arrived_at === sixMinAgo && sp.evac_point_arrived_role === 'medic',
