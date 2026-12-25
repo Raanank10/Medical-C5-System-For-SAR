@@ -15,7 +15,7 @@
 --   before emptied_at. One who still counts comes first, then the newest: a refusal of the medic sent
 --   next is not hidden by the one before. Nobody ever sent: 'left' with a null id.
 -- * A client from before this file treats 'left' as "nobody is there": the reminder returns there too.
--- DRAFT - NOT APPLIED: apply only after the owner approves it in the conversation.
+-- Applied live 2026-12-25 (owner approved in chat).
 -- No begin/commit: apply_migration runs it in its own transaction.
 
 create or replace function public.get_evac_point_medic(p_incident_id uuid)

@@ -70,9 +70,14 @@ function assert(c, m) { if (!c) throw new Error(m); }
     for (const role of ['pc', 'cc', 'rcc']) {
       await show(role); if (role === 'rcc') await page.evaluate(() => { rccDemoIncidentOpen = true; renderRoleDashboard('rcc'); });
       c = await card();
-      assert(c && c.state === 'sent' && c.text.includes('חובש בדרך לנאפ״ל') && c.text.includes('עדיין לא אישר הגעה') && !c.btn, `${role} sees a medic on the way (${JSON.stringify(c)})`);
+      assert(c && c.state === 'sent' && c.text.includes('חובש בדרך לנאפ״ל') && c.text.includes('עדיין לא אישר הגעה') && c.btn === (role === 'pc'), `${role} sees a medic on the way (${JSON.stringify(c)})`);
       if (role === 'pc') await shot('3_medic_on_the_way.png');
     }
+    // The PC changes the medic at once: the second one is called, the first no longer is.
+    await show('pc'); await page.click('[data-evac-medic-send="SITE_A"]'); await page.waitForSelector('#transit-sheet'); await page.click('[data-transit-choice="m1"]');
+    const swap = await page.evaluate(() => { const first = evacPointMedicOf('SITE_A').assignedTo; const r = { first, called: __ev('MEDICAL_REINFORCEMENT_REQUESTED').map((x) => x.assignedTo).sort().join(), mine: !!myEvacMedicCall() }; return r; });
+    assert(swap.first !== 'USR-COHEN' && swap.called.split(',').length === 2 && !swap.mine, `another medic replaces the first (${JSON.stringify(swap)})`);
+    await page.click('[data-evac-medic-send="SITE_A"]'); await page.waitForSelector('#transit-sheet'); await page.click('[data-transit-choice="m0"]');
     await page.evaluate(() => { evacPointMedicOf('SITE_A').sentAt -= __min(10); });
     await show('pc'); c = await card();
     assert(c.btn && c.text.includes('10 דק׳') && await page.evaluate(() => __alerts('pc') === 'EVAC_POINT_MEDIC_UNCONFIRMED:high'), `10 minutes with no confirmation alerts the PC (${JSON.stringify(c)})`);

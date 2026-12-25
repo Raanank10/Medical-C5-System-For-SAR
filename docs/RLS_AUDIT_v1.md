@@ -508,9 +508,11 @@ Live role check, each in a transaction that was rolled back, with real profiles 
 - admin: the same row; admin on a closed incident: allowed (0 rows).
 - denied with 42501: medic, pc, cc, chamal, logistics_officer, paramedic, an inactive medic, rpc and rcc with no link to the incident, rcc with a membership in a closed incident, rcc with a null incident, and `anon`.
 
-### `database/110`: `get_evac_point_medic()` knows the point emptied (draft, not applied)
+### `database/110`: `get_evac_point_medic()` knows the point emptied (applied live 2026-12-25)
 
 Owner 2026-12-25. Same signature, roles, access check and grants as in 109; it also reads when patients arrived at and left the point (`patients`, and `events` for the arrival of one taken back to the site and the server time of a handover) and returns one time, when the point last emptied. The rescue chain gets that time too: with the board it can hint that a patient there died or was taken back, never which. No policy, table or trigger change.
+
+Live check in one rolled-back transaction, real profiles, synthetic patients in the active drill incident (nothing left behind; live body equals the repo file; security advisors unchanged at 47): a medic at the point, the last patient handed over with and without the arrival tap (`left`, at the right time), another medic sent by the pc (the unanswered one `cancelled`), the refusal read by the rcc. Allowed: admin, cc, chamal, paramedic, physician and the incident's medics, pc, rpc, rcc; denied: logistics, a medic outside it, inactive profiles, `anon`.
 
 ### `database/109`: the patient's trip and the medic for the evacuation point (applied live 2026-12-25)
 

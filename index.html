@@ -8943,14 +8943,15 @@ function evacPointMedicCardHtml(role, onlySite=null){
     const d=evacPointMedicOf(siteId), need=evacPointMedicNeedOf(patients.filter(p=>(p.siteId||'SITE_A')===siteId), d, evacMedicSeenAt(siteId));
     const where=sites.length>1?` · ${escAttr(siteShortName(siteId))}`:'';
     const card=(color,title,sub,btn='')=>`<div class="role-section" data-evac-medic-card="${escAttr(siteId)}" data-evac-medic-state="${need?need.kind:'there'}" style="border:2px solid var(--${color})"><div style="font-size:17px;font-weight:900;color:var(--${color})">⚕ ${title}${where}</div><div class="role-row-sub" style="font-size:14px;margin-top:4px">${sub}</div>${btn}</div>`;
-    const send=label=>rescue?'':`<button class="btn-primary" data-evac-medic-send="${escAttr(siteId)}" style="background:var(--orange);min-height:56px;margin-top:10px" onclick="openEvacMedicSheet('${escAttr(siteId)}')">${label}</button>`;
+    // calm: the medic is on the way and not late; the PC may still change who goes (owner 2026-12-25).
+    const send=(label,calm=false)=>rescue?'':`<button class="${calm?'btn-secondary':'btn-primary'}" data-evac-medic-send="${escAttr(siteId)}" style="${calm?'':'background:var(--orange);'}min-height:56px;margin-top:10px" onclick="openEvacMedicSheet('${escAttr(siteId)}')">${label}</button>`;
     if(need?.kind==='send'){
       if(rescue) return card('orange','עדיין לא נשלח חובש לנאפ״ל','חוג״ד קיבל התראה. הפצוע לא נשאר לבד.');
       if(role==='cc' && !need.escalated) return '';
       const names=need.patientIds.map(id=>patients.find(p=>p.id===id)).filter(Boolean).map(p=>p.visualId||p.id).slice(0,3).join(', ');
       return card(need.escalated||need.arrived?'red':'orange', escAttr(evacPointMedicNeedText(need, d)), `${escAttr(names)} · ${need.minutes} דק׳ בלי מענה${role==='pc'&&!need.escalated?' · אחרי 5 דק׳ ההתראה עוברת גם למ״פ רפואה':''}`, send('שלח חובש לנאפ״ל'));
     }
-    if(need?.kind==='sent') return card(need.overdue?'red':'accent', `חובש בדרך לנאפ״ל · ${escAttr(d.name||'')}`, `נשלח לפני ${need.minutes} דק׳${d.byName?` ע״י ${escAttr(d.byName)}`:''} · עדיין לא אישר הגעה${d.serverId||!currentUser?'':' · ההודעה עוד לא הגיעה לשרת'}`, need.overdue && (role!=='cc' || need.escalated)?send('שלח חובש אחר'):'');
+    if(need?.kind==='sent') return card(need.overdue?'red':'accent', `חובש בדרך לנאפ״ל · ${escAttr(d.name||'')}`, `נשלח לפני ${need.minutes} דק׳${d.byName?` ע״י ${escAttr(d.byName)}`:''} · עדיין לא אישר הגעה${d.serverId||!currentUser?'':' · ההודעה עוד לא הגיעה לשרת'}`, role==='pc' || (need.overdue && (role!=='cc' || need.escalated))?send('שלח חובש אחר', !need.overdue):'');
     if(rescue && d?.status==='arrived') return card('green', `חובש בנאפ״ל · ${escAttr(d.name||'')}`, `אישר הגעה ב-${new Date(d.updatedAt).toTimeString().slice(0,5)}`);
     return '';
   }).join('');

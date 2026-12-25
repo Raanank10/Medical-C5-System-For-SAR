@@ -86,7 +86,7 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 | At the נאפ״ל, rescue chain or PC marked the arrival, no medic (`evacPointWithoutMedic`) | critical at once |
 | First patient left for the נאפ״ל, no medic there or sent (`evacPointMedicNeed`) | PC at once, CC after 5 min |
 | Medic sent, not confirmed | PC after 10 min, CC after 15 min |
-| The נאפ״ל emptied and the next patient is on the way | PC asked again (CC after 5 min), from when it emptied or from the send, the later; needs `database/110` |
+| The נאפ״ל emptied and the next patient is on the way | PC asked again (CC after 5 min), from when it emptied or from the send, the later (`database/110`) |
 | Waiting at the נאפ״ל, or at an ambulance without MIST (`evacPointWaitAlert`, from the arrival) | 30 min warning, 60 min critical |
 
 **Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
