@@ -97,7 +97,7 @@ function assert(condition, message) {
       req.status = 'assigned'; post.assigned = extractionCallEscalation(req).escalated; req.status = 'pending';
       // "אין גישה" counts as trapped.
       p.trapStatus = 'access_blocked'; post.blocked = extractionCallEscalation(req).escalated; p.trapStatus = 'trapped';
-      // Confirmed dead: not escalated, the call stays as sent (clinical review 2026-12-25).
+      // Confirmed dead: not escalated, the call stays as sent (owner 2026-12-25: the dead are treated last).
       p.triage = 'black'; post.black = extractionCallEscalation(req); p.triage = 'red';
       // Linked to two casualties: escalates when either does; a casualty this phone lacks is skipped.
       const two = { ...req, id: 'REQ-TWO', linkedPatientIds: ['missing-x', 'esc-1'] };

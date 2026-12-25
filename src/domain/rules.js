@@ -706,8 +706,8 @@
   // works it out from the casualty's own clock, offline too, so there are no duplicate calls.
   // escalated: the call's own reason does not already say long entrapment (show "הוסלם").
   // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
-  // dead (black / deceased): the crush-syndrome reason does not apply (clinical review 2026-12-25;
-  // the call stays as sent, nothing is hidden).
+  // dead (black / deceased): the dead are treated last, after all the living, even days later
+  // (owner 2026-12-25); the call stays as sent, nothing is hidden.
   function extractionMedicCallEscalation(urgency, reasonCodes, requirement, state) {
     const s = state || {};
     const none = { urgency: urgency, escalated: false };
