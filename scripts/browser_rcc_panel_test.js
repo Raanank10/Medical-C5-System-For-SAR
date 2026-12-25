@@ -74,6 +74,10 @@ function handle(server, req) {
     const p = req.params || {};
     if (req.name === 'list_open_incidents') return { data: clone(server.incidents), error: null };
     if (req.name === 'get_rescue_patient_board') return { data: clone(server.boards[p.p_incident_id] || []), error: null };
+    if (req.name === 'get_rescue_entrapment_starts') {
+      if (!server.entrapment) return { data: null, error: { message: 'function public.get_rescue_entrapment_starts(uuid) does not exist' } };
+      return { data: clone(server.entrapment[p.p_incident_id] || []), error: null };
+    }
     if (req.name === 'get_incident_command_state') return { data: null, error: { message: 'access denied' } };
     return { data: null, error: null };
   }
@@ -434,6 +438,55 @@ async function checkSignedIn(browser, rel, file) {
 }
 
 // RPC (owner, 2026-11-19): the same panel, only the incidents of the RPC's own platoon.
+// database/108 (owner 2026-12-25): the RCC's card counts a trapped casualty from the server's start
+// when it is earlier than the phone's own. INC-2 was opened just now on this phone's data, so on its
+// own the phone counts 0 minutes and offers "חולץ".
+async function checkEntrapmentStarts(browser, rel, file) {
+  SERVER = newServer();
+  const P7 = pid(7);
+  SERVER.boards[INC2].push({ ...SERVER.boards[INC2][0], id: P7, visual_id: 'P003-BB', priority: 'not_urgent', evac_order: 3,
+    access_status: 'trapped', trap_status: 'trapped', is_trapped: true, was_trapped: true, evac_state: 'on_site' });
+  SERVER.entrapment = null; // before 108 is applied
+  const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+  await context.exposeBinding('__fakeServer', (_source, req) => handle(SERVER, req));
+  const { page, errors } = await openPhone(context, file);
+  await login(page, 'rcc@test');
+  await page.waitForFunction(() => document.querySelectorAll('[data-rcc-incident-row]').length === 2, null, { timeout: 5000 });
+  await page.click(`[data-rcc-incident-row="${INC2}"]`);
+  await page.waitForFunction((id) => activeIncident?.id === id && !!document.querySelector('[data-rcc-incident-view]'), INC2, { timeout: 5000 });
+  const read = async () => {
+    await page.evaluate(() => pullProjectedPatientStateAll());
+    await page.waitForTimeout(350);
+    return page.evaluate((id) => {
+      renderRoleDashboard('rcc');
+      const p = patients.find((x) => x.id === id);
+      const blocked = document.querySelector(`[data-rescue-extract-blocked="${id}"]`);
+      return { minutes: p ? rescueTrappedMinutes(p) : 'no patient', lower: p ? rescueTrappedIsLowerLimit(p) : null, need: p ? rescueExtractionRequirementOf(p) : null,
+        extract: !!document.querySelector(`[data-rescue-extract="${id}"]`), blocked: blocked ? blocked.textContent : '',
+        line: (() => { const row = rccIncidentRows().find((x) => x.key === activeIncident.id); return row ? rccTrappedLine(row) : ''; })(), server: p ? [p.serverEntrapmentStartMs ?? null, p.serverEntrapmentSource ?? null] : null };
+    }, P7);
+  };
+  const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+  const none = await read();
+  assert(none.minutes === 0 && none.need === null && none.extract && none.server[0] === null, `${rel}: without 108 the phone keeps its own clock (0 min, "חולץ" offered) (got ${JSON.stringify(none)})`);
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: ago(70), start_source: 'registration' }] };
+  const reg = await read();
+  assert(reg.minutes === 70 && reg.lower && reg.need === 'medic_present' && !reg.extract && reg.blocked.includes('לכוד לפחות 70 דק׳') && reg.blocked.includes('בנוכחות חובש'),
+    `${rel}: a server registration 70 min ago: at least 70 min, a medic present, no "חולץ" (got ${JSON.stringify(reg)})`);
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: ago(45), start_source: 'alert' }] };
+  const alert = await read();
+  assert(alert.minutes === 45 && !alert.lower && alert.need === null && alert.extract && alert.line.includes('לכודים 45 דק׳') && alert.line.includes('(משעת האירוע בשרת)'),
+    `${rel}: a server alert time 45 min ago: exactly 45 min, sorted not-urgent may be extracted, the incident line says so (got ${JSON.stringify(alert)})`);
+  SERVER.entrapment = { [INC2]: [{ id: P7, entrapment_start: new Date(Date.now() + 30 * 60000).toISOString(), start_source: 'alert' }] };
+  const future = await read();
+  assert(future.minutes === 0 && future.need === null, `${rel}: a server start in the future is not used (got ${JSON.stringify(future)})`);
+  SERVER.entrapment = { [INC2]: [] };
+  const gone = await read();
+  assert(gone.server[0] === null && gone.minutes === 0, `${rel}: a casualty missing from the answer drops its server start (got ${JSON.stringify(gone)})`);
+  assert(!errors.length, `${rel}: page errors: ${errors.join(' | ')}`);
+  await context.close();
+}
+
 async function checkRpc(browser, rel, file) {
   const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
   const page = await context.newPage();
@@ -477,6 +530,7 @@ async function checkRpc(browser, rel, file) {
       const rel = path.relative(root, file);
       await checkDemo(browser, rel, file);
       await checkSignedIn(browser, rel, file);
+      await checkEntrapmentStarts(browser, rel, file);
       await checkRpc(browser, rel, file);
       console.log(`${rel}: RCC panel browser test passed`);
     }
