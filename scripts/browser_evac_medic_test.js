@@ -114,14 +114,29 @@ function assert(c, m) { if (!c) throw new Error(m); }
       getSupabaseClient = () => ({ from: () => { throw new Error('offline'); } }); out.offline = await loadEvacMedicChoices('SITE_A');
       await openEvacMedicSheet('SITE_A'); out.offText = document.getElementById('transit-sheet').innerText; closeTransitSheet();
       getOutbox().forEach((e) => { e.synced = true; });
+      patients.forEach((p) => { p.evacPointMedicAt = null; });
       const ago = (m) => new Date(Date.now() - m * 60000).toISOString(), row = { id: 'r1', assigned_to: 'u2', medic_name: 'חובש ב', status: 'assigned', sent_at: ago(2), sent_by_name: 'חוג״ד', updated_at: ago(2) };
       applyEvacPointMedic(row, 'SITE_A'); out.applied = evacPointMedicOf('SITE_A').name;
       currentUser = { id: 'u3', role: 'medic' }; out.other = !!myEvacMedicCall();
       currentUser = { id: 'u2', role: 'medic' }; out.mine = !!myEvacMedicCall(); answerEvacMedic('arrived');
       const last = getOutbox().filter((e) => e.type === 'MEDICAL_REINFORCEMENT_STATUS_UPDATED').pop(); out.sent = [last.payload_json.server_request_id, last.payload_json.status, last.synced];
       applyEvacPointMedic(row, 'SITE_A'); out.keepsLocal = evacPointMedicOf('SITE_A').status;
+      // A medic was there and the patient was handed over: known from the server, also on the CC's overview.
+      const trip = { ...patients.find((x) => x.id === 'p2'), patientStatus: 'evacuating', tripPending: false, evacPointArrivedAt: null, evacPointMedicAt: null, transitDestination: 'evac_point', evacSentAt: Date.now() - 8 * 60000 };
+      out.overview = [evacPointMedicAlertObjects([trip], null, 'x', null).length, evacPointMedicAlertObjects([trip], null, 'x', Date.now() - 60 * 60000).length];
+      applyEvacPointMedic({ id: null, medic_seen_at: ago(60) }, 'SITE_A'); getOutbox().forEach((e) => { e.synced = true; });
+      applyEvacPointMedic({ id: null, medic_seen_at: ago(60) }, 'SITE_A'); out.seen = [!!evacMedicSeenAt(), evacPointMedicOf()];
+      // Destination never received: no medic is asked for.
+      out.unknown = evacPointMedicNeedOf([{ ...trip, transitDestination: undefined, tripPending: true, tripPendingSince: 1 }], null);
+      // A reply that lands after the incident was switched is dropped.
+      getSupabaseClient = () => ({ rpc: async () => ({ data: [{ id: 'zz', status: 'arrived', sent_at: ago(1), updated_at: ago(1) }], error: null }) });
+      await pullEvacPointMedic('incident-left-behind'); out.late = evacPointMedicOf();
+      // Another company's medic is said, not hidden.
+      data.incident_memberships = [{ profile_id: 'u9', role_at_incident: 'medic' }]; data.profiles = []; currentUser = { id: 'u1', role: 'pc' };
+      getSupabaseClient = () => ({ from: q }); await openEvacMedicSheet('SITE_A'); out.hidden = document.getElementById('transit-sheet').innerText; closeTransitSheet();
       return out;
     });
+    assert(s.overview.join() === '1,0' && s.seen[0] && s.seen[1] === null && s.unknown === null && s.late === null && s.hidden.includes('חובש אחד מפלוגה אחרת'), `medic seen outlives the handover; unknown destination, late reply and hidden medics (${JSON.stringify(s)})`);
     assert(s.list.length === 1 && s.list[0].note === 'פצוע אחד באתר · אחד אדום' && s.readOnly, `signed in: the incident's working medics, with what is still at the site (${JSON.stringify(s)})`);
     assert(s.offline === null && s.offText.includes('אין חיבור לשרת') && s.offText.includes('כבר יש חובש'), `offline is said (${s.offText})`);
     assert(s.applied === 'חובש ב' && s.mine && !s.other && s.sent.join() === 'r1,arrived,false' && s.keepsLocal === 'arrived', `only the medic who was sent is called; the answer waits for the push (${JSON.stringify(s)})`);

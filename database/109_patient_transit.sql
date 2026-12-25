@@ -283,7 +283,8 @@ begin
       new.actor_id, v_name, v_role::user_role, v_at,
       new.device_id, v_client_id, new.id, new.id)
     on conflict (origin_device_id, origin_client_request_id) do nothing;
-    -- The newest one counts; an older one nobody answered is closed.
+    -- The newest one counts; an older one nobody answered is closed. One that was refused or closed
+    -- does not count: a new send from a phone whose clock is behind must not lose to it.
     update medical_resource_requests r
        set status = 'cancelled', version = r.version + 1, last_event_id = new.id,
            status_history = r.status_history || jsonb_build_array(jsonb_build_object(
@@ -291,7 +292,8 @@ begin
      where r.incident_id = new.incident_id and r.resource_type = 'evac_point_medic'
        and r.status in ('assigned', 'acknowledged')
        and exists (select 1 from medical_resource_requests n where n.incident_id = r.incident_id
-                    and n.resource_type = 'evac_point_medic' and (n.requested_at, n.id) > (r.requested_at, r.id));
+                    and n.resource_type = 'evac_point_medic' and n.status in ('assigned', 'acknowledged', 'arrived')
+                    and (n.requested_at, n.id) > (r.requested_at, r.id));
     return new;
   end if;
 
@@ -323,7 +325,9 @@ for each row
 when (new.type::text in ('MEDICAL_REINFORCEMENT_REQUESTED', 'MEDICAL_REINFORCEMENT_STATUS_UPDATED'))
 execute function app.project_evac_point_medic();
 
--- The latest one of the incident, for the same roles as get_patient_transit(). Staff names, no patient.
+-- Always one row, for the same roles as get_patient_transit(): the latest medic sent (a refusal only when
+-- nothing else stands), or nulls, and when a medic last received a patient at the evacuation point: the
+-- trips themselves are gone from get_patient_transit() after the handover. Staff names, no patient.
 create or replace function public.get_evac_point_medic(p_incident_id uuid)
 returns table(
   id uuid,
@@ -332,7 +336,8 @@ returns table(
   status text,
   sent_at timestamptz,
   sent_by_name text,
-  updated_at timestamptz
+  updated_at timestamptz,
+  medic_seen_at timestamptz
 )
 language plpgsql
 stable
@@ -347,12 +352,15 @@ begin
   end if;
   return query
   select r.id, r.assigned_to, left(nullif(btrim(m.display_name), ''), 80), r.status, r.requested_at,
-         left(r.requested_by_name, 80), r.status_updated_at
-    from medical_resource_requests r
-    left join profiles m on m.id = r.assigned_to
-   where r.incident_id = p_incident_id and r.resource_type = 'evac_point_medic'
-   order by r.requested_at desc, r.id desc
-   limit 1;
+         left(r.requested_by_name, 80), r.status_updated_at,
+         (select max(p.evac_point_medic_at) from patients p where p.incident_id = p_incident_id)
+    from (select 1) one
+    left join lateral (
+      select q.* from medical_resource_requests q
+       where q.incident_id = p_incident_id and q.resource_type = 'evac_point_medic' and q.status <> 'cancelled'
+       order by (q.status <> 'denied') desc, q.requested_at desc, q.id desc
+       limit 1) r on true
+    left join profiles m on m.id = r.assigned_to;
 end;
 $function$;
 revoke all on function public.get_evac_point_medic(uuid) from public, anon;

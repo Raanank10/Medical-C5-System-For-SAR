@@ -169,13 +169,24 @@ select answer('c','arrived',1,(select id from medical_resource_requests where or
 select chk('a replaced medic cannot answer', (select status from medical_resource_requests where origin_client_request_id='m2')='cancelled');
 select md('d','pc','MEDICAL_REINFORCEMENT_REQUESTED',50,'{"id":"m4","resourceType":"evac_point_medic","assignedTo":"00000000-0000-0000-0000-00000000000c"}');
 select chk('an older send synced last does not win', origin_client_request_id='m3' and (select status from medical_resource_requests where origin_client_request_id='m4')='cancelled') from lastm();
+-- a send from a phone whose clock is behind a refused one
+select md('d','pc','MEDICAL_REINFORCEMENT_REQUESTED',10,'{"id":"n1","resourceType":"evac_point_medic","assignedTo":"00000000-0000-0000-0000-00000000000a"}','aaaaaaaa-0000-0000-0000-000000000003');
+insert into incident_memberships values ('aaaaaaaa-0000-0000-0000-000000000003','00000000-0000-0000-0000-00000000000a',null),('aaaaaaaa-0000-0000-0000-000000000003','00000000-0000-0000-0000-00000000000c',null);
+select md('d','pc','MEDICAL_REINFORCEMENT_REQUESTED',10,'{"id":"n2","resourceType":"evac_point_medic","assignedTo":"00000000-0000-0000-0000-00000000000a"}','aaaaaaaa-0000-0000-0000-000000000003');
+select answer('a','denied',9,(select id from medical_resource_requests where origin_client_request_id='n2'),'aaaaaaaa-0000-0000-0000-000000000003');
+select md('d','pc','MEDICAL_REINFORCEMENT_REQUESTED',12,'{"id":"n3","resourceType":"evac_point_medic","assignedTo":"00000000-0000-0000-0000-00000000000c"}','aaaaaaaa-0000-0000-0000-000000000003');
+select chk('a slow clock does not lose to a refusal', (select status from medical_resource_requests where origin_client_request_id='n3')='assigned');
+create or replace function app.can_read_incident_patients(uuid) returns boolean language sql as $$ select $1 in ('aaaaaaaa-0000-0000-0000-000000000001','aaaaaaaa-0000-0000-0000-000000000003','aaaaaaaa-0000-0000-0000-000000000004') $$;
+set t.role = 'cc';
+select chk('read: the standing send, not the refusal', (select medic_name='חובש ג' and status='assigned' from get_evac_point_medic('aaaaaaaa-0000-0000-0000-000000000003')));
+select chk('read: nothing sent is one empty row', (select count(*)=1 and bool_and(id is null and medic_seen_at is null) from get_evac_point_medic('aaaaaaaa-0000-0000-0000-000000000004')));
 -- read function
 set t.role = 'rcc';
 select chk('read: only open trips, no black', (select array_agg(id order by id) from get_patient_transit('aaaaaaaa-0000-0000-0000-000000000001')) = array[pid(1),pid(2),pid(3),pid(5),pid(6),pid(7),pid(10),pid(11),pid(12),pid(13),pid(15),pid(17),pid(18)]);
 select chk('read: sender name and role', (select sent_by_name||'/'||sent_by_role from get_patient_transit('aaaaaaaa-0000-0000-0000-000000000001') where id=pid(2)) = 'מ״מ ב/rpc');
 select chk('read: sent before 109 falls back', (select mins(sent_at)=25 and destination='evac_point' from get_patient_transit('aaaaaaaa-0000-0000-0000-000000000001') where id=pid(10)));
 create function denied(r text, inc uuid) returns boolean language plpgsql as $$ begin perform set_config('t.role', r, true); perform * from get_patient_transit(inc); return false; exception when insufficient_privilege then return true; end $$;
-select chk('read: the latest medic', (select count(*)=1 and bool_and(status='acknowledged' and medic_name is null and sent_by_name='חוג״ד ד') from get_evac_point_medic('aaaaaaaa-0000-0000-0000-000000000001')));
+select chk('read: the latest medic', (select count(*)=1 and bool_and(status='acknowledged' and medic_name is null and sent_by_name='חוג״ד ד' and mins(medic_seen_at) = 4) from get_evac_point_medic('aaaaaaaa-0000-0000-0000-000000000001')));
 create function deniedm(r text, inc uuid) returns boolean language plpgsql as $$ begin perform set_config('t.role', r, true); perform * from get_evac_point_medic(inc); return false; exception when insufficient_privilege then return true; end $$;
 select chk('evac medic: logistics, no role, other incident denied; medic allowed', deniedm('logistics_officer','aaaaaaaa-0000-0000-0000-000000000001') and deniedm('','aaaaaaaa-0000-0000-0000-000000000001') and deniedm('rcc','aaaaaaaa-0000-0000-0000-000000000002') and not deniedm('medic','aaaaaaaa-0000-0000-0000-000000000001'));
 select chk('evac medic: grants', not has_function_privilege('anon','public.get_evac_point_medic(uuid)','execute') and not has_function_privilege('authenticated','app.project_evac_point_medic()','execute'));

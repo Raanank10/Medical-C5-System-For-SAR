@@ -731,7 +731,7 @@ Recommended dashboard behavior:
 **Draft: not applied.** Existing event types, no `sync-log` change:
 - `MEDICAL_REINFORCEMENT_REQUESTED`, `resourceType: 'evac_point_medic'`, `assignedTo` (profile id; null means "a medic is already there"). From pc / cc / admin (role from `profiles`); the assignee must be an active medic or paramedic with a working membership in the incident, otherwise nothing is stored. A row in `medical_resource_requests` (`assigned_to` is new), status `assigned` or `acknowledged`. The newest one counts; older unanswered ones become `cancelled` (reason `replaced`).
 - `MEDICAL_REINFORCEMENT_STATUS_UPDATED` with `server_request_id` and `status` `arrived` or `denied`: only from the assignee.
-- `get_evac_point_medic(p_incident_id)`: the latest one, for the same roles and gate as `get_patient_transit()`: `id, assigned_to, medic_name, status, sent_at, sent_by_name, updated_at`.
+- `get_evac_point_medic(p_incident_id)`: always one row, for the same roles and gate as `get_patient_transit()`: `id, assigned_to, medic_name, status, sent_at, sent_by_name, updated_at` of the latest one (nulls when none; a refusal only when nothing else stands) and `medic_seen_at`, when a medic last received a patient there (it outlives the handover).
 
 ## Logistics Resupply Queue API
 

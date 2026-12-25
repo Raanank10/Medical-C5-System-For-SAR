@@ -38,7 +38,7 @@ async function freshPage(browser) {
       lastVitalsAt: Date.now() - 60000, createdAt: new Date().toISOString(), patientStatus: 'stabilizing', triage: 'yellow', id, visualId: id.toUpperCase(), ...extra });
     window.__p = (id) => patients.find((x) => x.id === id);
     window.__ev = (id, type) => getOutbox().filter((e) => e.patient_id === id && e.type === type).map((e) => e.payload_json);
-    window.__alerts = (role) => roleAlertRows(role).filter((a) => /^EVAC_/.test(a.type)).map((a) => `${a.patientId}:${a.type}:${a.severity}`).sort();
+    window.__alerts = (role) => roleAlertRows(role).filter((a) => a.patientId && /^EVAC_/.test(a.type)).map((a) => `${a.patientId}:${a.type}:${a.severity}`).sort();
     window.__rcc = () => { activeRoleDashboard = 'rcc'; rccDemoIncidentOpen = true; rescueActiveSiteId = 'SITE_A'; goTo('role-dashboard'); renderRoleDashboard('rcc'); };
   });
   return { context, page, errors };
