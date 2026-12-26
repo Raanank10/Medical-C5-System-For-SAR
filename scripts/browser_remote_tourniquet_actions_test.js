@@ -317,6 +317,128 @@ async function main() {
     });
     for (const [k, v] of Object.entries(rv)) assert(v === true, `review: ${k} failed, got ${JSON.stringify(rv)}`);
 
+    // 11. Owner, 2026-11: another phone's "דימום נשלט" never clears a "bleeding continues" recorded on
+    // this phone. It is shown as a conflict, and only a check on this phone closes it.
+    const cf = await page.evaluate(() => {
+      const me = getDeviceId(), M = 60000, now = Date.now(), out = {};
+      currentUser = null; activeRoleDashboard = 'medic';
+      const site = Object.keys(INCIDENT_ID_TO_SITE).find((k) => INCIDENT_ID_TO_SITE[k] === 'SITE_A') || 'x';
+      const base = (id, extra) => ({ id, visualId: 'P-CF', triage: 'red', patientStatus: 'observing', siteId: 'SITE_A', events: [], vitals: { ...VITALS_NOT_ON_DEVICE }, vitalsHistory: [], tourniquets: [], marchReviews: [], ...extra });
+      const pushed = () => getOutbox().forEach((e) => { e.synced = true; });
+      const notices = () => [...document.querySelectorAll('#tq-remote-notice .tq-remote-notice-row')].map((r) => r.textContent).filter((x) => x.includes('סתירה'));
+      const chk = (id, at, device = 'phone-b') => TQ_EVENT_META.set(id, { device, leid: id, role: 'paramedic', type: 'TOURNIQUET_REASSESSMENT', at });
+      const bleeds = (t) => t.effectiveness === 'bleeding_continues' && t.status === 'ineffective';
+      const sweep = activeSweepPatient;
+      const markHere = (p, t, eff) => { window.activeSweepPatient = () => p; markSweepTourniquetEffectiveness(t.id, eff); window.activeSweepPatient = sweep; pushed(); };
+
+      // The casualty is this phone's own.
+      const p = base('eeeeeeee-0000-4000-8000-0000000000f1'); patients.push(p);
+      const t = { id: 'TQ-001', limb: 'right_leg', limbLabel: 'רגל ימין', appliedAt: now - 40 * M, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+      p.tourniquets.push(t); queueTourniquetAppliedEvent(p, t); pushed();
+      TQ_EVENT_META.set('cf-app', { device: me, leid: t.appliedLocalEventId, role: 'medic', type: 'TOURNIQUET_APPLIED' });
+      const pull = (status, ev) => applyOwnTourniquetUpdates([{ id: 'cf-row', patient_id: p.id, limb: 'right_leg', is_active: true, tourniquet_status: status, applied_event_id: 'cf-app', last_reassessed_event_id: ev }], null);
+      markHere(p, t, 'bleeding_continues');
+      const n0 = notices().length;
+      chk('cf-1', Date.now() + 2 * M); pull('effective', 'cf-1');
+      out.newerControlledKept = bleeds(t) && p.activeBleeding === true && patientMarchReview(p).m === 'treated';
+      out.conflictNotice = notices().length === n0 + 1 && notices()[0].includes('P-CF');
+      pull('effective', 'cf-1');
+      out.noticeOnce = notices().length === n0 + 1;
+      out.cardShowsConflict = /data-tq-conflict="TQ-001"/.test(patientTourniquetFixHtml(p)) && /data-tq-conflict="TQ-001"/.test(renderSweepTourniquetCard(t));
+      // An older check that arrives late (the owner's example) is a conflict too.
+      chk('cf-2', now - 30 * M, 'phone-c'); pull('effective', 'cf-2');
+      out.olderControlledKept = bleeds(t) && notices().length === n0 + 2;
+      // The other phone says bleeding, then controlled: this phone's own record still stands.
+      chk('cf-3', Date.now() + 3 * M); pull('bleeding_continues', 'cf-3');
+      out.agreementClearsConflict = bleeds(t) && !t.checkConflict;
+      chk('cf-4', Date.now() + 4 * M); pull('effective', 'cf-4');
+      out.keptAfterOtherBleeding = bleeds(t) && !!t.checkConflict;
+      // Survives a reload.
+      const again = JSON.parse(JSON.stringify(t));
+      out.persists = !!again.checkConflict && isOwnBleedingCheck(again);
+      // Only a check here closes it, and it is sent.
+      const s0 = getOutbox().length;
+      recheckTourniquet(p.id, t.id, 'effective');
+      const sent = getOutbox().slice(s0).filter((e) => e.type === 'TOURNIQUET_REASSESSMENT');
+      out.recheckHere = t.effectiveness === 'effective' && t.status === 'active' && !t.checkConflict && p.activeBleeding === false && sent.length === 1 && sent[0].payload_json.tourniquet_status === 'effective';
+      out.conflictGone = !/data-tq-conflict/.test(patientTourniquetFixHtml(p));
+      pushed();
+      // "Bleeding continues" recorded by the other phone only: its "controlled" is followed as before.
+      chk('cf-5', Date.now() + 5 * M); pull('bleeding_continues', 'cf-5'); const theirs = bleeds(t);
+      chk('cf-6', Date.now() + 6 * M); pull('effective', 'cf-6');
+      out.theirsFollowed = theirs && t.effectiveness === 'effective' && !t.checkConflict;
+
+      // The casualty came from another phone; the "bleeding continues" was recorded here.
+      const q = base('eeeeeeee-0000-4000-8000-0000000000f2', { visualId: 'P-CR', sourcedFromRemote: true }); patients.push(q);
+      const row = (status) => [{ id: 'cf-r2', patient_id: q.id, limb: 'left_arm', applied_at: new Date(now - 30 * M).toISOString(), is_active: true, tourniquet_status: status }];
+      const meta = (ev) => [{ id: 'cf-r2', time_source: 'phone', applied_event_id: 'cf-app2', last_reassessed_event_id: ev }];
+      applyServerTourniquets(row('applied'), site, meta(null));
+      markHere(q, q.tourniquets[0], 'bleeding_continues');
+      const n1 = notices().length;
+      applyServerTourniquets(row('effective'), site, meta('cf-7'));
+      const unknownYet = bleeds(q.tourniquets[0]) && notices().length === n1;
+      chk('cf-7', Date.now() + 2 * M); applyServerTourniquets(row('effective'), site, meta('cf-7'));
+      applyServerTourniquets(row('effective'), site, meta('cf-7'));
+      out.remoteCasualtyKept = unknownYet && bleeds(q.tourniquets[0]) && !!q.tourniquets[0].checkConflict && notices().length === n1 + 1;
+      recheckTourniquet(q.id, q.tourniquets[0].id, 'effective'); pushed();
+      chk('cf-8', Date.now(), me); applyServerTourniquets(row('effective'), site, meta('cf-8'));
+      out.remoteRecheck = q.tourniquets[0].effectiveness === 'effective' && !q.tourniquets[0].checkConflict;
+      // Converted elsewhere: the row is gone, nothing is kept alive.
+      markHere(q, q.tourniquets[0], 'bleeding_continues');
+      applyServerTourniquets([], site, []);
+      out.remoteReleased = activeTourniquets(q).length === 0;
+
+      // This phone added the tourniquet to another phone's casualty: kept under its local id at first.
+      const w = base('eeeeeeee-0000-4000-8000-0000000000f3', { visualId: 'P-CW', sourcedFromRemote: true }); patients.push(w);
+      const tw = { id: 'TQ-001', limb: 'right_arm', limbLabel: 'x', appliedAt: now - 10 * M, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+      w.tourniquets.push(tw); queueTourniquetAppliedEvent(w, tw); markHere(w, tw, 'bleeding_continues'); const key = tw.bleedEventKey;
+      TQ_EVENT_META.set('cf-app3', { device: me, leid: tw.appliedLocalEventId, role: 'medic', type: 'TOURNIQUET_APPLIED' });
+      const row3 = (status, x) => [{ id: 'cf-r3', patient_id: w.id, limb: 'right_arm', applied_at: new Date(now - 10 * M).toISOString(), is_active: true, tourniquet_status: status, ...x }];
+      const meta3 = (ev, src = 'unknown') => [{ id: 'cf-r3', time_source: src, applied_event_id: 'cf-app3', last_reassessed_event_id: ev }];
+      const cur = () => w.tourniquets[0];
+      chk('cf-10', Date.now() + M); applyServerTourniquets(row3('effective'), site, meta3('cf-10'));
+      out.addedHereKept = cur().source === 'server' && bleeds(cur()) && !!cur().checkConflict && marchBleedKey(cur()) === `bleed:${key}`;
+      applyServerTourniquets(row3('effective'), site, null);
+      out.sideQueryFailed = bleeds(cur()) && cur().timeUnknown === true && cur().appliedEventId === 'cf-app3' && !!cur().checkConflict;
+      // No local record left (incident re-entry): the server's bleeding check is still this phone's.
+      w.tourniquets = []; w.tourniquet = null;
+      TQ_EVENT_META.set('cf-11', { device: me, leid: 'mine-11', role: 'medic', type: 'TOURNIQUET_REASSESSMENT', at: now });
+      applyServerTourniquets(row3('bleeding_continues'), site, meta3('cf-11'));
+      chk('cf-12', Date.now() + M); applyServerTourniquets(row3('effective'), site, meta3('cf-12'));
+      out.reentryKept = bleeds(cur()) && marchBleedKey(cur()) === 'bleed:mine-11'.replace('mine-11', `${me}:mine-11`);
+      // Rows read before a check made here and already pushed change nothing.
+      const readAt = Date.now() - 5; recheckTourniquet(w.id, cur().id, 'effective'); pushed();
+      applyServerTourniquets(row3('bleeding_continues'), site, meta3('cf-11'), readAt);
+      out.staleRead = cur().effectiveness === 'effective';
+
+      // Two tourniquets: one holding does not clear the casualty while the other bleeds.
+      const z = base('eeeeeeee-0000-4000-8000-0000000000f4'); patients.push(z);
+      ['right_leg', 'unknown'].forEach((limb, i) => z.tourniquets.push({ id: `TQ-00${i + 1}`, limb, appliedAt: now - 5 * M, timeSource: 'phone', status: 'active', effectiveness: 'unknown' }));
+      markHere(z, z.tourniquets[0], 'bleeding_continues'); markHere(z, z.tourniquets[1], 'effective');
+      const still = z.activeBleeding === true && z.hemorrhageControl.status === 'bleeding_continues';
+      markHere(z, z.tourniquets[0], 'effective');
+      out.twoTourniquets = still && z.activeBleeding === false;
+      // A limb documented on another phone closes the "limb missing" task here.
+      const zt = z.tourniquets[1]; queueTourniquetAppliedEvent(z, zt); zt.serverLimb = 'unknown'; pushed(); z.assessmentDebt = ['tourniquet_limb_missing'];
+      TQ_EVENT_META.set('cf-app4', { device: me, leid: zt.appliedLocalEventId, role: 'medic', type: 'TOURNIQUET_APPLIED' });
+      applyOwnTourniquetUpdates([{ id: 'cf-r4', patient_id: z.id, limb: 'left_leg', is_active: true, tourniquet_status: 'effective', applied_event_id: 'cf-app4' }], null);
+      out.limbDebt = zt.limb === 'left_leg' && !z.assessmentDebt.includes('tourniquet_limb_missing');
+      return out;
+    });
+    for (const [k, v] of Object.entries(cf)) assert(v === true, `conflicting checks: ${k} failed, got ${JSON.stringify(cf)}`);
+    // The buttons are on the patient screen and work by a tap.
+    await page.evaluate(() => {
+      const p = patients.find((x) => x.id === 'eeeeeeee-0000-4000-8000-0000000000f1');
+      const t = p.tourniquets[0]; t.effectiveness = 'bleeding_continues'; t.status = 'ineffective'; t.bleedingHere = Date.now();
+      t.checkConflict = { role: 'paramedic', at: Date.now(), eventId: 'cf-9' };
+      document.getElementById('tq-remote-notice')?.remove();
+      openPatient(p.id);
+    });
+    await page.click('[data-tq-conflict="TQ-001"] [data-tq-recheck="effective"]');
+    const tapped = await page.evaluate(() => { const t = patients.find((x) => x.id === 'eeeeeeee-0000-4000-8000-0000000000f1').tourniquets[0];
+      return { eff: t.effectiveness, left: document.querySelectorAll('#screen-patient [data-tq-conflict]').length }; });
+    assert(tapped.eff === 'effective' && tapped.left === 0, `a tap on the patient screen closes the conflict, got ${JSON.stringify(tapped)}`);
+
     assert(pageErrors.length === 0, `uncaught page error(s): ${pageErrors.join(' | ')}`);
     await page.close();
     console.log('index.html: acting on another phone\'s tourniquet browser test passed');

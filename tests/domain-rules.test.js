@@ -149,7 +149,23 @@ assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, cr
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 25 }), "HIGH");
 assert.equal(rules.supplyBurnAlertLevel({ remaining: 10, warningThreshold: 5, criticalThreshold: 2, minutesToStockout: 40 }), null);
 
-assert.equal(rules.computeMstartTriage({ rr: 0 }), "black");
+// MSTART black only after the airway was opened (owner 2026-11-28/29). A rate of 0 without a
+// recorded airway opening is red ("open the airway and recheck"), never an automatic black.
+assert.equal(rules.computeMstartTriage({ rr: 0 }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: false }), "red");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: "yes" }), "red"); // only a real true counts
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true }), "black");
+assert.equal(rules.computeMstartTriage({ rr: 0, airwayOpened: true, bp_estimate: "radial", avpu: "A" }), "black");
+assert.equal(rules.computeMstartTriage({ rr: null, airwayOpened: true }), "yellow"); // not counted is not apnoea
+{
+  const s0 = rules.suggestMstartTriage({ vitals: { rr: 0 } });
+  assert.equal(s0.triage, "red");
+  assert.match(s0.reason, /פתח נתיב אוויר/);
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, airwayOpened: true } }).triage, "black");
+  // Children: no JumpSTART rescue breaths (owner 2026-11-29), same rule as adults.
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5 } }).triage, "red");
+  assert.equal(rules.suggestMstartTriage({ vitals: { rr: 0, age: 5, airwayOpened: true } }).triage, "black");
+}
 assert.equal(rules.computeMstartTriage({ rr: 34, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
@@ -184,7 +200,45 @@ assert.equal(
   rules.suggestedSweepColor({ breathing: "no", airwayOpened: true, breathingAfterAirway: "yes" }),
   "red",
 );
-assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "black");
+// JumpSTART breathing bands for children under 8 (owner 2026-11-29): red below 15 or above 45.
+{
+  const okVitals = { bp_estimate: "radial", avpu: "A", spo2: 98 };
+  const child = { patientAge: 6 };
+  const adult = { patientAge: 30 };
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, child), "red");    // slow for a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, adult), "green"); // fine for an adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 14 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 15 }, child), "green"); // edge: 15 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, child), "green"); // normal toddler rate
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 36 }, adult), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 45 }, child), "green"); // edge: 45 is in band
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 46 }, child), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAgeGroup: "pediatric" }), "red");
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8 }), "green"); // 8 = adult (cutoff)
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "green");         // no patient = adult bands
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 7 }), "red");    // 7: child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 9 }), "green");  // 9: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 0, patientAgeGroup: "pediatric" }), "red"); // infant
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc" }), "green"); // unreadable age: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc", patientAgeGroup: "pediatric" }), "red");
+  // the existing isPediatricPatient rule: a stated pediatric group or an age under 8 makes a child
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 5, patientAgeGroup: "adult" }), "red");
+  for (const [rr, want] of [[14, "red"], [15, "green"], [45, "green"], [46, "red"]]) {
+    assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr }, patient: child }).triage, want, `suggest child rr ${rr}`);
+  }
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 0 }, child), "red");      // apnoea: same airway rule
+  const s = rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: child });
+  assert.equal(s.triage, "red");
+  assert.ok(s.reasons.some((r) => r.includes("ילד: 15-45")), `child reason names the band (got ${JSON.stringify(s.reasons)})`);
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 12 }, patient: adult }).triage, "green");
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: child }).triage, "green"); // normal toddler rate
+  assert.equal(rules.suggestMstartTriage({ vitals: { ...okVitals, rr: 36 }, patient: adult }).triage, "red");
+}
+
+// Breathing with no palpable pulse is profound shock or a missed pulse: red, never black (owner 2026-11-28).
+assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "absent" }), "red");
+assert.equal(rules.suggestedSweepColor({ perfusion: "absent" }), "red"); // breathing not yet checked
+assert.equal(rules.suggestedSweepColor({ breathing: "unsure", perfusion: "absent" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "carotid_only" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_weak" }), "red");
 assert.equal(rules.suggestedSweepColor({ breathing: "yes", perfusion: "radial_strong", avpu: "V" }), "red");
@@ -222,6 +276,51 @@ assert.deepEqual(rules.detectDeterioration({ rr: 13 }, { rr: 21 }), ["⬆ נשי
 assert.deepEqual(rules.detectDeterioration({ rr: 28 }, { rr: 18 }), []);   // falling is not this flag
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: null }), []); // not counted this time
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 12 }), []);    // apnoea -> breathing: MSTART's call
+// Rising rate for children under 8 (owner 2026-12-11): the same rise of 8, ending above the top of
+// normal for the age (PALS 2015): infant 46 (54 capped at the red line), 1-2 y 38, 3-5 y 29, 6-7 y 26,
+// no age 26. Adults unchanged (21).
+{
+  const ped = (age, band) => ({ patientAgeGroup: "pediatric", patientAgeBand: band, patientAge: age });
+  assert.equal(rules.rrRiseFloor(ped(1, "infant")), 38);          // infant band default age 1: the age decides, as on other phones
+  assert.equal(rules.rrRiseFloor(ped(3, "infant")), 29);          // infant band, slider moved to 3
+  assert.equal(rules.rrRiseFloor(ped(null, "infant")), 46);       // infant band, no age at all
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 0 }), 46); // age 0 from another phone
+  assert.equal(rules.rrRiseFloor(ped(0, "child")), 46);           // slider at 0
+  assert.equal(rules.rrRiseFloor(ped(1, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(2, "child")), 38);
+  assert.equal(rules.rrRiseFloor(ped(3, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(5, "child")), 29);
+  assert.equal(rules.rrRiseFloor(ped(6, "child")), 26);
+  assert.equal(rules.rrRiseFloor(ped(7, "child")), 26);           // also the child band's default
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: 1 }), 38); // another phone: more sensitive
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric" }), 26);               // no age
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: "abc" }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAgeGroup: "pediatric", patientAge: -1 }), 26);
+  assert.equal(rules.rrRiseFloor({ patientAge: 30 }), 21);
+  assert.equal(rules.rrRiseFloor({ patientAge: 8 }), 21);          // 8 = adult
+  assert.equal(rules.rrRiseFloor(undefined), 21);
+  const kid = ped(7, "child"), toddler = ped(2, "child"), preschool = ped(4, "child"), baby = ped(0, "infant");
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 26 }, kid), ["⬆ נשימות 18→26"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 29 }, kid), ["⬆ נשימות 18→29"]); // the case 12/32 missed
+  assert.deepEqual(rules.detectDeterioration({ rr: 18 }, { rr: 25 }, kid), []);   // +7
+  assert.deepEqual(rules.detectDeterioration({ rr: 17 }, { rr: 25 }, kid), []);   // ends at 25, still normal
+  assert.deepEqual(rules.detectDeterioration({ rr: 22 }, { rr: 30 }, preschool), ["⬆ נשימות 22→30"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 28 }, preschool), []); // top of normal at 3-5
+  assert.deepEqual(rules.detectDeterioration({ rr: 26 }, { rr: 36 }, toddler), []);   // normal toddler
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 38 }, toddler), ["⬆ נשימות 30→38"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 30 }, { rr: 40 }, baby), []);      // crying infant
+  assert.deepEqual(rules.detectDeterioration({ rr: 38 }, { rr: 46 }, baby), ["⬆ נשימות 38→46"]);
+  assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 24 }), ["⬆ נשימות 16→24"]);          // adult unchanged
+  assert.deepEqual(rules.detectDeterioration({ rr: 12 }, { rr: 20 }, { patientAge: 30 }), []);      // adult ends at 20
+  assert.deepEqual(rules.detectDeterioration({ rr: 20 }, { rr: 0 }, kid), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+}
+
+// WP-48: a newly counted rate of 0 is a deterioration (it no longer suggests black by itself).
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
+assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]); // still apnoeic: flag again
+assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
+assert.equal(rules.computeMstartTriage({ rr: 1, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 
 // FINAL_PATIENT_STATUSES / canChangePatientStatus: once a patient reaches deceased,
 // handed_over, evacuated, closed, or self_evacuated, mutation sites (handover, manual
@@ -531,6 +630,20 @@ assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_prese
 assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
+// Owner 2026-12-25: a call becomes immediate by itself once the casualty needs a medic present.
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapment_time"], "medic_present"), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present"), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("immediate", ["unknown_entrapment_time"], "medic_present"), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("immediate", ["long_entrapment"], "medic_present"), { urgency: "immediate", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapment_time"], "medic_check_unknown_time"), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_check"), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", undefined, null), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", undefined, "medic_present"), { urgency: "immediate", escalated: true });
+// Only an open call, a casualty still trapped, not one confirmed dead (owner 2026-12-25: the dead are treated last, after all the living).
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: true, deceased: false }), { urgency: "immediate", escalated: true });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: false, trapped: true }), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: false }), { urgency: "high", escalated: false });
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: true, deceased: true }), { urgency: "high", escalated: false });
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".
@@ -592,17 +705,43 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
 // WP-40 (owner 2026-11-19): waiting for a vehicle after leaving for the נאפ״ל, from when the patient was sent.
 {
   const now = Date.parse("2026-11-19T12:00:00Z");
+  // WP-32 (owner 2026-12-25): the wait runs from the arrival, no longer from the send.
+  const there = (min, extra = {}) => ({ patientStatus: "evacuating", triage: "yellow", evacSentAt: now - (min + 50) * 60000, evacPointArrivedAt: now - min * 60000, ...extra });
+  assert.equal(rules.evacPointWaitAlert(there(29), now), null);
+  assert.deepEqual(rules.evacPointWaitAlert(there(30), now), { level: "warning", minutes: 30 });
+  assert.deepEqual(rules.evacPointWaitAlert(there(59), now), { level: "warning", minutes: 59 });
+  assert.deepEqual(rules.evacPointWaitAlert(there(60), now), { level: "critical", minutes: 60 });
+  assert.deepEqual(rules.evacPointWaitAlert(there(45, { triage: "green" }), now), { level: "warning", minutes: 45 }); // every colour
+  assert.deepEqual(rules.evacPointWaitAlert(there(45, { triage: "pending" }), now), { level: "warning", minutes: 45 });
+  assert.equal(rules.evacPointWaitAlert(there(90, { triage: "black" }), now), null); // except black
+  assert.equal(rules.evacPointWaitAlert(there(90, { patientStatus: "handed_over" }), now), null); // a vehicle took them
+  assert.equal(rules.evacPointWaitAlert(there(90, { patientStatus: "stabilizing" }), now), null);
+  assert.equal(rules.evacPointWaitAlert(there(0, { evacPointArrivedAt: null }), now), null); // null is "no arrival", not 1970
+  // On the way: 10 minutes warns, 20 is critical, until the arrival is marked.
   const sent = (min, extra = {}) => ({ patientStatus: "evacuating", triage: "yellow", evacSentAt: now - min * 60000, ...extra });
-  assert.equal(rules.evacPointWaitAlert(sent(29), now), null);
-  assert.deepEqual(rules.evacPointWaitAlert(sent(30), now), { level: "warning", minutes: 30 });
-  assert.deepEqual(rules.evacPointWaitAlert(sent(59), now), { level: "warning", minutes: 59 });
-  assert.deepEqual(rules.evacPointWaitAlert(sent(60), now), { level: "critical", minutes: 60 });
-  assert.deepEqual(rules.evacPointWaitAlert(sent(45, { triage: "green" }), now), { level: "warning", minutes: 45 }); // every colour
-  assert.deepEqual(rules.evacPointWaitAlert(sent(45, { triage: "pending" }), now), { level: "warning", minutes: 45 });
-  assert.equal(rules.evacPointWaitAlert(sent(90, { triage: "black" }), now), null); // except black
-  assert.equal(rules.evacPointWaitAlert(sent(90, { patientStatus: "handed_over" }), now), null); // a vehicle took them
-  assert.equal(rules.evacPointWaitAlert(sent(90, { patientStatus: "stabilizing" }), now), null);
-  assert.equal(rules.evacPointWaitAlert({ patientStatus: "evacuating", triage: "red" }, now), null); // send time unknown
+  assert.equal(rules.transitAlert(sent(9), now), null);
+  assert.deepEqual(rules.transitAlert(sent(10), now), { level: "warning", minutes: 10 });
+  assert.deepEqual(rules.transitAlert(sent(19), now), { level: "warning", minutes: 19 });
+  assert.deepEqual(rules.transitAlert(sent(20), now), { level: "critical", minutes: 20 });
+  assert.deepEqual(rules.transitAlert(sent(12, { evacPointArrivedAt: null, transitDestination: "ambulance" }), now), { level: "warning", minutes: 12 });
+  assert.equal(rules.transitAlert(sent(40, { evacPointArrivedAt: now - 60000 }), now), null); // arrived: the wait clock takes over
+  assert.equal(rules.transitAlert(sent(40, { triage: "black" }), now), null);
+  assert.equal(rules.transitAlert(sent(40, { patientStatus: "handed_over" }), now), null);
+  assert.equal(rules.transitAlert({ patientStatus: "evacuating", triage: "red" }, now), null); // send time unknown
+  assert.equal(rules.transitAlert({ patientStatus: "evacuating", triage: "red", evacSentAt: null }, now), null);
+  assert.equal(rules.TRANSIT_WARN_MS, 10 * 60000);
+  assert.equal(rules.TRANSIT_CRITICAL_MS, 20 * 60000);
+  // At the נאפ״ל without a medic: only when the rescue chain marked the arrival and no medic took over.
+  const rescueThere = { patientStatus: "evacuating", triage: "red", evacPointArrivedAt: now - 60000, evacPointArrivedRole: "rpc" };
+  assert.equal(rules.evacPointWithoutMedic(rescueThere), true);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedRole: "rcc", evacPointMedicAt: null }), true);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointMedicAt: now }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedRole: "medic" }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedRole: null }), false); // recorded before database/109
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, transitDestination: "ambulance" }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, evacPointArrivedAt: null }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, triage: "black" }), false);
+  assert.equal(rules.evacPointWithoutMedic({ ...rescueThere, patientStatus: "handed_over" }), false);
   assert.equal(rules.EVAC_POINT_WAIT_WARN_MS, 30 * 60000);
   assert.equal(rules.EVAC_POINT_WAIT_CRITICAL_MS, 60 * 60000);
 }
@@ -733,6 +872,58 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(c(-5).allowed, true, "a clock exactly 5 minutes behind");
   assert.deepEqual(c(-6), { allowed: false, reason: "clock" });
   for (const bad of [NaN, null, undefined, 0]) assert.equal(rules.tourniquetCancelAllowed(bad, now).reason, "time_unknown");
+}
+
+// A medic for the נאפ״ל (owner 2026-12-25): the PC is asked when the first patient leaves for it.
+{
+  const T = 1_800_000_000_000, m = (x) => T - x * 60000;
+  const way = (sent, x = {}) => ({ id: 'a', patientStatus: 'evacuating', triage: 'red', transitDestination: 'evac_point', evacSentAt: m(sent), ...x });
+  const need = (pts, d) => rules.evacPointMedicNeed(pts, d, T);
+  assert.equal(need([], null), null);
+  assert.equal(need([way(1, { transitDestination: 'ambulance' })], null), null, 'an ambulance needs no medic at the point');
+  assert.equal(need([way(1, { triage: 'black' })], null), null);
+  assert.deepEqual(need([way(4)], null), { kind: 'send', minutes: 4, escalated: false, arrived: false, again: false, patientIds: ['a'] });
+  assert.equal(need([way(5)], null).escalated, true, '5 minutes unanswered goes to the CC');
+  assert.deepEqual(need([way(9)], { status: 'assigned', sentAt: m(9), updatedAt: m(9) }), { kind: 'sent', minutes: 9, overdue: false, escalated: false });
+  assert.equal(need([way(12)], { status: 'assigned', sentAt: m(10), updatedAt: m(10) }).overdue, true);
+  assert.equal(need([], { status: 'assigned', sentAt: m(10), updatedAt: m(10) }).overdue, false);
+  assert.equal(need([way(12)], { status: 'arrived', sentAt: m(10), updatedAt: m(3) }), null);
+  assert.equal(need([way(12)], { status: 'acknowledged', sentAt: m(10), updatedAt: m(10) }), null, 'the PC says one is there');
+  const refused = need([way(12)], { status: 'denied', sentAt: m(10), updatedAt: m(2) });
+  assert.deepEqual([refused.kind, refused.minutes, refused.escalated], ['send', 2, false], 'a refusal gives the PC the full time again');
+  const alone = way(12, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'rpc' });
+  assert.deepEqual([need([alone], { status: 'acknowledged', sentAt: m(10) }).kind, need([alone], { status: 'acknowledged', sentAt: m(10) }).minutes], ['send', 1], 'said to be there, but the patient found nobody');
+  assert.equal(need([alone], { status: 'arrived', sentAt: m(10), updatedAt: m(0) }), null, 'came after the patient');
+  assert.equal(need([alone], { status: 'assigned', sentAt: m(3), updatedAt: m(3) }).kind, 'sent');
+  const taken = way(20, { evacPointArrivedAt: m(15), evacPointArrivedRole: 'medic', evacPointMedicAt: m(15) });
+  assert.equal(need([taken, way(2)], null), null, 'a medic received the first patient: no reminder for the next');
+  assert.equal(need([taken], { status: 'assigned', sentAt: m(18), updatedAt: m(18) }), null, 'taking a patient confirms the medic');
+  // Unconfirmed: the PC at 10 minutes, the CC too at 15 (owner 2026-12-25).
+  const sentFor = (x) => need([way(20)], { status: 'assigned', sentAt: m(x), updatedAt: m(x) });
+  assert.deepEqual([sentFor(14).overdue, sentFor(14).escalated, sentFor(15).escalated], [true, false, true]);
+  assert.equal(need([], { status: 'assigned', sentAt: m(30), updatedAt: m(30) }).escalated, false, 'nobody on the way');
+  // The point emptied: its medic may be sent elsewhere, so the next patient asks again.
+  const gone = (left, x = {}) => ({ ...taken, id: 'g', patientStatus: 'handed_over', leftAt: m(left), ...x });
+  const next = need([gone(3), way(12)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) });
+  assert.deepEqual([next.kind, next.again, next.minutes, next.escalated], ['send', true, 3, false], 'counted from when it emptied, not from the send');
+  assert.equal(need([gone(3), taken, way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }), null, 'someone is still there');
+  assert.equal(need([gone(3), way(2)], { status: 'acknowledged', sentAt: m(1), updatedAt: m(1) }), null, 'said to be there after it emptied');
+  assert.equal(need([gone(3)], null), null, 'empty and nobody on the way');
+  assert.equal(need([gone(3), way(2)], { status: 'assigned', sentAt: m(1), updatedAt: m(1) }).kind, 'sent');
+  assert.equal(need([gone(3, { transitDestination: 'ambulance' }), way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }), null, 'an ambulance patient does not empty the point');
+  const found = way(12, { id: 'b', evacPointArrivedAt: m(0), evacPointArrivedRole: 'rpc' });
+  const still = need([gone(8), found], { status: 'arrived', sentAt: m(30), updatedAt: m(25) });
+  assert.deepEqual([still.arrived, still.minutes, still.escalated], [true, 8, true], 'arriving to nobody does not restart the clock');
+  assert.equal(need([gone(8), { ...found, evacPointMedicAt: m(0) }], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }), null, 'a medic took them');
+  const again = need([gone(8), way(12)], { status: 'denied', sentAt: m(5), updatedAt: m(1) });
+  assert.deepEqual([again.minutes, again.escalated], [1, false], 'the next medic refused: the full time again');
+  assert.equal(need([gone(16), way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }).minutes, 2, 'sent after it emptied: counted from the send');
+  assert.equal(need([gone(3, { evacPointArrivedAt: null, evacPointMedicAt: null }), way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }).again, true, 'handed over without the arrival tap');
+  assert.equal(need([gone(3, { evacPointArrivedAt: null, evacPointMedicAt: null, evacSentAt: null }), way(2)], { status: 'arrived', sentAt: m(30), updatedAt: m(25) }), null, 'handed over at the site');
+  assert.equal(need([way(12, { id: 'c', transitDestination: 'ambulance', evacPointMedicAt: m(1) }), way(2)], null).kind, 'send', 'a medic at an ambulance is not at the point');
+  const server = need([way(12)], { status: 'left', sentAt: m(30), updatedAt: m(6) });
+  assert.deepEqual([server.kind, server.again, server.minutes, server.escalated], ['send', true, 6, true], 'the server says it emptied');
+  assert.equal(rules.evacPointWithoutMedic(way(5, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'pc' })), true, 'a PC who says no medic');
 }
 
 console.log("Domain rule tests passed.");

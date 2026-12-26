@@ -17,16 +17,16 @@ Current rules (exact, from `src/domain/rules.js`):
 
 | Condition | Assigned color |
 |---|---|
-| `rr === 0` (not breathing) | Black |
-| RR > 30 or (RR > 0 and RR < 10) | Red |
+| `rr === 0` (not breathing) | Red ("open the airway and recheck"), and a deterioration flag on every counted 0; Black only with `airwayOpened === true` (WP-48). No vitals screen sets `airwayOpened` today, so this classifier never returns black in the app; black comes from the sweep or the immediate screen after the airway recheck, or by hand |
+| RR > 30 or (RR > 0 and RR < 10); children under 8: RR > 45 or (RR > 0 and RR < 15) (JumpSTART, WP-48) | Red |
 | BP estimate absent/carotid-only | Red |
 | AVPU not "A" | Red |
 | SpO2 < 94% | Red |
 | BP estimate "weak"/"radial weak" (and none of the above) | Yellow |
-| AVPU "A" + radial pulse + RR 10-30 | Green |
+| AVPU "A" + radial pulse + RR 10-30 (children under 8: 15-45, WP-48) | Green |
 | Anything else (partial/ambiguous data) | Yellow (never auto-Green on incomplete data) |
 
-**Questions for the reviewer**: are these exact numeric cutoffs (RR 10/30, SpO2 94%) the ones this organization's doctrine actually uses? Is "default to yellow on ambiguous data, never green" the correct conservative bias, or should some ambiguous cases default differently? Does the sweep classifier (pre-vitals) and the full classifier (post-vitals) disagree in any scenario in a way that would confuse a medic moving from one screen to the other?
+**Questions for the reviewer**: are these exact numeric cutoffs (RR 10/30, children under 8 RR 15/45 per JumpSTART (owner 2026-11-29), the rising-rate flag at +8 ending above the top of normal for the age, PALS 2015: adult 21, infant 46, 1-2 y 38, 3-5 y 29, 6-7 y 26 (2026-12-11; APLS UK would give infant 41 and 2-5 y 31: an infant's flag at 46 only fires on a rate already red), adult 'at risk' below 10 like MSTART (2026-12-11), SpO2 94%) the ones this organization's doctrine actually uses? Is "default to yellow on ambiguous data, never green" the correct conservative bias, or should some ambiguous cases default differently? Does the sweep classifier (pre-vitals) and the full classifier (post-vitals) disagree in any scenario in a way that would confuse a medic moving from one screen to the other?
 
 ## 2. Vitals Reassessment Cadence
 
@@ -50,9 +50,9 @@ Current rules (exact, from `src/domain/rules.js`):
 
 ## 5. Black/Expectant Triage
 
-`PATIENT_TRIAGED_EXPECTANT` is a fast-exit event (`docs/ARCHITECTURE.md`): bypasses remaining assessment forms, sets status to `deceased`, locked (a terminal status guard prevents any further status change — verified live this session, `docs/THREAT_MODEL.md`/`RLS_AUDIT_v1.md`). The *triggering* criteria are `rr === 0` in the algorithmic classifiers above, or a human command explicitly marking a patient black via the UI.
+`PATIENT_TRIAGED_EXPECTANT` is a fast-exit event (`docs/ARCHITECTURE.md`): bypasses remaining assessment forms, sets status to `deceased`, locked (a terminal status guard prevents any further status change — verified live this session, `docs/THREAT_MODEL.md`/`RLS_AUDIT_v1.md`). Since WP-48 (owner 2026-11-28/29) the algorithmic trigger is apnoea after the airway was opened: `rr === 0` with `airwayOpened === true`, the sweep's "not breathing after the airway was opened", or the immediate screen's "לא נושם אחרי פתיחה". A breathing casualty with no palpable pulse is red, never black. A human can still mark black via the UI.
 
-**Questions for the reviewer**: is "not breathing" alone (without an airway-opened check first) the correct black-triage trigger, or does doctrine require confirming airway obstruction has been ruled out before classifying black? (The sweep classifier's `breathing === "no"` branch does check `airwayOpened`/`breathingAfterAirway` before defaulting to black vs. red — confirm this sequencing matches real MCI triage doctrine, e.g. START/JumpSTART's actual airway-reposition-then-recheck step.)
+**Answered by the owner 2026-11-28/29 (WP-48):** follow MSTART, black only after the airway was opened and the casualty still does not breathe; expectant is not black; no JumpSTART rescue breaths for children. The original question, kept for the record: is "not breathing" alone (without an airway-opened check first) the correct black-triage trigger, or does doctrine require confirming airway obstruction has been ruled out before classifying black? (The sweep classifier's `breathing === "no"` branch does check `airwayOpened`/`breathingAfterAirway` before defaulting to black vs. red — confirm this sequencing matches real MCI triage doctrine, e.g. START/JumpSTART's actual airway-reposition-then-recheck step.)
 
 ## 6. Device-Silence / Dead Man's Switch Threshold
 
@@ -69,18 +69,34 @@ Current rules (exact, from `src/domain/rules.js`):
 | Treated letter (M, A, R, C, H) | Not complete until a reassessment tap ("בדיקה חוזרת: הטיפול יעיל", value `effective`) confirms the treatment worked. A new treatment in the letter needs a new reassessment. |
 | "Checked, nothing needed" | Completes a letter with no vitals, R and C included. It never closes or hides a treatment. |
 | H | Also needs an AVPU on record (the newest one measured). |
-| M from outside the MARCH screen | Every active tourniquet counts as an M treatment, and so does recorded continued bleeding (an ineffective tourniquet, "bleeding continues", active bleeding). Each needs a reassessment (owner 2026-11-25). The tourniquet's own "דימום נשלט" check counts as the reassessment for that tourniquet (not for a dressing in M), each new "bleeding continues" check reopens M, and correcting its time or limb does not reopen M (owner 2026-11-26). A tourniquet converted to direct pressure or removed stays an M treatment until a reassessment (criterion 1); conversion is a new treatment that needs its own reassessment, even after "דימום נשלט" (owner 2026-11-26). |
+| M from outside the MARCH screen | Every active tourniquet counts as an M treatment, and so does recorded continued bleeding (an ineffective tourniquet, "bleeding continues", active bleeding). Each needs a reassessment (owner 2026-11-25). The tourniquet's own "דימום נשלט" check counts as the reassessment for that tourniquet (not for a dressing in M), each new "bleeding continues" check reopens M, and correcting its time or limb does not reopen M (owner 2026-11-26). A tourniquet converted to direct pressure or removed stays an M treatment until a reassessment (criterion 1); conversion is a new treatment that needs its own reassessment, even after "דימום נשלט" (owner 2026-11-26). A "bleeding continues" recorded on a phone is not cleared by another phone's "דימום נשלט": M stays open there and the conflict is shown until it is checked again on that phone (owner, 2026-11). |
 | Several phones | A treatment is closed only by a reassessment from the same phone stamped after it, or by one whose `march_seen` says it saw that treatment. Phone clocks are never compared across phones to decide open or closed (owner 2026-11-25, "treated wins across phones"). |
 | PAWS | Not judged: documented or not documented. |
 | Effect | Shown on the letter strip, the patient card and the PC's "MARCH לא הושלם" debt row (red and yellow at the site). It never blocks a save, a handover or a triage. |
 
 **Questions for the reviewer**: Is a single "effective" tap enough as the reassessment, or should each letter name what was checked (for example distal pulse absent for a tourniquet, chest rise after a chest seal)? Should "nothing needed" for R and C require a measured rate or pulse? Should continued bleeding also raise an alert, or is reopening M on the strip and the debt row enough?
 
+## 8. Following a Patient to the Destination (WP-32)
+
+Owner numbers of 2026-12-25, "could be changed later"; no published source. Every colour except black.
+
+| Rule | Value |
+|---|---|
+| On the way, no arrival marked (`transitAlert`, from the send) | 10 min warning, 20 min critical |
+| At the נאפ״ל, rescue chain or PC marked the arrival, no medic (`evacPointWithoutMedic`) | critical at once |
+| First patient left for the נאפ״ל, no medic there or sent (`evacPointMedicNeed`) | PC at once, CC after 5 min |
+| Medic sent, not confirmed | PC after 10 min, CC after 15 min |
+| The נאפ״ל emptied and the next patient is on the way | PC asked again (CC after 5 min), from when it emptied or from the send, the later (`database/110`) |
+| Waiting at the נאפ״ל, or at an ambulance without MIST (`evacPointWaitAlert`, from the arrival) | 30 min warning, 60 min critical |
+
+**Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
+
 ## What the System Already Does to Support Human Override
 
 Not everything above is a rigid, unoverridable rule — cataloging what already exists matters for the reviewer's assessment of overall risk:
 
 - `overrideSweepColor()`/`manualTriageOverride()` let a human explicitly override the algorithmic sweep/full triage suggestion, with a required `overrideReason` free-text field.
+- Since WP-48 (owner 2026-11-29) every path that makes a casualty black asks for the same 2/2 confirmation (`confirmBlackTwice`): sweep "אשר חשד", sweep override, patient-screen override, the full form's first screen and the patient flow. Cancel leaves colour and status unchanged.
 - `p.mstart.overrideReason` is tracked per-patient and counted in the AAR (`manualOverrideCount`), so overrides are visible in after-action review, not silent.
 - None of the triage functions block a human from disagreeing with them — they produce a *suggestion* (`suggestMstartTriage`'s naming is deliberate), not an enforced final value.
 

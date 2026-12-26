@@ -69,6 +69,8 @@ const CLINICAL_EVENTS = [
   // Arrival at the site's evacuation point (database/076-077, WP-18): the same roles that set
   // status 'evacuating'.
   "PATIENT_EVAC_POINT_ARRIVED",
+  // The MSTART sweep's age buttons (database/103, WP-48): the server sets is_pediatric from it.
+  "PATIENT_AGE_RECORDED",
 ];
 const FIRST_RESPONDER_EVENTS = ["FIRST_RESPONDER_REPORT"];
 // Event types that create a new patients row on first sight (idempotent — see handlePush).
@@ -83,7 +85,9 @@ const PATIENT_CREATE_EVENT_TYPES = ["PATIENT_CREATED", "QUICK_PATIENT_CREATED", 
 // "בקש חובש לבדיקה" (same day): they call a medic before an extraction 086 keeps from them, and
 // may cancel their own call. database/087 creates only resourceType 'extraction_medic' for them;
 // 052 handles the status updates (command acknowledges / closes, the requester cancels).
-const RESCUE_EXTRACTION_EVENTS = ["PATIENT_EXTRACTED", "MEDICAL_REINFORCEMENT_REQUESTED", "MEDICAL_REINFORCEMENT_STATUS_UPDATED"];
+// PATIENT_EVAC_POINT_ARRIVED (owner 2026-11-28, database/109, WP-32): they may mark the arrival and say
+// whether a medic is there.
+const RESCUE_EXTRACTION_EVENTS = ["PATIENT_EXTRACTED", "PATIENT_EVAC_POINT_ARRIVED", "MEDICAL_REINFORCEMENT_REQUESTED", "MEDICAL_REINFORCEMENT_STATUS_UPDATED"];
 const SITE_AUTHORITY_EVENTS = [
   "OFFICIAL_INCIDENT_OPENED_BY_RESCUE", "INCIDENT_CLOSE_TOGGLED",
   "BUILDING_STATUS_UPDATED", "SITE_CLEAR_CONFIRMED",

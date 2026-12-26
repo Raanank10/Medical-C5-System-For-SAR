@@ -194,6 +194,8 @@ To do once applied live: the same matrix against the real project inside a rolle
 
 ## Follow-up: platoon command scope (`database/045`)
 
+*Superseded for the PC by `database/053` (see "Follow-up: companies, platoons and rescue-chain scope" below): a PC reaches every site of its own company, not only its platoon's. Kept as the record of the 045 decision and audit.*
+
 Decided with the repo owner 2026-10-18: מ״פ רפואה (cc, company) sees every site; חוג״ד (pc, platoon) only its own platoon's site, enforced on the server and not only in the UI. A site is an incident, one incident per platoon. A medic's draft goes to the PC of that medic's platoon. Medics and paramedics follow the same no-self-join rule.
 
 The cc side was already true (`app.can_access_incident` gives cc/chamal/admin/physician/rpc/rcc every incident). The pc was not actually confined, because membership was self-service. Gaps found live:
@@ -496,6 +498,34 @@ What changes in the convention above:
 Known and left as is:
 - `app.can_write_incident_event()` (`017`) still counts a read-only membership. Checked live 2026-11-25: no policy and no function references it (read-only query on `pg_policies` and `pg_get_functiondef`), so this is latent. Any new policy must use `can_access_incident()` for writes, not this function.
 - `device_presence` writes stay full-access only, so a read-only phone stops showing as working the site.
+
+### `database/108`: the rescue chain gets each trapped casualty's entrapment start (applied live 2026-12-25)
+
+Owner 2026-12-25. No policy changed. New `public.get_rescue_entrapment_starts(p_incident_id)`, SECURITY DEFINER, `search_path=public`, stable, the same gate as `get_rescue_patient_board()` (role rpc / rcc / admin and `app.can_read_incident_patients()`), `revoke all ... from public, anon`, execute for `authenticated`. It returns only `id`, a timestamp and its source for trapped / partial / blocked casualties: no triage, vitals or treatment. Applied 2026-12-25 with `apply_migration` (`108_rescue_entrapment_starts`), owner approved in chat. Grants live: `authenticated`, `postgres`, `service_role` only (no `anon`, no `PUBLIC`). `get_advisors`: one expected new `authenticated_security_definer_function_executable` finding (44 to 45, same class as the board; the gate is inside the function); no other new security or performance finding.
+
+Live role check, each in a transaction that was rolled back, with real profiles and a synthetic trapped and a synthetic free casualty added to the one active incident (both gone after the rollback; patient count 27 before and after):
+- rcc with a membership in the incident: one row, the trapped casualty only (the free one is not returned), start = the incident's T0, source `alert`; the board returned both casualties under the same conditions (same gate).
+- admin: the same row; admin on a closed incident: allowed (0 rows).
+- denied with 42501: medic, pc, cc, chamal, logistics_officer, paramedic, an inactive medic, rpc and rcc with no link to the incident, rcc with a membership in a closed incident, rcc with a null incident, and `anon`.
+
+### `database/110`: `get_evac_point_medic()` knows the point emptied (applied live 2026-12-25)
+
+Owner 2026-12-25. Same signature, roles, access check and grants as in 109; it also reads when patients arrived at and left the point (`patients`, and `events` for the arrival of one taken back to the site and the server time of a handover) and returns one time, when the point last emptied. The rescue chain gets that time too: with the board it can hint that a patient there died or was taken back, never which. No policy, table or trigger change.
+
+Live check in one rolled-back transaction, real profiles, synthetic patients in the active drill incident (nothing left behind; live body equals the repo file; security advisors unchanged at 47): a medic at the point, the last patient handed over with and without the arrival tap (`left`, at the right time), another medic sent by the pc (the unanswered one `cancelled`), the refusal read by the rcc. Allowed: admin, cc, chamal, paramedic, physician and the incident's medics, pc, rpc, rcc; denied: logistics, a medic outside it, inactive profiles, `anon`.
+
+### `database/109`: the patient's trip and the medic for the evacuation point (applied live 2026-12-25)
+
+Owner 2026-12-25 (WP-32). No policy changed: `events_insert_by_role` already let rpc / rcc insert `PATIENT_EVAC_POINT_ARRIVED`, `sync-log` is the gate and lets them since v24 (2026-12-25). `project_evac_point_arrival()` (077) gets an incident check in the same file, since rpc / rcc can now reach it. New `app.project_patient_transit()` (SECURITY DEFINER, no execute for API roles) checks the event's incident against the patient's and the role. New `public.get_patient_transit()` (SECURITY DEFINER, `search_path=public`, execute for authenticated only): role list without logistics, then `app.can_read_incident_patients()`; no colour, vitals or treatment, black left out for everyone. `app.project_evac_point_medic()` writes `medical_resource_requests` for the medic the PC sends (role and assignee checked against `profiles` and `incident_memberships`; only the assignee answers), read through `public.get_evac_point_medic()` with the same gate as `get_patient_transit()`. Security advisors after applying: `authenticated_security_definer_function_executable` 45 to 47 (the two read functions), nothing else new.
+
+Live check in one transaction that was rolled back, real profiles, synthetic patients in the active drill incident (nothing left behind; live function bodies equal the repo file):
+- medic sends, rpc marks the arrival with no medic, both through RLS: rpc reads destination, first send, sender's role and arrival; the black patient is not returned; rpc reads 0 rows of `patients`.
+- pc sends a medic: one outside the incident stores nothing, one inside is `assigned`; the medic answers and takes the patient; rcc reads `arrived` and the takeover, the first arrival time is kept.
+- both read functions: allowed for admin, cc, chamal, paramedic, physician and the medic, pc, rpc, rcc of the incident; denied for logistics, medics outside it, inactive profiles and `anon`. An rpc / rcc / pc of another company was not checked live (one profile each).
+
+### `database/106` / `107`: the rescue chain sees the zones medics swept (106 applied live 2026-12-24, 107 on 2026-12-25)
+
+Owner 2026-12-24: RPC/RCC should know every zone a medic swept and how many casualties were found there, an empty zone too. No policy changed. New `public.get_rescue_zone_sweeps(p_incident_id)`, SECURITY DEFINER, `search_path=public`, the same gate as `get_rescue_patient_board()` (role rpc / rcc / admin, then `app.can_read_incident_patients()`, so a closed incident is admin only); `revoke all ... from public, anon`, `grant execute ... to authenticated`. It reads `MSTART_SWEEP_COMPLETED` and returns only site, zone, medic names, time, casualty count, trapped count and times swept; the rescue chain still cannot read the event (`database/074`). 107 (review of #183) sums each phone's latest sweep per zone, since a sweep counts only that phone's patients (106 kept only the zone's latest sweep, so a second medic's empty sweep could hide another's casualties), and takes the medic name from `profiles.display_name` by `actor_id` (not the phone's free-text payload, which could be an email). Verified in a rolled-back transaction with real profiles (106): an rcc member sees the zones; a medic and an rpc who is not a member get 42501; nothing left behind. 107 tested on local Postgres 16, then live in a rolled-back transaction with real profiles (2026-12-25): a zone stays at 4 (2 trapped) after another phone's empty sweep, a phone's re-sweep replaces its own count, an empty zone shows 0, names come from profiles (a faked payload name is ignored); an rcc and an rpc who are members see the zones; a medic, a pc, a cc and an rcc on a closed incident get 42501; nothing left behind; advisors unchanged since 106. Advisor: `authenticated_security_definer_function_executable` +1 (43 -> 44), expected, like the board RPC.
 
 ### `database/105`: the rescue chain reads only the rescue part of a stored report (applied live 2026-12-12)
 
