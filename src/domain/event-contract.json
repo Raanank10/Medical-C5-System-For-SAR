@@ -116,6 +116,7 @@
   },
   "local_only": {
     "Patient-card timeline entry shown on this device only; the clinical fact itself is sent by a synced event or is display text": [
+      "TOURNIQUET_RELEASE_REFUSED",
       "AIRWAY_BREATHING_RECHECK",
       "CASUALTY_MARKER_CREATED",
       "CREATED",
@@ -138,6 +139,7 @@
       "REMOTE_PATIENT_DISCOVERED",
       "REMOTE_STATE_APPLIED",
       "SENIOR_MEDICAL_REVIEW_REQUESTED",
+      "TOURNIQUET_CHECK_CONFLICT",
       "TOURNIQUET_CONVERTED",
       "TOURNIQUET_ENTRY_CANCELLED",
       "TOURNIQUET_TIME_ALERT",
@@ -204,6 +206,7 @@
       "PC_TRUCK_SHORTAGE_ESCALATED",
       "RED_CASUALTY_CREATED",
       "RED_WITHOUT_EVAC_STATUS",
+      "SERVER_TOURNIQUET_RELEASE_REFUSED",
       "SERVER_TOURNIQUET_TIME",
       "SERVER_VITALS_OVERDUE",
       "STALE_VITALS_GREEN",

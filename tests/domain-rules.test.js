@@ -862,6 +862,18 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.deepEqual(rules.marchSeenFrom(null), {});
 }
 
+// Typo-cancel window (owner 2026-11-29; the server's rule in database/100-101).
+{
+  const M = 60 * 1000, now = 1_800_000_000_000;
+  const c = (min) => rules.tourniquetCancelAllowed(now - min * M, now);
+  assert.deepEqual(c(0), { allowed: true, reason: null });
+  assert.equal(c(10).allowed, true, "exactly 10 minutes");
+  assert.deepEqual(rules.tourniquetCancelAllowed(now - 10 * M - 1, now), { allowed: false, reason: "time" });
+  assert.equal(c(-5).allowed, true, "a clock exactly 5 minutes behind");
+  assert.deepEqual(c(-6), { allowed: false, reason: "clock" });
+  for (const bad of [NaN, null, undefined, 0]) assert.equal(rules.tourniquetCancelAllowed(bad, now).reason, "time_unknown");
+}
+
 // A medic for the נאפ״ל (owner 2026-12-25): the PC is asked when the first patient leaves for it.
 {
   const T = 1_800_000_000_000, m = (x) => T - x * 60000;

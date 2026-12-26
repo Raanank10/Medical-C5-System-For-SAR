@@ -269,6 +269,21 @@
     return { allowed: true, limitMs, reason: null };
   }
 
+  // Cancelling a tourniquet recorded by mistake (owner 2026-11-29; database/100-101 holds the same
+  // rule on the server): only within 10 minutes of recording it, by the cancelling phone's clock. A
+  // clock more than 5 minutes behind the recording time cannot show it is within the window. After
+  // that the way out is a conversion within the role's limit. { allowed, reason }: reason is null,
+  // 'time', 'clock' or 'time_unknown'.
+  const TOURNIQUET_CANCEL_WINDOW_MS = 10 * 60 * 1000;
+  const TOURNIQUET_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+  function tourniquetCancelAllowed(recordedAtMs, nowMs = Date.now()) {
+    if (!(Number.isFinite(recordedAtMs) && recordedAtMs > 0)) return { allowed: false, reason: "time_unknown" };
+    const elapsed = nowMs - recordedAtMs;
+    if (elapsed < -TOURNIQUET_CLOCK_TOLERANCE_MS) return { allowed: false, reason: "clock" };
+    if (elapsed > TOURNIQUET_CANCEL_WINDOW_MS) return { allowed: false, reason: "time" };
+    return { allowed: true, reason: null };
+  }
+
   // Who may cancel a resupply request, and when (WP-24, repo owner 2026-11-18; database/084 holds
   // the same rule on the server). cc, chamal and admin: any open request (requested, dispatched,
   // in transit). pc: only while the request still waits at its own level (medic_to_pc, requested).
@@ -989,6 +1004,7 @@
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
     tourniquetAlertRank,
+    tourniquetCancelAllowed,
     tourniquetConversionAllowed,
     tourniquetAlertToRaise,
     tourniquetSnoozeOption,

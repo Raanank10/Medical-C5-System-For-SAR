@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99114</div>
+      <div class="demo-kicker">Demo V2.99115</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1172,7 +1172,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99114</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99115</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1182,7 +1182,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99114</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99115</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3134,6 +3134,21 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return { allowed: true, limitMs, reason: null };
   }
 
+  // Cancelling a tourniquet recorded by mistake (owner 2026-11-29; database/100-101 holds the same
+  // rule on the server): only within 10 minutes of recording it, by the cancelling phone's clock. A
+  // clock more than 5 minutes behind the recording time cannot show it is within the window. After
+  // that the way out is a conversion within the role's limit. { allowed, reason }: reason is null,
+  // 'time', 'clock' or 'time_unknown'.
+  const TOURNIQUET_CANCEL_WINDOW_MS = 10 * 60 * 1000;
+  const TOURNIQUET_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+  function tourniquetCancelAllowed(recordedAtMs, nowMs = Date.now()) {
+    if (!(Number.isFinite(recordedAtMs) && recordedAtMs > 0)) return { allowed: false, reason: "time_unknown" };
+    const elapsed = nowMs - recordedAtMs;
+    if (elapsed < -TOURNIQUET_CLOCK_TOLERANCE_MS) return { allowed: false, reason: "clock" };
+    if (elapsed > TOURNIQUET_CANCEL_WINDOW_MS) return { allowed: false, reason: "time" };
+    return { allowed: true, reason: null };
+  }
+
   // Who may cancel a resupply request, and when (WP-24, repo owner 2026-11-18; database/084 holds
   // the same rule on the server). cc, chamal and admin: any open request (requested, dispatched,
   // in transit). pc: only while the request still waits at its own level (medic_to_pc, requested).
@@ -3854,6 +3869,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
     tourniquetAlertRank,
+    tourniquetCancelAllowed,
     tourniquetConversionAllowed,
     tourniquetAlertToRaise,
     tourniquetSnoozeOption,
@@ -3919,7 +3935,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.114';
+const APP_VERSION = '2.99.115';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -10853,6 +10869,7 @@ function tourniquetLimbMeta(value='unknown'){
 function queueTourniquetAppliedEvent(p, tq, extra={}){
   const limb=tourniquetLimbKey(tq.limb);
   tq.serverLimb=limb;
+  tq.recordedAt=Date.now(); // the typo-cancel window runs from the recording (tourniquetCancelCheck)
   // time_source (database/081): 'phone' = placed now by this phone's user, 'entered' = the time
   // written on the body, 'unknown' = already on the patient with no time (application_time is then
   // only the registration time, a lower bound).
@@ -10861,6 +10878,43 @@ function queueTourniquetAppliedEvent(p, tq, extra={}){
   saveLocalEvent({type:'TOURNIQUET_APPLIED',local_event_id:tq.appliedLocalEventId,detail:`${p.visualId||p.id} · ${tq.id} · ${tq.limbLabel||tourniquetLimbMeta(limb).label}`,warn:true,patient_id:p.id,
     payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb,application_time:new Date(tq.appliedAt||Date.now()).toISOString(),clinical_context:'unknown',
       time_source:timeSource, ...(timeSource==='entered'?{time_code:tq.timeCode||null, time_entered_at:new Date(tq.timeEnteredAt||Date.now()).toISOString()}:{}), ...extra}});
+}
+// The server acts on the one tourniquet an event names (database/100): its row id for a tourniquet
+// read from the server, and the TOURNIQUET_APPLIED event (device + local id) that created it. Empty
+// for a tourniquet recorded before the phone kept that id: such an event stays by limb.
+function tourniquetEventName(tq){
+  if(!tq) return {};
+  if(tq.source==='server'){
+    const row=/^SRV-(.+)$/.exec(String(tq.id||''))?.[1];
+    const m=tq.appliedEventId ? TQ_EVENT_META.get(tq.appliedEventId) : null;
+    return {...(row?{tourniquet_row_id:row}:{}), ...(m?{tourniquet_applied_local_event_id:m.leid, tourniquet_applied_device_id:m.device}:{})};
+  }
+  return tq.appliedLocalEventId ? {tourniquet_applied_local_event_id:tq.appliedLocalEventId, tourniquet_applied_device_id:tq.appliedDeviceId||getDeviceId()} : {};
+}
+// A named release is sent for each tourniquet, also with another one still on that limb. Without a
+// name the server frees every tourniquet on the limb, so it is sent only when none is left there.
+function queueTourniquetRelease(p, tq, detail, payload){
+  if(!tq.serverLimb) return;
+  const name=tourniquetEventName(tq);
+  if(!Object.keys(name).length && activeTourniquets(p).some(x=>x.serverLimb===tq.serverLimb)) return;
+  saveLocalEvent({type:'TOURNIQUET_RELEASED',detail,warn:false,patient_id:p.id,
+    payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:tq.serverLimb,...name,...payload}});
+}
+// When it was recorded: this phone's own recording, or the recording phone's event for a server
+// tourniquet; the application time when neither is known (as the server does).
+function tourniquetCancelCheck(tq, nowMs=Date.now()){
+  if(!tq?.serverLimb) return {allowed:true, reason:null}; // never sent: nothing on the server to undo
+  const at=tq.source==='server' ? TQ_EVENT_META.get(tq.appliedEventId)?.at : tq.recordedAt;
+  return C5Rules.tourniquetCancelAllowed(Number.isFinite(at)?at:Number(tq.appliedAt), nowMs);
+}
+function tourniquetCancelBlockedText(check){
+  if(check.reason==='clock') return 'שעון הטלפון מאחר · לא ניתן לבטל';
+  return 'עברו 10 דק׳ מהרישום · ניתן רק להמיר ללחץ ישיר';
+}
+function tourniquetCancelButtonHtml(tq, label, onclick, style=''){
+  const check=tourniquetCancelCheck(tq);
+  if(check.allowed) return `<button class="demo-mini-btn" data-tq-cancel="${escAttr(tq.id)}" style="grid-column:1 / -1;${style}" onclick="${onclick}">${label}</button>`;
+  return `<button class="demo-mini-btn" data-tq-cancel="${escAttr(tq.id)}" disabled aria-disabled="true" style="grid-column:1 / -1;opacity:0.55">${label} · ${tourniquetCancelBlockedText(check)}</button>`;
 }
 // The flow's limb buttons (LIMB_LABELS keys) mapped to TOURNIQUET_LIMBS keys.
 const FLOW_LIMB_TO_TOURNIQUET_LIMB={yl:'left_arm', yr:'right_arm', rl:'left_leg', rr:'right_leg'};
@@ -10962,6 +11016,8 @@ function refreshHemorrhageControl(p={}, source=null){
   control.status=source?.effectiveness==='bleeding_continues' || source?.status==='ineffective'
     ? 'bleeding_continues'
     : source?.effectiveness==='effective' ? 'controlled' : hemorrhageControlStatus(p);
+  // One tourniquet holding does not make the casualty controlled while another still bleeds.
+  if(control.status==='controlled' && activeTourniquets(p).some(t=>t!==source && t.id!==source?.id && (t.status==='ineffective' || t.effectiveness==='bleeding_continues'))) control.status='bleeding_continues';
   control.lastCheckedAt=Date.now();
   control.sourceTourniquetId=source?.id||null;
   p.activeBleeding=control.status==='bleeding_continues';
@@ -11508,8 +11564,9 @@ function setSweepTourniquetLimb(limb, tourniquetId=pendingTourniquetLimbId, pati
   // 'unknown'); this moves it to the recorded limb, so other devices stop showing "לא ידוע".
   const previousLimb=tq.serverLimb||'unknown';
   saveLocalEvent({type:'TOURNIQUET_LIMB_RECORDED',detail:`${p.id} · ${tq.id} · ${meta.label}`,warn:false,patient_id:p.id,
-    payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:meta.key,previous_limb:previousLimb,application_time:new Date(tq.appliedAt||Date.now()).toISOString()}});
+    payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:meta.key,previous_limb:previousLimb,...tourniquetEventName(tq),application_time:new Date(tq.appliedAt||Date.now()).toISOString()}});
   tq.serverLimb=meta.key;
+  tq.limbSetAt=Date.now();
   pendingTourniquetLimbPatientId=null;
   pendingTourniquetLimbId=null;
   hideTourniquetLimbModal();
@@ -11526,6 +11583,8 @@ function cancelLastTourniquetEntry(tourniquetId=null, patientId=null){
   const active=activeTourniquets(p);
   const tq=active.find(x=>x.id===tourniquetId) || active[active.length-1];
   if(!tq) return;
+  const check=tourniquetCancelCheck(tq); // again at the tap: the window may have passed
+  if(!check.allowed){ toast(tourniquetCancelBlockedText(check)); rerenderAfterTourniquetFix(p); return; }
   tq.status='removed_error';
   tq.removedErrorAt=Date.now();
   syncLegacyTourniquetAlias(p);
@@ -11535,10 +11594,8 @@ function cancelLastTourniquetEntry(tourniquetId=null, patientId=null){
   p.events=p.events||[];
   p.events.unshift({type:'TOURNIQUET_ENTRY_CANCELLED',time:nowT(),detail:`${tq.id} · בוטל רישום חסם — טעות הקלדה`,warn:false});
   saveLocalEvent({type:'TOURNIQUET_ENTRY_CANCELLED',detail:`${p.id} · ${tq.id} · בוטל רישום חסם — טעות הקלדה`,warn:false,payload_json:{patient_id:p.id,tourniquet_id:tq.id}});
-  if(tq.serverLimb && !activeTourniquets(p).some(x=>x.serverLimb===tq.serverLimb)){
-    saveLocalEvent({type:'TOURNIQUET_RELEASED',detail:`${p.id} · ${tq.id} · בוטל רישום חסם — טעות הקלדה`,warn:false,patient_id:p.id,
-      payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:tq.serverLimb,reason:'entry_cancelled'}});
-  }
+  queueTourniquetRelease(p, tq, `${p.id} · ${tq.id} · בוטל רישום חסם — טעות הקלדה`, {reason:'entry_cancelled'});
+  marchRecordTourniquetChange(p, tq, 'cancelled'); // WP-46: never a treatment, leaves M everywhere
   saveDemoState();
   rerenderAfterTourniquetFix(p);
 }
@@ -11564,7 +11621,7 @@ function patientTourniquetFixHtml(p){
         <summary class="inline-link-btn" style="cursor:pointer;font-size:13px;font-weight:800">תקן גפה / רישום</summary>
         <div class="tap-grid tap-grid-2" style="margin-top:8px">
           ${Object.entries(TOURNIQUET_LIMBS).map(([k,meta])=>`<button class="tap-btn ${key===k?'selected':''}" onclick="setSweepTourniquetLimb('${k}','${tq.id}','${p.id}')">${meta.label}</button>`).join('')}
-          <button class="demo-mini-btn" style="grid-column:1 / -1;border-color:var(--red);color:var(--red)" onclick="confirmCancelTourniquetEntry('${p.id}','${tq.id}')">בטל רישום — נרשם בטעות</button>
+          ${tourniquetCancelButtonHtml(tq,'בטל רישום — נרשם בטעות',`confirmCancelTourniquetEntry('${p.id}','${tq.id}')`,'border-color:var(--red);color:var(--red)')}
         </div>
       </details>`:'';
     const unknownTime=tourniquetTimeUnknown(tq);
@@ -11574,7 +11631,7 @@ function patientTourniquetFixHtml(p){
     const timeBtn=canEnterTourniquetTime(tq)
       ? `<button class="demo-mini-btn" data-tq-time-entry="${escAttr(tq.id)}" style="width:100%;margin-top:8px;${unknownTime?'border-color:var(--orange);color:var(--orange);font-weight:900':''}" onclick="openTourniquetTimeEntry('${escAttr(p.id)}','${escAttr(tq.id)}')">${unknownTime?'הזן שעת הנחה (כפי שנכתבה על הגוף)':'תקן שעת הנחה'}</button>`
       : '';
-    return `<div class="sweep-tq-card"><div class="sweep-tq-title"><bdi>${tq.id}</bdi> · ${key==='unknown'?'<span style="color:var(--orange)">גפה לא ידועה</span>':limb} · ${timeText}</div>${timeBtn}${canFix?tourniquetConversionButtonHtml(p,tq):''}${fix}</div>`;
+    return `<div class="sweep-tq-card"><div class="sweep-tq-title"><bdi>${tq.id}</bdi> · ${key==='unknown'?'<span style="color:var(--orange)">גפה לא ידועה</span>':limb} · ${timeText}</div>${tourniquetConflictHtml(p,tq,true)}${timeBtn}${canFix?tourniquetConversionButtonHtml(p,tq):''}${fix}</div>`;
   }).join('');
   return `<div class="summary-card"><div class="summary-key" style="margin-bottom:8px">חסמים פעילים</div>${rows}</div>`;
 }
@@ -11629,6 +11686,8 @@ function convertTourniquetToDirectPressure(patientId, tourniquetId){
   const minutes=Math.round(tourniquetElapsedMs(tq)/60000);
   if(!confirm(`להמיר את החסם (${limb}, +${Number.isFinite(minutes)?minutes:'?'} דק׳) ללחץ ישיר?\n\nהחסם יסומן כמשוחרר וההתראות שלו ייעצרו.`)) return;
   const now=Date.now();
+  const again=tourniquetConversionCheck(tq, now); // the question may have stayed open past the limit
+  if(!again.allowed){ toast(`לא ניתן להמיר: ${tourniquetConversionBlockedText(again)}`); rerenderAfterTourniquetFix(p); return; }
   tq.status='converted';
   tq.convertedAt=now;
   tq.convertedByRole=tourniquetConversionRole();
@@ -11638,12 +11697,8 @@ function convertTourniquetToDirectPressure(patientId, tourniquetId){
   const detail=`${tq.id} · ${limb} · הומר ללחץ ישיר אחרי ${Number.isFinite(minutes)?minutes:'?'} דק׳`;
   p.events=p.events||[];
   p.events.unshift({type:'TOURNIQUET_CONVERTED',time:nowT(),detail,warn:false});
-  // Same server rule as a cancelled entry: the server keeps one row per patient and limb, so only
-  // release it when no other active tourniquet is on that limb.
-  if(tq.serverLimb && !activeTourniquets(p).some(x=>x.serverLimb===tq.serverLimb)){
-    saveLocalEvent({type:'TOURNIQUET_RELEASED',detail:`${p.visualId||p.id} · ${detail}`,warn:false,patient_id:p.id,
-      payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:tq.serverLimb,reason:'converted_direct_pressure',minutes_on_limb:Number.isFinite(minutes)?minutes:null}});
-  }
+  queueTourniquetRelease(p, tq, `${p.visualId||p.id} · ${detail}`, {reason:'converted_direct_pressure',minutes_on_limb:Number.isFinite(minutes)?minutes:null});
+  marchRecordTourniquetChange(p, tq, 'converted'); // WP-46: M keeps it on every phone
   saveDemoState();
   renderTourniquetTimeAlert();
   rerenderAfterTourniquetFix(p);
@@ -11819,6 +11874,49 @@ function chooseSweepTourniquetOrigin(limb, preExisting){
 function markSweepTourniquetEffectiveness(tourniquetId, effectiveness){
   const p=activeSweepPatient(); if(!p) return;
   const tq=ensureTourniquetArray(p).find(x=>x.id===tourniquetId); if(!tq) return;
+  recordTourniquetCheck(p, tq, effectiveness);
+  renderMstartSweep();
+}
+// The check from the patient screen, offered there when two phones disagree.
+function recheckTourniquet(patientId, tourniquetId, effectiveness){
+  if(!canCorrectTourniquets() || !['effective','bleeding_continues'].includes(effectiveness)) return;
+  const p=patients.find(x=>x.id===patientId); if(!p || !C5Rules.canChangePatientStatus(p)) return;
+  const tq=activeTourniquets(p).find(x=>x.id===tourniquetId); if(!tq) return;
+  recordTourniquetCheck(p, tq, effectiveness);
+  rerenderAfterTourniquetFix(p);
+}
+// Owner, 2026-11: a "bleeding continues" recorded on this phone is never cleared by another phone's
+// "דימום נשלט". It stays, the disagreement is shown, and only a check made on this phone closes it.
+// A tourniquet saved before bleedingHere existed goes by its check's key; with none, it is this phone's.
+function isOwnBleedingCheck(tq){
+  if(!tq || (tq.status!=='ineffective' && tq.effectiveness!=='bleeding_continues')) return false;
+  if(tq.bleedingHere) return true;
+  if(tq.bleedEventKey) return String(tq.bleedEventKey).startsWith(`${getDeviceId()}:`);
+  return tq.source!=='server';
+}
+// Marks the disagreement once per check of the other phone; returns the notice, or null when it is known.
+function noteTourniquetCheckConflict(p, tq, eventId, meta){
+  if(!eventId || !meta || tq.checkConflict?.eventId===eventId) return null;
+  tq.checkConflict={eventId, role:meta.role||null, at:Number.isFinite(meta.at)?meta.at:null};
+  const text=`סתירה בחסם (${tq.limbLabel||tourniquetLimbMeta(tq.limb).label}) של ${p.visualId||p.id}: ${tourniquetConflictText(tq)}`;
+  p.events=p.events||[];
+  p.events.unshift({type:'TOURNIQUET_CHECK_CONFLICT', time:nowT(), detail:text, warn:true});
+  return text;
+}
+function tourniquetConflictText(tq){
+  const c=tq.checkConflict||{};
+  return `בטלפון אחר (${tqRoleLabel(c.role)}${c.at?` · ${tourniquetHhmm(c.at)}`:''}) נרשם "דימום נשלט", בטלפון זה נרשם "דימום ממשיך". נשאר "דימום ממשיך" עד בדיקה חוזרת בטלפון זה`;
+}
+function tourniquetConflictHtml(p, tq, withButtons){
+  if(!tq.checkConflict || !isOwnBleedingCheck(tq)) return '';
+  const pid=escAttr(p?.id||''), tid=escAttr(tq.id);
+  const buttons=withButtons && canCorrectTourniquets() && C5Rules.canChangePatientStatus(p) ? `<div class="sweep-tq-actions">
+      <button class="demo-mini-btn" data-tq-recheck="effective" onclick="recheckTourniquet('${pid}','${tid}','effective')">בדקתי: דימום נשלט</button>
+      <button class="demo-mini-btn" data-tq-recheck="bleeding_continues" style="border-color:var(--red);color:var(--red)" onclick="recheckTourniquet('${pid}','${tid}','bleeding_continues')">בדקתי: דימום ממשיך</button>
+    </div>` : '';
+  return `<div data-tq-conflict="${tid}" role="alert" style="margin:8px 0;padding:10px;border:2px solid var(--red);border-radius:10px;font-size:13px;font-weight:800;line-height:1.45">⚠ סתירה: ${escAttr(tourniquetConflictText(tq))}${buttons}</div>`;
+}
+function recordTourniquetCheck(p, tq, effectiveness){
   tq.effectiveness=effectiveness;
   tq.status=effectiveness==='bleeding_continues'?'ineffective':'active';
   tq.effectivenessUpdatedAt=Date.now();
@@ -11834,7 +11932,6 @@ function markSweepTourniquetEffectiveness(tourniquetId, effectiveness){
   saveLocalEvent({type,detail:`${p.id} · ${detail}`,warn:effectiveness==='bleeding_continues',payload_json:{patient_id:p.id,tourniquet_id:tq.id,effectiveness}});
   queueTourniquetReassessment(p, tq, effectiveness);
   saveDemoState();
-  renderMstartSweep();
 }
 // WP-2b (V2.99.42): checking a tourniquet's effectiveness is a reassessment. Sent as
 // TOURNIQUET_REASSESSMENT, which project_tourniquet_events() (database/001) already projects into
@@ -11846,11 +11943,15 @@ function queueTourniquetReassessment(p, tq, effectiveness){
   // WP-31: each "bleeding continues" is its own M treatment, keyed by this check's event so every
   // phone names it the same way (the server row's last_reassessed_event_id) and a new one reopens M.
   const leid=`local-${Date.now()}-${uid()}`;
-  if(tq) tq.bleedEventKey=effectiveness==='bleeding_continues' ? `${getDeviceId()}:${leid}` : null;
+  if(tq){
+    tq.bleedEventKey=effectiveness==='bleeding_continues' ? `${getDeviceId()}:${leid}` : null;
+    tq.bleedingHere=effectiveness==='bleeding_continues' ? Date.now() : null;
+    tq.checkConflict=null; // checked here: that is what closes a conflict
+  }
   if(!tq?.serverLimb) return;
   saveLocalEvent({type:'TOURNIQUET_REASSESSMENT',local_event_id:leid,detail:`${p.visualId||p.id} · ${tq.id} · ${effectiveness==='bleeding_continues'?'דימום ממשיך':'דימום נשלט'}`,
     warn:effectiveness==='bleeding_continues',patient_id:p.id,
-    payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:tq.serverLimb,tourniquet_status:effectiveness==='bleeding_continues'?'bleeding_continues':'effective',
+    payload_json:{patient_id:p.id,tourniquet_id:tq.id,limb:tq.serverLimb,...tourniquetEventName(tq),tourniquet_status:effectiveness==='bleeding_continues'?'bleeding_continues':'effective',
       effectiveness,clinical_context:'unknown',next_reassessment_interval_minutes:30}});
 }
 function addSweepTourniquetSameLimb(sourceId){
@@ -11889,6 +11990,7 @@ function renderSweepTourniquetCard(tq){
     <div class="sweep-tq-title">${tq.id} · ${limb} · חסם ${tq.sequenceOnLimb||1} בגפה · ${tourniquetTimeUnknown(tq)?`<span style="color:var(--orange)">שעת הנחה לא ידועה</span> · לפחות +${elapsedMinutes(tq.appliedAt)} דק׳`:`+${elapsedMinutes(tq.appliedAt)} דק׳`}</div>
     ${canEnterTourniquetTime(tq)&&activeSweepPatient()?`<button class="demo-mini-btn" data-tq-time-entry-sweep="${escAttr(tq.id)}" style="width:100%;margin:6px 0;${tourniquetTimeUnknown(tq)?'border-color:var(--orange);color:var(--orange);font-weight:900':''}" onclick="openTourniquetTimeEntry('${escAttr(activeSweepPatient().id)}','${escAttr(tq.id)}')">${tourniquetTimeUnknown(tq)?'הזן שעת הנחה (כפי שנכתבה על הגוף)':'תקן שעת הנחה'}</button>`:''}
     <div class="sweep-tq-sub">סטטוס: ${tourniquetStatusLabel(tq)}${tq.placementRelation==='above_previous'?`<br>נוסף מעל ${tq.sourceTourniquetId||'החסם הקודם'} בגלל דימום ממשיך.`:tq.placementRelation==='different_limb'?'<br>נוסף עבור גפה אחרת.':''}</div>
+    ${tourniquetConflictHtml(null,tq,false)}
     <div class="sweep-tq-actions">
       <button class="demo-mini-btn" onclick="markSweepTourniquetEffectiveness('${tq.id}','effective')">יעיל · דימום נשלט</button>
       <button class="demo-mini-btn" style="border-color:var(--red);color:var(--red)" onclick="markSweepTourniquetEffectiveness('${tq.id}','bleeding_continues')">דימום ממשיך / חסם לא יעיל</button>
@@ -11898,7 +12000,7 @@ function renderSweepTourniquetCard(tq){
       <summary style="cursor:pointer;font-size:12px;font-weight:800">ערוך גפה / תקן רישום</summary>
       <div class="tap-grid tap-grid-2" style="margin-top:8px">
         ${Object.entries(TOURNIQUET_LIMBS).map(([key,meta])=>`<button class="tap-btn ${tourniquetLimbKey(tq.limb)===key?'selected':''}" onclick="setSweepTourniquetLimb('${key}','${tq.id}')">${meta.label}</button>`).join('')}
-        <button class="demo-mini-btn" style="grid-column:1 / -1" onclick="cancelLastTourniquetEntry('${tq.id}')">בטל רישום — טעות הקלדה</button>
+        ${tourniquetCancelButtonHtml(tq,'בטל רישום — טעות הקלדה',`cancelLastTourniquetEntry('${tq.id}')`)}
       </div>
     </details>
   </div>`;
@@ -14793,6 +14895,7 @@ function localMarchReviews(p){
 // A tourniquet whose event cannot be traced yet falls back to limb + applied minute (safe: M stays
 // open until a reassessment that saw that key).
 const MARCH_TQ_EVENT_KEYS=new Map(); // events.id -> '<device>:<local_event_id>' (pullRemoteMarchReviews)
+const TQ_EVENT_META=new Map(); // events.id -> {device, leid, role, type, reason, at} (WP-46)
 function marchTqMinute(ms){ return Math.round((Number(ms)||0)/60000); }
 function marchTqIdentity(tq){
   if(!tq) return null;
@@ -14852,14 +14955,40 @@ function marchSyntheticEntries(p){
 }
 // A save lists the tourniquets it recorded (march_tq): each stays an M treatment by its key, on every
 // phone, after the tourniquet is converted or removed, until a reassessment that saw it.
+// A typo-cancel lists the tourniquet in march_tq_cancelled (WP-46): it was never a treatment, so it
+// leaves M on every phone.
+// The newest word on a tourniquet wins: a cancel the server refused, then a real conversion, is a
+// treatment again.
+function marchCancelledTourniquets(entries){
+  const newest=field=>{ const m=new Map(); entries.forEach(e=>(Array.isArray(e[field])?e[field]:[]).forEach(k=>m.set(k, Math.max(m.get(k)??-Infinity, Number(e.at)||0)))); return m; };
+  const kept=newest('tq'), out=new Set();
+  newest('tqCancelled').forEach((at,k)=>{ if(!(kept.get(k)>at)) out.add(k); });
+  return out;
+}
 function marchEntriesFromReviews(entries){
   const out=[];
-  entries.forEach(e=>(Array.isArray(e.tq)?e.tq:[]).forEach(k=>{ if(typeof k==='string' && k) out.push({at:0, source:k, review:{m:'treated'}}); }));
+  const cancelled=marchCancelledTourniquets(entries);
+  entries.forEach(e=>(Array.isArray(e.tq)?e.tq:[]).forEach(k=>{ if(typeof k==='string' && k && !cancelled.has(k)) out.push({at:0, source:k, review:{m:'treated'}}); }));
   return out;
+}
+// A conversion or a typo-cancel says so to every phone's MARCH (a review note with no letters): a
+// converted tourniquet stays an M treatment after its server row is released; a cancelled one leaves.
+function marchRecordTourniquetChange(p, tq, change){
+  const key=marchTqKey(tq);
+  const stamp=new Date();
+  const field=change==='cancelled' ? 'march_tq_cancelled' : 'march_tq';
+  saveLocalEvent({type:'NOTE_ADDED', local_timestamp:stamp.toISOString(), detail:`MARCH · ${p.visualId||p.id} · ${tq.id} ${change==='cancelled'?'בוטל':'הומר'}`, warn:false, patient_id:p.id,
+    payload_json:{kind:'march_review', march_review:{}, [field]:[key], source:'tourniquet_'+change}});
+  p.marchReviews=localMarchReviews(p);
+  p.marchReviews.push({at:stamp.getTime(), review:{}, source:getDeviceId(), seen:{}, ...(change==='cancelled'?{tqCancelled:[key]}:{tq:[key]})});
 }
 function patientMarchEntries(p){
   const saves=[...localMarchReviews(p), ...(p?.remoteMarchReviews||[])];
-  return [...saves, ...marchEntriesFromReviews(saves), ...marchSyntheticEntries(p)];
+  // Still active here (the cancel has not reached this phone's record, or the server refused it): an M
+  // treatment until it is really gone.
+  const activeKeys=new Set(activeTourniquets(p).map(marchTqKey));
+  const cancelled=new Set([...marchCancelledTourniquets(saves)].filter(k=>!activeKeys.has(k)));
+  return [...saves, ...marchEntriesFromReviews(saves), ...marchSyntheticEntries(p).filter(e=>!cancelled.has(e.source))];
 }
 function patientMarchReview(p){
   return C5Rules.mergeMarchReviews(patientMarchEntries(p));
@@ -18446,7 +18575,7 @@ async function pullAllIncidentAlertData(client, ids, patientRows){
       patients:pts,
       evacMedic:evacMedics[i] ? evacPointMedicFromRow(evacMedics[i][0]) : (prev[id]?.evacMedic||null),
       evacMedicSeen:evacMedics[i] ? Date.parse(evacMedics[i][0]?.medic_seen_at||'')||null : (prev[id]?.evacMedicSeen||null),
-      watchdog:wdRows ? wdRows.filter(a=>a.incident_id===id && a.patient_id && SERVER_WATCHDOG_TYPES.includes(a.alert_type) && a.payload_json?.source==='server_watchdog') : keep('watchdog'),
+      watchdog:wdRows ? wdRows.filter(a=>a.incident_id===id && isServerAlertRow(a)) : keep('watchdog'),
       requests:reqRows ? reqRows.filter(r=>r.incident_id===id).map(overviewRequestFromRow).filter(Boolean) : keep('requests'),
       supply:supplyLists[i] ? supplyLists[i].filter(r=>r.request_level==='pc_to_logo' && supplyRowOpen(r)) : keep('supply')
     };
@@ -19754,9 +19883,11 @@ const PROJECTED_PATIENT_COLUMNS = 'id,incident_id,created_at,visual_id,current_t
 const VALID_LOCAL_TRIAGE = new Set(['red','yellow','green','black','pending']);
 const VALID_LOCAL_STATUS = new Set(['identified','stabilizing','observing','evacuating','handed_over','closed','self_evacuated','deceased']);
 
-function patientsWithPendingLocalEdits(){
+// readAt: when the server rows were read. A change made (and even pushed) after that is not in them,
+// so those casualties are left for the next pull too.
+function patientsWithPendingLocalEdits(readAt=null){
   let outbox=getOutbox();
-  return new Set(outbox.filter(e=>!e.synced && e.patient_id).map(e=>e.patient_id));
+  return new Set(outbox.filter(e=>e.patient_id && (!e.synced || (readAt && Date.parse(e.local_timestamp||'')>=readAt))).map(e=>e.patient_id));
 }
 function accessibilityFromServerStatus(access_status){
   if(access_status==='trapped' || access_status==='partial') return {accessibility:'trapped', trapStatus:'trapped'};
@@ -20018,6 +20149,7 @@ async function pullProjectedPatientState(incidentId){
   if(result.error || !result.data) return;
   applyProjectedPatientState(result.data);
   let tqResult;
+  const readAt=Date.now();
   try{ tqResult=await client.from('tourniquets').select(SERVER_TOURNIQUET_COLUMNS).eq('incident_id', incidentId).eq('is_active', true); }
   catch(e){ return; }
   if(tqResult.error || !tqResult.data) return;
@@ -20027,7 +20159,7 @@ async function pullProjectedPatientState(incidentId){
     const m=await client.from('tourniquets').select(SERVER_TOURNIQUET_TIME_COLUMNS).eq('incident_id', incidentId).eq('is_active', true);
     if(!m.error && Array.isArray(m.data)) timeMeta=m.data;
   }catch(e){}
-  applyServerTourniquets(tqResult.data, incidentId, timeMeta);
+  applyServerTourniquets(tqResult.data, incidentId, timeMeta, readAt);
 }
 // ── Rescue chain patient board (database/074) ──
 // rpc / rcc cannot read the patients table, the tourniquets table or clinical events. Their
@@ -20169,6 +20301,10 @@ function serverTourniquetRecords(rows, patientId, timeMeta=null){
       appliedBy:'(מכשיר אחר)', source:'server', status:effectiveness==='bleeding_continues'?'ineffective':'active', effectiveness, reasonForAdditional:null, note:''};
     const time=metaById.get(r.id);
     if(time){ tq.appliedEventId=time.applied_event_id||null; tq.lastCheckEventId=time.last_reassessed_event_id||null; }
+    // WP-46 (owner 2026-11-26): any clinical role may act on another phone's tourniquet (check any
+    // time, convert within its limit, cancel a typo, correct the limb), so those actions are sent for
+    // the server's own limb; the recording phone follows them (applyOwnTourniquetUpdates).
+    if(r.limb) tq.serverLimb=String(r.limb);
     if(time && ['phone','entered','unknown'].includes(time.time_source)){
       tq.timeSource=time.time_source;
       tq.timeUnknown=time.time_source==='unknown';
@@ -20179,15 +20315,40 @@ function serverTourniquetRecords(rows, patientId, timeMeta=null){
     return tq;
   }).filter(t=>t.appliedAt);
 }
-function applyServerTourniquets(rows, incidentId, timeMeta=null){
+function applyServerTourniquets(rows, incidentId, timeMeta=null, readAt=null){
   const site=INCIDENT_ID_TO_SITE[incidentId];
-  const pending=patientsWithPendingLocalEdits();
+  const me=getDeviceId();
+  const pending=patientsWithPendingLocalEdits(readAt);
+  const notices=[];
   let changed=false;
   for(const p of patients){
     if(!p.sourcedFromRemote || pending.has(p.id)) continue; // local edit wins until pushed
     if(site && p.siteId && p.siteId!==site) continue;
     const next=serverTourniquetRecords(rows, p.id, timeMeta);
-    const key=list=>JSON.stringify((list||[]).filter(t=>t.source==='server').map(t=>[t.id,t.limb,t.appliedAt,t.effectiveness,t.timeSource||null,t.appliedEventId||null,t.lastCheckEventId||null]));
+    next.forEach(t=>{
+      // The same row from the last pull, or the tourniquet this phone itself added to this casualty,
+      // which is kept under its local id until its server row arrives.
+      const applied=t.appliedEventId && TQ_EVENT_META.get(t.appliedEventId);
+      const prev=(p.tourniquets||[]).find(x=>x.id===t.id) || (applied && (p.tourniquets||[]).find(x=>x.source!=='server' && x.appliedLocalEventId===applied.leid && (x.appliedDeviceId||me)===applied.device));
+      // The side query failed: what was known about the time and the events still holds.
+      if(prev?.source==='server' && !t.appliedEventId && !t.timeSource) ['appliedEventId','lastCheckEventId','timeSource','timeUnknown','timeEnteredAt','timeCode'].forEach(k=>{ if(prev[k]!=null) t[k]=prev[k]; });
+      const chk=t.lastCheckEventId && TQ_EVENT_META.get(t.lastCheckEventId);
+      const own=isOwnBleedingCheck(prev);
+      if(t.effectiveness==='bleeding_continues'){ // nothing to disagree about; named by its check, so M follows it
+        t.bleedEventKey=chk ? `${chk.device}:${chk.leid}` : (prev?.bleedEventKey||null);
+        if(own || chk?.device===me) t.bleedingHere=prev?.bleedingHere||prev?.effectivenessUpdatedAt||chk?.at||Date.now();
+        return;
+      }
+      if(!own) return;
+      t.bleedingHere=prev.bleedingHere||prev.effectivenessUpdatedAt||Date.now();
+      t.effectiveness='bleeding_continues'; t.status='ineffective';
+      t.bleedEventKey=prev.bleedEventKey||null;
+      t.checkConflict=prev.checkConflict||null;
+      const text=chk && chk.device!==me ? noteTourniquetCheckConflict(p, t, t.lastCheckEventId, chk) : null;
+      if(text) notices.push(text);
+    });
+    const key=list=>JSON.stringify((list||[]).filter(t=>t.source==='server').map(t=>[t.id,t.limb,t.appliedAt,t.effectiveness,t.timeSource||null,t.appliedEventId||null,t.lastCheckEventId||null,t.checkConflict?.eventId||null,!!t.bleedingHere,t.bleedEventKey||null,
+      ['active','ineffective'].includes(t.status)])); // released here but still active on the server (refused): active again
     if(key(p.tourniquets)===key(next) && (p.tourniquets||[]).every(t=>t.source==='server')) continue;
     // Clear the legacy p.tourniquet alias first: ensureTourniquetArray() rebuilds an empty
     // list from it, which would bring back a tourniquet the server has released.
@@ -20207,6 +20368,7 @@ function applyServerTourniquets(rows, incidentId, timeMeta=null){
     changed=true;
   }
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
+  notices.forEach(tourniquetRemoteNotice);
 }
 function pullProjectedPatientStateAll(){
   Object.values(SITE_TO_INCIDENT_ID).forEach(id=>{ pullProjectedPatientState(id); pullPatientLocations(id); pullEvacuationTracking(id); pullTripAndArrivals(id); pullExternalReports(id); pullInjuryTimes(id); pullPreEvacuation(id); pullMedicalResourceRequests(id); pullPcReviews(id); pullAlertAcknowledgments(id); pullRemoteTreatments(id); pullRemoteMarchReviews(id); pullRemoteVitals(id); pullServerWatchdogAlerts(id); pullTourniquetSnoozes(id); });
@@ -20327,7 +20489,7 @@ function applyRemoteTreatments(rows){
 // actor_role is bound to the writer's profile role (database/075), so only reviews written by a
 // role that records treatments count (NOTE_ADDED is also open to cc, chamal, logistics and the
 // rescue chain). march_seen says which treatments a closing save had seen (owner 2026-11-25).
-const REMOTE_MARCH_COLUMNS='id,patient_id,device_id,actor_role,type,local_timestamp,march_review:payload_json->march_review,march_seen:payload_json->march_seen,march_tq:payload_json->march_tq,kind:payload_json->>kind';
+const REMOTE_MARCH_COLUMNS='id,patient_id,device_id,actor_role,type,local_timestamp,march_review:payload_json->march_review,march_seen:payload_json->march_seen,march_tq:payload_json->march_tq,march_tq_cancelled:payload_json->march_tq_cancelled,kind:payload_json->>kind';
 const REMOTE_MARCH_LIMIT=1000;
 // Pages of REMOTE_MARCH_LIMIT until a short page; up to REMOTE_MARCH_MAX_PAGES, then whatever was
 // read is added to (never replaces) what this phone knows.
@@ -20351,16 +20513,215 @@ async function pullRemoteMarchReviews(incidentId){
   // Each tourniquet's key on every phone is its TOURNIQUET_APPLIED event (device + local id), and its
   // newest "bleeding continues" its TOURNIQUET_REASSESSMENT; the server row's applied_event_id /
   // last_reassessed_event_id point at those events' ids.
-  const tq=await pullEventPages(()=>client.from('events').select('id,device_id,local_event_id').eq('incident_id', incidentId).in('type',['TOURNIQUET_APPLIED','TOURNIQUET_REASSESSMENT']).order('id'));
+  const tq=await pullEventPages(()=>client.from('events').select('id,device_id,local_event_id,actor_role,type,local_timestamp,reason:payload_json->>reason').eq('incident_id', incidentId).in('type',['TOURNIQUET_APPLIED','TOURNIQUET_REASSESSMENT','TOURNIQUET_RELEASED']).order('id'));
   let newKeys=false;
   (tq?.rows||[]).forEach(row=>{
     if(!row?.id || !row.device_id || !row.local_event_id) return;
-    const k=`${String(row.device_id).slice(0,120)}:${String(row.local_event_id).slice(0,120)}`;
+    const device=String(row.device_id).slice(0,120), leid=String(row.local_event_id).slice(0,120);
+    TQ_EVENT_META.set(row.id, {device, leid, role:row.actor_role||null, type:row.type, reason:row.reason||null, at:Date.parse(row.local_timestamp||'')});
+    const k=`${device}:${leid}`;
     if(MARCH_TQ_EVENT_KEYS.get(row.id)!==k){ MARCH_TQ_EVENT_KEYS.set(row.id, k); newKeys=true; }
   });
+  if(tq) pullOwnTourniquetUpdates(client, incidentId);
   const res=await pullEventPages(()=>client.from('events').select(REMOTE_MARCH_COLUMNS).eq('incident_id', incidentId).in('type',['PATIENT_CREATED','NOTE_ADDED']).not('payload_json->march_review','is',null).order('local_timestamp',{ascending:false}).order('id'));
   if(!res){ if(newKeys) refreshActiveScreenData(); return; }
   applyRemoteMarchReviews(res.rows, {partial:!res.complete, incidentId, newKeys});
+}
+// ── WP-46: the phone that recorded a tourniquet follows what other phones did to it ──
+// applyServerTourniquets skips casualties this phone created (their local record wins), so another
+// phone's check, limb correction, conversion or typo-cancel never reached it. Here each of this
+// phone's own tourniquets is matched to its server row by its TOURNIQUET_APPLIED event and follows
+// actions by OTHER devices. Owner 2026-11-26: a conversion (or a typo-cancel) elsewhere alerts here
+// and then cancels every alarm that tourniquet caused. A casualty with a local change still waiting
+// in the outbox is left alone until it is pushed.
+const OWN_TQ_COLUMNS='id,patient_id,limb,applied_at,is_active,tourniquet_status,applied_event_id,released_event_id,released_at,last_reassessed_event_id';
+async function pullOwnTourniquetUpdates(client, incidentId){
+  let r;
+  const readAt=Date.now();
+  try{ r=await client.from('tourniquets').select(OWN_TQ_COLUMNS).eq('incident_id', incidentId).limit(2000); }
+  catch(e){ return; }
+  if(r.error || !Array.isArray(r.data)) return;
+  applyOwnTourniquetUpdates(r.data, incidentId, readAt);
+  const active=new Set(r.data.filter(x=>x?.is_active!==false).map(x=>x.id));
+  if(!ownReleasedTourniquets(r.data, incidentId).some(x=>active.has(x.row.id))) return;
+  let a;
+  try{ a=await client.from('watchdog_alerts').select('id,patient_id,alert_type,payload_json').eq('incident_id', incidentId).eq('alert_type', TQ_RELEASE_REFUSED).is('resolved_at', null).limit(200); }
+  catch(e){ return; }
+  if(!a.error && Array.isArray(a.data)) applyRefusedTourniquetReleases(a.data, r.data, incidentId);
+}
+// This phone's own tourniquets that it converted or cancelled itself, with their server rows.
+function ownReleasedTourniquets(rows, incidentId){
+  const me=getDeviceId();
+  const site=incidentId ? INCIDENT_ID_TO_SITE[incidentId] : null;
+  const byKey=new Map();
+  rows.forEach(row=>{ const m=row?.applied_event_id && TQ_EVENT_META.get(row.applied_event_id); if(m) byKey.set(`${m.device}:${m.leid}`, row); });
+  const out=[];
+  patients.forEach(p=>{
+    if(p.sourcedFromRemote || (site && p.siteId && p.siteId!==site)) return;
+    ensureTourniquetArray(p).forEach(tq=>{
+      if(tq.source==='server' || tq.remoteRelease || !tq.appliedLocalEventId || !['converted','removed_error'].includes(tq.status)) return;
+      const row=byKey.get(`${tq.appliedDeviceId||me}:${tq.appliedLocalEventId}`);
+      if(row) out.push({p, tq, row});
+    });
+  });
+  return out;
+}
+// The server kept a release in the log but did not release the tourniquet (database/100): it is
+// active and alarming on every other phone, so it goes back to active here too, with a notice.
+function applyRefusedTourniquetReleases(alerts, rows, incidentId){
+  const me=getDeviceId(), pending=patientsWithPendingLocalEdits(), notices=[];
+  ownReleasedTourniquets(rows, incidentId).forEach(({p, tq, row})=>{
+    if(row.is_active===false || pending.has(p.id)) return;
+    const a=alerts.find(x=>x?.payload_json?.tourniquet_id===row.id && TQ_EVENT_META.get(x.payload_json.event_id)?.device===me);
+    if(!a) return;
+    tq.status=tq.effectiveness==='bleeding_continues'?'ineffective':'active';
+    tq.convertedAt=null; tq.convertedByRole=null; tq.removedErrorAt=null;
+    const text=`השרת לא אישר את שחרור החסם (${tq.limbLabel||tourniquetLimbMeta(tq.limb).label}) של ${p.visualId||p.id}: ${tourniquetRefusalText(a.payload_json.refusal)} · החסם מסומן פעיל וההתראות שלו ממשיכות`;
+    p.events=p.events||[];
+    p.events.unshift({type:'TOURNIQUET_RELEASE_REFUSED', time:nowT(), detail:text, warn:true});
+    syncLegacyTourniquetAlias(p);
+    notices.push(text);
+  });
+  if(notices.length){ saveDemoState(); renderTourniquetTimeAlert(); refreshActiveScreenData(); }
+  notices.forEach(tourniquetRemoteNotice);
+}
+const TQ_REFUSAL_TEXT={TOURNIQUET_RELEASE_ROLE:'התפקיד לא מורשה לשחרר חסם', TOURNIQUET_CONVERSION_PAST_LIMIT:'עבר זמן ההמרה המותר לתפקיד', TOURNIQUET_TIME_UNKNOWN:'שעת ההנחה לא ידועה', TOURNIQUET_CANCEL_WINDOW_PASSED:'עברו 10 דק׳ מהרישום', TOURNIQUET_CLOCK_BEHIND:'שעון הטלפון מאחר'};
+function tourniquetRefusalText(code){ return Object.prototype.hasOwnProperty.call(TQ_REFUSAL_TEXT, code) ? TQ_REFUSAL_TEXT[code] : 'מגבלת שרת'; }
+function tqRoleLabel(role){ return (typeof ROLE_LABELS!=='undefined' && ROLE_LABELS[SERVER_ROLE_TO_CLIENT_ROLE[role]||role]) || role || 'טלפון אחר'; }
+// Stays until "הבנתי" is tapped (owner: alert about it), one line per tourniquet, newest on top.
+function tourniquetRemoteNotice(text){
+  let box=document.getElementById('tq-remote-notice');
+  if(!box){
+    box=document.createElement('div');
+    box.id='tq-remote-notice';
+    box.setAttribute('role','alert');
+    box.style.cssText='position:fixed;top:12px;left:12px;right:12px;z-index:620;display:flex;flex-direction:column;gap:8px';
+    document.body.appendChild(box);
+  }
+  const row=document.createElement('div');
+  row.className='tq-remote-notice-row';
+  row.style.cssText='background:var(--card,#1c1c1e);border:2px solid var(--orange);border-radius:12px;padding:12px;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,0.35)';
+  const msg=document.createElement('div');
+  msg.style.cssText='flex:1;font-size:14px;font-weight:800;line-height:1.4;color:var(--text)';
+  msg.textContent=text;
+  const ok=document.createElement('button');
+  ok.textContent='הבנתי';
+  ok.style.cssText='min-height:44px;min-width:72px;border-radius:10px;border:none;background:var(--orange);color:#000;font-weight:900';
+  ok.onclick=()=>{ row.remove(); if(!box.children.length) box.remove(); };
+  row.append(msg, ok);
+  box.prepend(row);
+  try{ navigator.vibrate?.([200,100,200]); }catch(e){}
+}
+function remoteReleaseText(p, limb, rel){
+  return rel.reason==='entry_cancelled'
+    ? `רישום החסם (${limb}) של ${p.visualId||p.id} בוטל כטעות הקלדה בטלפון אחר (${tqRoleLabel(rel.role)}) · כל ההתראות שלו בוטלו`
+    : `החסם (${limb}) של ${p.visualId||p.id} הומר ללחץ ישיר בטלפון אחר (${tqRoleLabel(rel.role)}) · כל ההתראות שלו בוטלו`;
+}
+// "Limb not documented" closes when no active tourniquet is left without a limb, whoever fixed it.
+function clearTourniquetLimbDebt(p){
+  if(!activeTourniquets(p).some(x=>tourniquetLimbKey(x.limb)==='unknown')) p.assessmentDebt=(p.assessmentDebt||[]).filter(x=>x!=='tourniquet_limb_missing' && x!=='tourniquet_limb');
+}
+function applyOwnTourniquetUpdates(rows, incidentId, readAt=null){
+  const me=getDeviceId();
+  const site=incidentId ? INCIDENT_ID_TO_SITE[incidentId] : null;
+  const pending=patientsWithPendingLocalEdits(readAt);
+  const byKey=new Map();
+  rows.forEach(row=>{ const m=row?.applied_event_id && TQ_EVENT_META.get(row.applied_event_id); if(m) byKey.set(`${m.device}:${m.leid}`, row); });
+  const notices=[];
+  let changed=false;
+  // A tourniquet this phone recorded on a casualty another phone opened: the server rows already drive
+  // it here (applyServerTourniquets), so only the notice is missing. Said once, if it was seen active.
+  rows.forEach(row=>{
+    if(TQ_EVENT_META.get(row?.applied_event_id)?.device!==me) return;
+    const p=patients.find(x=>x.id===row.patient_id);
+    if(!p?.sourcedFromRemote || (site && p.siteId && p.siteId!==site)) return;
+    const seen=Array.isArray(p.ownTqSeenActive)?p.ownTqSeenActive:[]; // kept on the casualty, so a reload does not lose the notice
+    if(row.is_active!==false){ if(!seen.includes(row.id)){ p.ownTqSeenActive=[...seen, row.id]; changed=true; } return; }
+    const rel=TQ_EVENT_META.get(row.released_event_id);
+    if(!rel || !seen.includes(row.id)) return;
+    p.ownTqSeenActive=seen.filter(x=>x!==row.id); changed=true;
+    if(rel.device===me) return;
+    notices.push(remoteReleaseText(p, tourniquetLimbMeta(row.limb).label, rel));
+  });
+  for(const p of patients){
+    if(p.sourcedFromRemote || pending.has(p.id)) continue;
+    if(site && p.siteId && p.siteId!==site) continue;
+    for(const tq of ensureTourniquetArray(p)){
+      if(tq.source==='server' || !tq.appliedLocalEventId || !['active','ineffective'].includes(tq.status)) continue;
+      const row=byKey.get(`${tq.appliedDeviceId||me}:${tq.appliedLocalEventId}`);
+      if(!row) continue;
+      const limb=()=>tq.limbLabel||tourniquetLimbMeta(tq.limb).label;
+      const who=id=>{ const m=id && TQ_EVENT_META.get(id); return m && m.device!==me ? m : null; };
+      // Released on another phone: converted to direct pressure, or cancelled as a typo.
+      const rel=row.is_active===false ? who(row.released_event_id) : null;
+      if(rel){
+        const cancelled=rel.reason==='entry_cancelled';
+        const at=Date.parse(row.released_at||'')||Date.now();
+        tq.status=cancelled?'removed_error':'converted';
+        if(cancelled) tq.removedErrorAt=at; else { tq.convertedAt=at; tq.convertedByRole=rel.role; }
+        tq.remoteRelease={role:rel.role, reason:rel.reason, at};
+        tq.timeAlertOpen=null; tq.timeAlertSnooze=null; // every alarm this tourniquet caused
+        clearTourniquetLimbDebt(p);
+        const text=remoteReleaseText(p, limb(), rel);
+        p.events=p.events||[];
+        p.events.unshift({type:cancelled?'TOURNIQUET_ENTRY_CANCELLED':'TOURNIQUET_CONVERTED', time:nowT(), detail:text, warn:!cancelled});
+        notices.push(text);
+        changed=true;
+        continue;
+      }
+      // A check from another phone ("דימום נשלט" / "bleeding continues").
+      // Only once its event is known (the rows are read after the events): else the next pull takes it.
+      if(row.last_reassessed_event_id && row.last_reassessed_event_id!==tq.lastCheckEventId && TQ_EVENT_META.has(row.last_reassessed_event_id)){
+        const chk=who(row.last_reassessed_event_id);
+        tq.lastCheckEventId=row.last_reassessed_event_id;
+        if(chk){
+          let eff=row.tourniquet_status==='bleeding_continues'?'bleeding_continues':row.tourniquet_status==='effective'?'effective':null;
+          // This phone's own "bleeding continues" stands until it is checked again here (owner, 2026-11).
+          const own=isOwnBleedingCheck(tq);
+          if(eff==='bleeding_continues') tq.checkConflict=null; // the phones agree again
+          if(own && eff==='effective'){
+            const text=noteTourniquetCheckConflict(p, tq, row.last_reassessed_event_id, chk);
+            if(text) notices.push(text);
+            eff=null;
+          }
+          // The server keeps the last check pushed, not the last made: an older one, sent late by an
+          // offline phone, does not replace a newer check made here. "Bleeding continues" is dropped
+          // only when it is older by more than two phone clocks can differ (5 minutes).
+          const olderBy=(tq.effectivenessUpdatedAt||0)-chk.at;
+          if(olderBy>(eff==='bleeding_continues'?5*60000:0)) eff=null;
+          if(eff){
+            tq.effectiveness=eff;
+            tq.effectivenessUpdatedAt=Number.isFinite(chk.at)?chk.at:Date.now();
+            tq.status=eff==='bleeding_continues'?'ineffective':'active';
+            tq.bleedEventKey=eff==='bleeding_continues'?`${chk.device}:${chk.leid}`:null;
+            tq.bleedingHere=own ? (tq.bleedingHere||Date.now()) : null; // own here means both say bleeding
+            tq.checkConflict=null;
+            refreshHemorrhageControl(p, tq); // as a check made here: the bleeding alert follows it
+            const text=eff==='bleeding_continues'
+              ? `דימום ממשיך בחסם (${limb()}) של ${p.visualId||p.id} · נבדק בטלפון אחר (${tqRoleLabel(chk.role)})`
+              : `החסם (${limb()}) של ${p.visualId||p.id} נבדק בטלפון אחר (${tqRoleLabel(chk.role)}) · דימום נשלט`;
+            p.events=p.events||[];
+            p.events.unshift({type:'TOURNIQUET_REASSESSMENT', time:nowT(), detail:text, warn:eff==='bleeding_continues'});
+            if(eff==='bleeding_continues') notices.push(text);
+          }
+        }
+        changed=true;
+      }
+      // A limb recorded or corrected on another phone (the server row moved to it).
+      // Not within a minute of a fix made here: a read that started before it still has the old limb.
+      if(row.limb && tq.serverLimb && row.limb!==tq.serverLimb && Date.now()-(tq.limbSetAt||0)>60000){
+        const meta=tourniquetLimbMeta(row.limb);
+        tq.limb=meta.key; tq.limbLabel=meta.label; tq.side=meta.side; tq.bodyPart=meta.bodyPart; tq.serverLimb=String(row.limb);
+        clearTourniquetLimbDebt(p);
+        p.events=p.events||[];
+        p.events.unshift({type:'TOURNIQUET_LIMB_RECORDED', time:nowT(), detail:`${tq.id} · חסם: ${meta.label} (תוקן בטלפון אחר)`, warn:false});
+        changed=true;
+      }
+    }
+    if(changed) syncLegacyTourniquetAlias(p);
+  }
+  if(changed){ saveDemoState(); renderTourniquetTimeAlert(); refreshActiveScreenData(); }
+  notices.forEach(tourniquetRemoteNotice);
 }
 const MARCH_SEEN_MAX_SOURCES=50;
 function sanitizeMarchSeen(raw){
@@ -20393,8 +20754,9 @@ function applyRemoteMarchReviews(rows, opts={}){
     if(!Number.isFinite(at)) return;
     const review={};
     MARCH_PAWS_SECTIONS.forEach(sec=>{ if(Object.prototype.hasOwnProperty.call(mr, sec.id) && ['treated','effective','clear'].includes(mr[sec.id])) review[sec.id]=mr[sec.id]; });
-    const tq=Array.isArray(row.march_tq) ? row.march_tq.filter(k=>typeof k==='string' && k && k.length<=260).slice(0,20) : [];
-    (byPatient[row.patient_id]||(byPatient[row.patient_id]=[])).push({at, review, source:String(row.device_id||''), seen:sanitizeMarchSeen(row.march_seen), tq, id:String(row.id||'')});
+    const keys=v=>Array.isArray(v) ? v.filter(k=>typeof k==='string' && k && k.length<=260).slice(0,20) : [];
+    const tq=keys(row.march_tq), tqCancelled=keys(row.march_tq_cancelled);
+    (byPatient[row.patient_id]||(byPatient[row.patient_id]=[])).push({at, review, source:String(row.device_id||''), seen:sanitizeMarchSeen(row.march_seen), tq, tqCancelled, id:String(row.id||'')});
   });
   // Only this incident's casualties (as applyServerTourniquets).
   const site=opts.incidentId ? INCIDENT_ID_TO_SITE[opts.incidentId] : null;
@@ -20485,7 +20847,14 @@ function applyRemoteVitals(rows){
 // the vitals are not overdue here and this phone has no newer vitals than the server's. Command and
 // the medic see them (owner decision 2026-10-22), marked as from the server.
 const serverWatchdogAlertsByIncident={};
-const SERVER_WATCHDOG_TYPES=['TOURNIQUET_TIME_NOTICE','TOURNIQUET_TIME_WARNING','TOURNIQUET_TIME_DECISION','TOURNIQUET_TIME_CRITICAL','VITALS_OVERDUE'];
+// A release the server logged but did not apply (database/100): that tourniquet is still active.
+const TQ_RELEASE_REFUSED='TOURNIQUET_RELEASE_REFUSED';
+// The minute watchdog's alerts, and a refused release (written by the tourniquet projection).
+function isServerAlertRow(a){
+  return !!a && !!a.patient_id && SERVER_WATCHDOG_TYPES.includes(a.alert_type)
+    && a.payload_json?.source===(a.alert_type===TQ_RELEASE_REFUSED ? 'server_projection' : 'server_watchdog');
+}
+const SERVER_WATCHDOG_TYPES=['TOURNIQUET_RELEASE_REFUSED','TOURNIQUET_TIME_NOTICE','TOURNIQUET_TIME_WARNING','TOURNIQUET_TIME_DECISION','TOURNIQUET_TIME_CRITICAL','VITALS_OVERDUE'];
 async function pullServerWatchdogAlerts(incidentId){
   if(!currentUser) return;
   const client=getSupabaseClient();
@@ -20494,7 +20863,7 @@ async function pullServerWatchdogAlerts(incidentId){
   try{ r=await client.from('watchdog_alerts').select('id,patient_id,alert_type,severity,triggered_at,payload_json').eq('incident_id', incidentId).is('resolved_at', null).in('alert_type', SERVER_WATCHDOG_TYPES).limit(500); }
   catch(e){ return; }
   if(r.error || !Array.isArray(r.data)) return;
-  const rows=r.data.filter(a=>a && a.patient_id && SERVER_WATCHDOG_TYPES.includes(a.alert_type) && a.payload_json?.source==='server_watchdog');
+  const rows=r.data.filter(isServerAlertRow);
   const before=JSON.stringify(serverWatchdogAlertsByIncident[incidentId]||[]);
   serverWatchdogAlertsByIncident[incidentId]=rows;
   if(JSON.stringify(rows)!==before) refreshActiveScreenData();
@@ -20521,6 +20890,11 @@ function serverWatchdogAlertObjects(pts=patients, nowMs=Date.now(), rows=Object.
       const baseline=Date.parse(payload.baseline_at||'');
       if(Number.isFinite(baseline) && (p.lastVitalsAt||0)>baseline) return;
       out.push({...base, id:`server-vitals-${a.id}`, type:'SERVER_VITALS_OVERDUE', severity, category:'data', title:`${p.visualId||p.id} — מדדים באיחור (שרת)`, detail:`לפי השרת${minutes!=null?` · ${minutes} דק׳ מאז מדדים`:''}`});
+      return;
+    }
+    if(a.alert_type===TQ_RELEASE_REFUSED){
+      const at=sanitizeRemoteText(payload.limb, 30);
+      out.push({...base, id:`server-tq-refused-${a.id}`, type:'SERVER_TOURNIQUET_RELEASE_REFUSED', severity:'critical', category:'urgent', title:`${p.visualId||p.id} — שחרור חסם לא אושר (שרת)`, detail:`${at?tourniquetLimbMeta(at).label+' · ':''}${tourniquetRefusalText(payload.refusal)} · החסם עדיין פעיל`});
       return;
     }
     const rank=SERVER_TQ_LEVEL_RANK[a.alert_type];
