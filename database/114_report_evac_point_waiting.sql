@@ -11,7 +11,7 @@
 --      (counted, never given an invented duration). Black / deceased casualties are counted apart and
 --      never timed (owner 2026-11-19: no waiting alert for black). Patients who arrived at an
 --      ambulance (109, transit_destination) never waited at the נאפ״ל: one count of their own
---      (owner 2026-12-27).
+--      (owner 2026-12-27). Limit: one marked at the נאפ״ל and later at an ambulance counts only there.
 --   2. app.build_incident_aar(): the live body (092, read live 2026-12-27, only its indentation
 --      differs) plus one key, evac_point, and the rescue part's "at the נאפ״ל at the close" leaves out
 --      patients at an ambulance.
