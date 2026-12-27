@@ -42,9 +42,10 @@ for (const rel of files) {
   assert(sweep.includes('M — דימום מסכן חיים'), `${rel}: hemorrhage block title missing`);
   assert(sweep.includes('עקיפה ידנית / פירוט מיון'), `${rel}: override controls must be collapsed behind details`);
   assert(sweep.includes('פציעות / מיקום בגוף / הערכה מורחבת'), `${rel}: body map/extended assessment collapsed section missing`);
-  assert(sweep.includes('grid-template-columns:65fr 35fr'), `${rel}: sticky next/finish layout must be 65/35`);
-  assert(sweep.includes('style="background:var(--green);font-size:18px;min-height:64px">פצוע הבא'), `${rel}: next casualty must be dominant`);
-  assert(sweep.includes('btn-secondary') && sweep.includes('סיים סריקה'), `${rel}: finish sweep must remain visible but secondary`);
+  // owner 2026-12-24: one red next button on the card, dominant; the finish button lives only in the bottom bar.
+  assert(sweep.includes('style="background:var(--red);font-size:18px;min-height:64px">שמור ועבור לפצוע הבא באזור'), `${rel}: next casualty must be dominant and red`);
+  assert(!sweep.includes('completeMstartSweep()'), `${rel}: no finish button inside the sweep card`);
+  assert(html.includes('id="sweep-finish-btn" onclick="confirmFinishSweep()"') && html.includes('>סיימתי סריקת MSTART באזור הזה</button>'), `${rel}: the one finish button asks for confirmation and keeps its name`);
   assert(!sweep.includes("${btn('breathing','unsure'"), `${rel}: visible breathing unsure button remains`);
   assert(!sweep.includes("setBreathingAfterAirway('unsure')"), `${rel}: visible after-airway unsure button remains`);
   assert(!sweep.includes("${btn('trapped','unknown'"), `${rel}: visible trapped unknown button remains`);
@@ -52,10 +53,8 @@ for (const rel of files) {
   assert(html.includes("p.mstart.breathing='assumed_yes'"), `${rel}: AVPU A/V should use assumed breathing, not overwrite yes`);
   assert(html.includes("p.mstart.breathing==='no'") && html.includes('סתירה: AVPU'), `${rel}: AVPU vs breathing=no contradiction warning missing`);
 
-  // Since 2026-10-23 the FAB is positioned in CSS from the bottom bar's height, not a fixed 148px.
-  assert(html.includes('.same-zone-fab{position:fixed;') && html.includes('bottom:calc(var(--bottom-bar-h) + 12px') && html.includes("fab.textContent='+ פצוע | אותו אזור'"), `${rel}: same-zone FAB must sit above sticky actions with fixed label`);
-  // Since 2026-10-23 the FAB is the sweep screen's one add-casualty button for any role running the sweep.
-  assert(html.includes("if(activeScreenId()!=='sweep') return;"), `${rel}: same-zone FAB must be sweep scoped`);
+  // owner 2026-12-24: the floating same-zone button was removed (it covered the next/finish buttons).
+  assert(!html.includes('.same-zone-fab{') && !html.includes('+ פצוע | אותו אזור'), `${rel}: no floating same-zone button`);
   assert(!tqWithLimb.includes('reconcileSupplySource'), `${rel}: recordSweepTourniquetWithLimb must not double-count tourniquet supply`);
 
   // V2.99.35 appended the pre-evacuation board after the CC board; the CC board still leads.

@@ -36,7 +36,7 @@ for (const rel of files) {
   assert(html.includes('onclick="startGuidedTour()"'), `${rel}: guided tour button must exist`);
   assert(html.includes('const GUIDED_TOUR_STEPS = ['), `${rel}: guided tour steps must exist`);
   assert(html.includes('id="guided-tour-card"'), `${rel}: guided tour card must exist`);
-  assert(/function startGuidedTour\(\)\{\s*if\(_demoSandbox\)/.test(html), `${rel}: the tour must not start inside the sandboxed demo`);
+  assert(/function startGuidedTour\([^)]*\)\{\s*if\(_demoSandbox\)/.test(html), `${rel}: the tour must not start inside the sandboxed demo`);
 
   console.log(`${rel}: Demo V2.9925 sandboxed briefing + guided tour smoke passed`);
 }
