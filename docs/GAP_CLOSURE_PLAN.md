@@ -368,7 +368,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 7. WP-32 and WP-34 to WP-37 any time.
 8. WP-38 after WP-19 (owner 2026-11-18); WP-24 touches the same flow.
 9. WP-43 to WP-45 (onboarding, added 2026-11-24): WP-43 done (V2.99.94, #165), WP-44 done on its engine (V2.99.102), WP-45 any time. WP-47 (added 2026-11-28, RPC recommends closing, RCC confirms) is a server change and goes through `c5-db-change`. They touch `index.html` only; no SQL.
-10. WP-49 (command scope, added 2026-11-27): decided 2026-12-27; `database/112` and `113` written and tested locally, waiting for the owner's approval to apply.
+10. WP-49 (command scope, added 2026-11-27): decided 2026-12-27; `database/112` applied live 2026-12-27; `113` written and tested locally, applied after the drill once the owner approves it.
 
 | Round 2 WP | Title | Priority | Needs from the owner first |
 | --- | --- | --- | --- |
@@ -401,7 +401,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-44 | Guided tour for RPC and RCC | P3 | Hebrew text review |
 | WP-45 | One short intro per role (what / why / don't skip) | P3 | `enroute` strip, the 10 intros |
 | WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
-| WP-49 | Command scope: the medical CC covers every site, an RCC only his company's | P2 | approve `112` / `113` before applying |
+| WP-49 | Command scope: the medical CC covers every site, an RCC only his company's | P2 | approve `113` before applying (after the drill) |
 
 ---
 
@@ -987,11 +987,13 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 2. **The RCC read triage colours and tourniquets in stored reports.** Fixed by `database/105` (live).
 3. **A merge across companies.** The duplicate's company lost the casualties, and its late offline records were refused. Decision: it keeps read-only access, as after a handover, and late records are accepted. `database/113` gives it a `former` link per merge on the merged site, also when it was already reinforcing that site (the CC can end them). Its people already on the site stay full members and are not asked for a relief; `incident_unit_links.merged_from` marks the link so that a later merge does not read it as a company that left. A target with no company takes the duplicate's. Merges made before `113` are not changed.
 
-**To apply (after the owner's approval, outside a drill).** `112`, then `113`, then the rolled-back `scripts/rls_test_112_113_company_scope.sql` and `scripts/rls_test_096_unit_handover.sql` on the live project; want 0 failures in both.
+**Applied live 2026-12-27: `112`** (owner approved it that day). Rolled-back check with real accounts on a closed site with no company: refused for the RCC and the physician, allowed for the CC, chamal and admin; a PC is refused too, as before. The open-site and draft cases ran only in the local test. All 10 live incidents still have no company, so each one now waits for the CC, chamal or admin if it needs one.
+
+**To apply (after the drill and the owner's approval).** `113`, then the rolled-back `scripts/rls_test_112_113_company_scope.sql` and `scripts/rls_test_096_unit_handover.sql` on the live project; want 0 failures in both.
 
 **Known limits.** The CC's panel still words a merge link as a handover until the client uses `merged_from` (`get_incident_unit_links` returns it). A merge of two platoons of one company leaves the duplicate's RPC without access, as before. So does a chain: once the site becomes his company's again under another platoon, he loses what an earlier merge gave him. A merge into a site with no company from a company that is no longer active gives that company nothing.
 
-**Owner to confirm.** The PC, RCC and RPC who are members of the duplicate (whoever opened it is) stay full members of the merged site, because they may still be working there. After a handover the RCC and RPC become read-only at once.
+**Confirmed by the owner, 2026-12-27.** The PC, RCC and RPC who are members of the duplicate (whoever opened it is) stay full members of the merged site, because they may still be working there. After a handover the RCC and RPC become read-only at once.
 
 **Not in scope.** Several medical companies (more than one cc). If that ever comes, CC scope for viewing, relief, handover and merge becomes its own WP.
 
@@ -1071,7 +1073,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 | WP-46 Act on another phone's tourniquet | P1 | Done in this PR (V2.99.115), no SQL; two-phone check with WP-21 | #179 | owner 2026-11-26: convert elsewhere -> alert, then cancel all its alarms |
 | WP-48 MSTART black only after airway | P1 | Done: client #172 (V2.99.106); `database/103` applied live 2026-12-11 (owner approved; verified rolled back, no new advisor finding); `database/104` applied live 2026-12-12 (same checks); `sync-log` v23 (accepts `PATIENT_AGE_RECORDED`) deployed 2026-12-24 (owner approved) | #172 | owner 2026-11-28/29 and 2026-12-10: breathing + no pulse is red; rate 0 without airway opening is red; every black path 2/2; children JumpSTART bands 15-45 (suggestion, warnings, quick buttons, rising-rate flag, evacuation order, chart), no rescue breaths, JumpSTART AVPU not used; sweep asks the age (the form's slider is an age estimated from appearance, "גיל משוער לפי מראה", owner 2026-12-12); rising breathing rate by age (PALS 2015); adult breathing below 10 at risk (was 8). |
-| WP-49 CC / RCC command scope | P2 | SQL written (`database/112`, `113`), not applied: the owner approves first. Local: `rls_test_112_113_company_scope.sql` 54/54, `rls_test_096_unit_handover.sql` 0 failures with both | #168 | owner 2026-11-27: one medical CC over every site; an RCC only his company's. Owner 2026-12-27: only CC, chamal or admin give a company to a site that has none, closed sites too; a merged duplicate's company keeps read-only access. No client change |
+| WP-49 CC / RCC command scope | P2 | `database/112` applied live 2026-12-27; `113` written, not applied (after the drill, the owner approves first). Local: `rls_test_112_113_company_scope.sql` 54/54, `rls_test_096_unit_handover.sql` 0 failures with both | #168 | owner 2026-11-27: one medical CC over every site; an RCC only his company's. Owner 2026-12-27: only CC, chamal or admin give a company to a site that has none, closed sites too; a merged duplicate's company keeps read-only access. No client change |
 
 ## Revisions after #73 (2026-10-19)
 
