@@ -11,6 +11,7 @@
 // - signed in: the table comes from get_rescue_patient_board() per incident and
 //   incident_site_authority, never the patients table; evac_point_arrived_at (database/085) tells
 //   "arrived" from "on the way", and a server without it gives "בפינוי לנאפ״ל"
+// - "חשד לנפטר" (database/116): marked, last, counted apart, extracted without a medic; corrected triage undoes it
 // It proves client behavior only; database/085 itself is exercised against real Postgres.
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
@@ -74,6 +75,10 @@ function handle(server, req) {
     const p = req.params || {};
     if (req.name === 'list_open_incidents') return { data: clone(server.incidents), error: null };
     if (req.name === 'get_rescue_patient_board') return { data: clone(server.boards[p.p_incident_id] || []), error: null };
+    if (req.name === 'get_rescue_suspected_dead') {
+      if (!server.dead) return { data: null, error: { message: 'function public.get_rescue_suspected_dead(uuid) does not exist' } };
+      return { data: (server.dead[p.p_incident_id] || []).map((id) => ({ id })), error: null };
+    }
     if (req.name === 'get_rescue_entrapment_starts') {
       if (!server.entrapment) return { data: null, error: { message: 'function public.get_rescue_entrapment_starts(uuid) does not exist' } };
       return { data: clone(server.entrapment[p.p_incident_id] || []), error: null };
@@ -361,6 +366,87 @@ async function checkDemo(browser, rel, file) {
   await context.close();
 }
 
+// "חשד לנפטר" for the RPC and the RCC (database/116, owner 2026-12-27): P002-AA is marked dead and
+// trapped for 90 minutes, P001-AA is alive and trapped as long.
+async function checkSuspectedDead(browser, rel, file, user) {
+  const where = `${rel} ${user} suspected dead`;
+  SERVER = newServer();
+  SERVER.authority[0].official_t0 = new Date(Date.now() - 90 * 60000).toISOString();
+  Object.assign(SERVER.boards[INC1][1], { evac_state: 'on_site', access_status: 'trapped', trap_status: 'trapped', is_trapped: true, was_trapped: true });
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  await context.exposeBinding('__fakeServer', (_source, req) => handle(SERVER, req));
+  const { page, errors } = await openPhone(context, file);
+  await login(page, user);
+  await page.waitForFunction((id) => !!document.querySelector(`[data-rcc-incident-row="${id}"]`), INC1, { timeout: 5000 });
+  const cells = () => page.evaluate((id) => [...document.querySelectorAll(`[data-rcc-incident-row="${id}"] td`)].map((td) => td.textContent.trim()).join(), INC1);
+  const refresh = async () => { await page.evaluate(async (id) => { await refreshOpenIncidents(); if (activeIncident) { await pullProjectedPatientState(id); renderRoleDashboard(activeRoleDashboard); } }, INC1); await page.waitForTimeout(250); };
+  // Before 116 is applied: no mark, counted as "not urgent" as before.
+  assert((await cells()) === '1,1,0,0,0,1,3', `${where}: without database/116 nothing changes (got ${await cells()})`);
+  SERVER.dead = { [INC1]: [pid(2)] };
+  await refresh();
+  assert((await cells()) === '1,0,0,0,1,0,1,3', `${where}: the dead leave the trapped columns and the row still adds up (got ${await cells()})`);
+  const strip = await page.evaluate(() => document.querySelector('.cmd-strip-counts').innerText.replace(/\s+/g, ' '));
+  assert(strip.includes('1 לכודים חיים') && strip.includes('1 חשד לנפטר'), `${where}: strip (got ${strip})`);
+  const fit = await page.evaluate(() => { const t = document.querySelector('[data-rcc-incidents-table]'); return { table: t.scrollWidth, box: t.parentElement.clientWidth, page: document.documentElement.scrollWidth, win: innerWidth,
+    cut: [...t.querySelectorAll('th,td')].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent.trim()) }; });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-overview.png` });
+  assert(fit.table <= fit.box + 1 && fit.page <= fit.win && !fit.cut.length, `${where}: the table fits a 375 px phone (got ${JSON.stringify(fit)})`);
+  noTriage(await bodyText(page), `${where} overview`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-overview.png` });
+  await page.click(`[data-rcc-incident-row="${INC1}"]`);
+  await page.waitForFunction((id) => activeIncident?.id === id && !!document.querySelector('[data-rcc-incident-view]'), INC1, { timeout: 5000 });
+  await refresh();
+  const view = () => page.evaluate(() => [...document.querySelectorAll('[data-rescue-priority]')].map((r) => ({ prio: r.dataset.rescuePriority, text: r.innerText,
+    extract: !!r.querySelector('[data-rescue-extract]'), blocked: !!r.querySelector('[data-rescue-extract-blocked]') })));
+  let v = await view();
+  assert(v.length === 2 && v[1].prio === 'suspected_dead' && v[1].text.includes('חשד לנפטר') && v[1].text.includes('לא נדרש חובש') && !v[1].text.includes('לא דחוף'), `${where}: marked and last (got ${JSON.stringify(v)})`);
+  assert(v[1].extract && !v[1].blocked, `${where}: dead, trapped 90 min: rescue extracts without a medic (got ${JSON.stringify(v[1])})`);
+  assert(v[0].blocked && !v[0].extract, `${where}: alive, trapped 90 min: a medic is still required (got ${JSON.stringify(v[0])})`);
+  noTriage(await bodyText(page), `${where} incident`);
+  if (process.env.SHOT) await page.locator('[data-rescue-dead]').scrollIntoViewIfNeeded().then(() => page.screenshot({ path: `${process.env.SHOT}-incident.png` }));
+  // A living casualty the server has not ranked yet still comes before the dead.
+  const first = await page.evaluate(() => { const list = patients.filter((p) => Number.isFinite(p.rescueEvacOrder)); const extra = { id: 'new', triage: null, patientStatus: 'identified', vitals: {} };
+    return rescueSortedForEvac([...list, extra]).map((p) => p.id); });
+  assert(first.indexOf('new') < first.indexOf(pid(2)), `${where}: unranked living before the dead (got ${first})`);
+  // The mark is read only by the rescue roles: a medic's phone never treats it as death.
+  assert(await page.evaluate((id) => { const p = patients.find((x) => x.id === id), role = currentUser.role; currentUser.role = 'medic'; const dead = isDeceasedForEvac(p); currentUser.role = role; return !dead && isDeceasedForEvac(p); }, pid(2)), `${where}: only on rescue phones`);
+  // Corrected to red: the board says urgent, and the mark goes even if the marks could not be refreshed.
+  const dead = SERVER.dead; SERVER.dead = null; SERVER.boards[INC1][1].priority = 'urgent';
+  await refresh(); v = await view();
+  assert(v[1].prio === 'urgent' && v[1].blocked && !v[1].extract, `${where}: a corrected triage removes the mark and asks for a medic again (got ${JSON.stringify(v)})`);
+  // Corrected to yellow / green: the board stays "not urgent", the refreshed marks remove it.
+  SERVER.dead = { [INC1]: [] }; SERVER.boards[INC1][1].priority = 'not_urgent';
+  await refresh(); v = await view();
+  assert(v[1].prio === 'not_urgent' && v[1].blocked, `${where}: corrected to not urgent (got ${JSON.stringify(v)})`);
+  // The same correction while only the marks call fails: a fresh board never keeps an old mark.
+  SERVER.dead = dead; await refresh(); v = await view();
+  assert(v[1].prio === 'suspected_dead', `${where}: marked again (got ${JSON.stringify(v)})`);
+  SERVER.dead = null; await refresh(); v = await view();
+  assert(v[1].prio === 'not_urgent' && v[1].blocked && !v[1].extract, `${where}: a failed marks call drops the mark (got ${JSON.stringify(v)})`);
+  assert(await page.evaluate((id) => _rescueSuspectedDead[id].size === 0, INC1), `${where}: the overview drops it too`);
+  // Offline (the board fails too): the last answer stays.
+  SERVER.dead = dead; await refresh();
+  await page.evaluate(async (id) => { const c = { rpc: async () => ({ data: null, error: { message: 'offline' } }) }; await pullRescuePatientBoard(c, id); await fetchRescueSuspectedDead(c, id, false); }, INC1);
+  assert(await page.evaluate((a) => _rescueSuspectedDead[a[0]].has(a[1]), [INC1, pid(2)]), `${where}: offline keeps the last mark`);
+  // A black left on the phone (a role change) never beats a board row that says urgent.
+  assert(await page.evaluate((id) => { const p = patients.find((x) => x.id === id), keep = [p.triage, p.rescuePriority]; p.triage = 'black'; p.rescuePriority = 'urgent'; const r = isDeceasedForEvac(p); [p.triage, p.rescuePriority] = keep; return r === false; }, pid(2)), `${where}: the board beats a leftover black`);
+  // The triage is corrected while the confirmation is open: nothing is recorded, the destination is asked.
+  const race = await page.evaluate((id) => { const p = patients.find((x) => x.id === id), need = rescueExtractionNeedsMedic; openTransitDestinationSheet(id, 'rescue'); p.rescueSuspectedDead = false; rescueExtractionNeedsMedic = () => null;
+    document.querySelector('#transit-sheet [data-transit-choice="dead"]').click();
+    const out = { sent: getOutbox().filter((x) => x.type === 'PATIENT_EXTRACTED').length, trap: p.trapStatus, asks: !!document.querySelector('#transit-sheet [data-transit-choice="ambulance"]') };
+    closeTransitSheet(); p.rescueSuspectedDead = true; rescueExtractionNeedsMedic = need; return out; }, pid(2));
+  assert(race.sent === 0 && race.trap === 'trapped' && race.asks, `${where}: corrected under an open confirmation (got ${JSON.stringify(race)})`);
+  // "חולץ": one confirmation, no destination; only the access changes, no trip or clock starts.
+  await page.click(`[data-rescue-extract="${pid(2)}"]`);
+  assert((await page.locator('#transit-sheet [data-transit-choice]').count()) === 2 && (await page.locator('#transit-sheet').innerText()).includes('לא נדרש חובש'), `${where}: a plain confirmation`);
+  await page.click('#transit-sheet [data-transit-choice="dead"]');
+  const out = await page.evaluate((id) => { const p = patients.find((x) => x.id === id), e = getOutbox().filter((x) => x.type === 'PATIENT_EXTRACTED');
+    return { n: e.length, id: e[0]?.patient_id, pay: e[0]?.payload_json, trap: p.trapStatus, stage: rescueEvacStage(p), sent: p.evacSentAt ?? null, calls: getOutbox().filter((x) => x.type === 'MEDICAL_REINFORCEMENT_REQUESTED').length }; }, pid(2));
+  assert(out.n === 1 && out.id === pid(2) && out.pay.access_status === 'free' && !('next' in out.pay) && out.pay.suspected_dead === true && out.trap === 'not_trapped' && out.stage === 'on_site' && out.sent === null && out.calls === 0, `${where}: extraction (got ${JSON.stringify(out)})`);
+  assert(!errors.length, `${where}: page errors ${errors.join(' | ')}`);
+  await context.close();
+}
+
 async function checkSignedIn(browser, rel, file) {
   SERVER = newServer();
   const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
@@ -554,6 +640,8 @@ async function checkRpc(browser, rel, file) {
       const rel = path.relative(root, file);
       await checkDemo(browser, rel, file);
       await checkSignedIn(browser, rel, file);
+      await checkSuspectedDead(browser, rel, file, 'rcc@test');
+      await checkSuspectedDead(browser, rel, file, 'rpc@test');
       await checkEntrapmentStarts(browser, rel, file);
       await checkRpc(browser, rel, file);
       console.log(`${rel}: RCC panel browser test passed`);
