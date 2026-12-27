@@ -43,7 +43,8 @@ per-table mapping notes below):
     (merged events), medical_resource_requests, supply_requests,
     incident_pre_evacuations, incident_site_authority, external_reports,
     external_patient_links, aar_reports (the report stored on each close) and
-    device_heartbeats (database/111: every heartbeat the server received).
+    device_heartbeats (database/111: every heartbeat the server received
+    for the incident, and its people's in other incidents meanwhile).
     Display names are not copied; actor ids join to profiles.
   - Several tables have columns with no live equivalent (documented inline
     per table below) - those are left as their SQLite column's own default
@@ -55,10 +56,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -96,6 +99,12 @@ def fetch_table(table: str, service_key: str, incident_id: str | None, incident_
             break
         offset += PAGE_SIZE
     return rows
+
+
+def _instant(value: str) -> datetime:
+    """A PostgREST timestamp as an aware datetime (the fraction's length varies)."""
+    t = datetime.fromisoformat(re.sub(r"\.(\d+)", lambda m: "." + m.group(1)[:6].ljust(6, "0"), value.replace("Z", "+00:00")))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
 
 
 def b(value: Any) -> int | None:
@@ -275,12 +284,24 @@ def export_newer_tables(conn: sqlite3.Connection, incident_id: str, service_key:
         ])
 
     # device_heartbeats (database/111): every heartbeat the server received for this incident, in
-    # order. received_at is the server's time, device_time the phone's. A phone heartbeats every
-    # incident it has open, so this incident's rows already show whether each of its phones was
-    # reachable; a merged duplicate's rows stay under the duplicate. A server without 111 has no
-    # table: the export goes on without it.
+    # order, and the same people's heartbeats in other incidents while this one was open: a phone
+    # heartbeats only its active incident, so without those a medic who moved to another incident
+    # (or whose rows stayed under a merged duplicate) looks silent. received_at is the server's
+    # time, device_time the phone's. Relieved medics stop sending: exclude the time after a relief.
+    # A server without 111 has no table: the export goes on without it.
     try:
         beats = fetch_table("device_heartbeats", service_key, incident_id, order="id")
+        presence = fetch_table("device_presence", service_key, incident_id)
+        people = sorted({r["actor_id"] for r in [*beats, *presence]})
+        if people:
+            start = incidents[0]["opened_at"] if incidents else None
+            end = incidents[0]["closed_at"] if incidents else None
+            seen = {r["id"] for r in beats}
+            for r in fetch_table("device_heartbeats", service_key, "(" + ",".join(people) + ")", "actor_id", op="in", order="id"):
+                at = _instant(r["received_at"])
+                if r["id"] not in seen and (not start or at >= _instant(start)) and (not end or at <= _instant(end)):
+                    beats.append(r)
+            beats.sort(key=lambda r: r["id"])
     except RuntimeError as e:
         if "HTTP 404" not in str(e) and "PGRST205" not in str(e) and "42P01" not in str(e):
             raise

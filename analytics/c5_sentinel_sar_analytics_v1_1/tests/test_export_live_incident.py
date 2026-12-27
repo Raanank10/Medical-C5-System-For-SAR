@@ -168,6 +168,25 @@ class TestHeartbeatHistory:
         assert beat["device_id"] == "dev-1" and beat["device_time"] == "2026-01-01T00:00:00+00:00" and beat["received_at"]
         assert ("device_heartbeats", live_rows["incident_id"], "incident_id", "eq") in live_rows["fetches"]
 
+    def test_heartbeats_of_the_same_people_in_other_incidents(self, tmp_path, monkeypatch, live_rows):
+        """A phone heartbeats only its active incident: a medic who moved on is not silent."""
+        opened = live_rows["rows"]["incidents"][0]["opened_at"]
+        beat = dict(live_rows["rows"]["device_heartbeats"][0])
+        other = _uid()
+        elsewhere = [{**beat, "id": 5, "incident_id": other, "received_at": "2000-01-01T00:00:00.1+00:00"},  # before this incident
+                     {**beat, "id": 9, "incident_id": other, "received_at": "2100-01-01T00:00:00.123+00:00"}]
+        assert opened > "2000"
+        live_rows["rows"]["incidents"][0]["closed_at"] = None
+        def fake_fetch_table(table, service_key, incident_id, incident_column="incident_id", op="eq", order=None):
+            if table == "device_heartbeats" and incident_column == "actor_id":
+                assert op == "in" and beat["actor_id"] in incident_id
+                return [elsewhere[0], beat, elsewhere[1]]
+            return live_rows["rows"].get(table, [])
+        monkeypatch.setattr(export_mod, "fetch_table", fake_fetch_table)
+        out = tmp_path / "moved.db"
+        export_mod.export_incident(live_rows["incident_id"], out, "fake-key")
+        assert list(DB(out).query("select id from device_heartbeats order by id")["id"]) == [7, 9]
+
     def test_server_without_111_is_skipped(self, tmp_path, monkeypatch, live_rows):
         def fake_fetch_table(table, service_key, incident_id, incident_column="incident_id", op="eq", order=None):
             if table == "device_heartbeats":

@@ -4,6 +4,7 @@
 -- Every check prints "ok: ..." or stops with "FAIL: ...".
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role service_role nologin bypassrls; exception when duplicate_object then null; end $$;
 -- Supabase's default: every new public table is granted to anon and authenticated (111 revokes the writes)
 alter default privileges in schema public grant all on tables to anon, authenticated;
 create schema app;
@@ -57,6 +58,8 @@ reset role;
 select t_assert((select count(*) from device_heartbeats where device_id = 'dev-2') = 1, 'a signed-in phone''s heartbeat is recorded although it cannot write the table');
 
 -- RLS: admin reads, everyone else reads nothing, nobody signed in writes
+select t_assert(not has_table_privilege('anon','device_heartbeats','select') and not has_table_privilege('authenticated','device_heartbeats','insert,update,delete,truncate')
+  and has_table_privilege('service_role','device_heartbeats','select') and not has_sequence_privilege('authenticated','device_heartbeats_id_seq','usage'), 'grants: anon nothing, signed-in read only, the export reads');
 set role authenticated;
 set test.role = 'pc';
 select t_assert((select count(*) from device_heartbeats) = 0, 'RLS: pc reads no heartbeat history');
@@ -75,6 +78,17 @@ do $$ begin
 exception when insufficient_privilege then raise notice 'ok: a signed-in user cannot delete history';
 end $$;
 reset role;
+
+-- A merge or close holds the incident row: the heartbeat goes through at once, without a history row.
+create extension if not exists dblink;
+select dblink_connect('other', format('dbname=%s host=%s port=%s', current_database(), split_part(current_setting('unix_socket_directories'), ',', 1), current_setting('port')));
+select dblink_exec('other', 'begin');
+select * from dblink('other', $q$ select id from incidents where id = '00000000-0000-0000-0000-0000000000a1' for update $q$) as t(id uuid);
+create temp table t0 as select clock_timestamp() at;
+update device_presence set last_heartbeat_at = now() + interval '1 second' where device_id = 'dev-2';
+select t_assert((select clock_timestamp() - at < interval '0.9 seconds' from t0) and (select last_heartbeat_at > now() - interval '1 second' from device_presence where device_id = 'dev-2')
+  and (select count(*) from device_heartbeats where device_id = 'dev-2') = 1, 'incident row locked: heartbeat stored in under a second, only its history row is missing');
+select dblink_exec('other', 'rollback'); select dblink_disconnect('other');
 
 delete from incidents where id = '00000000-0000-0000-0000-0000000000a1';
 select t_assert((select count(*) from device_heartbeats) = 0, 'rows go with their incident (on delete cascade)');
