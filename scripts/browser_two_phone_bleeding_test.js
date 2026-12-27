@@ -268,6 +268,16 @@ async function main() {
     for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.eff === null && v.ask === 'unchecked', 'asked again after it was cancelled', v); }
     await answer(c, 'effective'); await push(c); await pull(a, b, c); for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled', 'one "yes" closes it everywhere (2)', v); }
 
+    // Closed by a new tourniquet that an old version then took off without a word: the card keeps its answers.
+    await place('left_leg', 'effective'); await push(a); await pull(a, b, c); await release(b, 'left_leg', 'convertTourniquetToDirectPressure'); await answer(b, 'bleeding_continues');
+    await b.evaluate((PID) => addTourniquetAfterConversion(PID, 'left_leg'), PID); await mark(b, 'effective'); await push(b);
+    for (const r of srv.rows) r.is_active = false;
+    await pull(a, b, c); await pull(a, b, c);
+    v = await c.evaluate((PID) => { openPatient(PID); const el = document.querySelector('[data-bleed-replaced="left_leg"]'); return { card: !!el, buttons: el ? el.querySelectorAll('[data-bleed-answer]').length : 0 }; }, PID);
+    is(v.card && v.buttons === 2, 'the "new tourniquet on another phone" card can be answered', v);
+    await answer(c, 'bleeding_continues'); v = await on(c, 'left_leg'); is(v.ask === 'bleeding', 'bleeding reported from it', v);
+    await answer(c, 'effective'); await push(c); await pull(a, b, c); v = await on(a, 'left_leg'); is(v.ask === 'controlled', 'and closed', v);
+
     // 6h. "Bleeding continues" tapped on a tourniquet converted elsewhere meanwhile answers the question.
     await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
     v = await b.evaluate((PID) => activeTourniquets(patients.find((x) => x.id === PID)).find((t) => t.limb === 'left_leg').id, PID);

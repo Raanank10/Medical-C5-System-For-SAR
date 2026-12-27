@@ -11220,11 +11220,12 @@ function addTourniquetAfterConversion(patientId, limb){
 function conversionCheckHtml(p){
   const can=canCorrectTourniquets() && C5Rules.canChangePatientStatus(p), pid=escAttr(p.id);
   return convertedLimbs(p).filter(g=>g.status!=='replaced' || !g.hasTourniquet).map(g=>{
-    // Its new tourniquet is on another phone and was not received here yet.
-    if(g.status==='replaced') return `<div data-bleed-replaced="${escAttr(g.key)}" style="margin:0 0 12px;padding:12px;border:1px solid var(--orange);border-radius:12px;font-size:13px;font-weight:800">${g.label} · הונח חסם חדש בטלפון אחר · פרטי החסם טרם התקבלו</div>`;
     const bleeding=g.status==='bleeding', limb=escAttr(g.key), shown=conversionShownKey(p, g);
     const how=g.converted?'אחרי המרה ללחץ ישיר':'אחרי ביטול רישום החסם';
     const answer=(value,label,style='')=>`<button class="demo-mini-btn" data-bleed-answer="${value}" style="min-height:48px;${style}" onclick="answerConversionCheck('${pid}','${limb}','${value}','${shown}')">${label}</button>`;
+    // Its new tourniquet is on another phone and was not received here yet, or was
+    // taken off by an old version that did not say so: the answers stay.
+    if(g.status==='replaced') return `<div data-bleed-replaced="${escAttr(g.key)}" style="margin:0 0 12px;padding:12px;border:1px solid var(--orange);border-radius:12px;font-size:13px;font-weight:800">${g.label} · הונח חסם חדש בטלפון אחר · פרטי החסם טרם התקבלו${can?`<div class="sweep-tq-actions" style="margin-top:8px">${answer('effective','נבדק · דימום נשלט')}${answer('bleeding_continues','דימום ממשיך','border-color:var(--red);color:var(--red)')}</div>`:''}</div>`;
     // Pressure can fail later too: the way to say so stays.
     if(g.status==='controlled') return `<div data-bleed-controlled="${limb}" style="margin:0 0 12px;padding:12px;border:1px solid var(--border);border-radius:12px"><div style="font-size:13px;font-weight:800">${g.label} · ${how} · דימום נשלט</div>${can?`<div class="sweep-tq-actions" style="margin-top:8px">${answer('bleeding_continues','הדימום חזר','border-color:var(--red);color:var(--red)')}</div>`:''}</div>`;
     const open=bleeding ? openBleeding(p, g.names) : [];
