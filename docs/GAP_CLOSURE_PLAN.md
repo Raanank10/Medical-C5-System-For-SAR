@@ -760,6 +760,8 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 
 **Done (V2.99.116).** `scripts/browser_aar_screen_test.js` (the live screen; the stored report was already covered) and the CI job `analytics-tests`.
 
+**Follow-up (V2.99.119).** The live screen missed `handed_over`, the status a real handover writes: a red casualty handed over stayed in "אדומים פעילים" and was not in "הועברו". Both counts now follow the server's rule (`database/037`); step 2b of the test runs a real `handoverPatient()` and every closing status.
+
 ---
 
 ### WP-35: Record what is applied live (P3)

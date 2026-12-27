@@ -68,6 +68,20 @@ function assert(ok, message) { if (!ok) throw new Error(message); }
     assert(s.timeline[0].includes('99999999…') && s.timeline[0].includes('מטלפון אחר') && !s.timeline[0].includes('99999999-1111'), `the newest row is the other phone's, with a short id (got ${s.timeline[0]})`);
     assert(s.timeline.some((t) => t.includes('P-01') && t.includes('חסם ראשון')), `this phone's event is listed by the casualty's number (got ${JSON.stringify(s.timeline)})`);
 
+    // 2b. The counts follow the server's rule (database/037): a casualty on the way or handed over is
+    // transferred and no longer an active red. The handover goes through the app's own function, so the
+    // status it writes is the one the screen has to know.
+    const counts = async () => { await page.evaluate(() => goTo('aar')); const r = await read(); return [r.cards['אדומים פעילים'], r.cards['הועברו'], r.insights['פינוי'].split(' ')[0]].join(' '); };
+    await page.evaluate(() => handoverPatient('aar-2', { destination: 'יעד בדיקה' }));
+    const status = await page.evaluate(() => patients.find((p) => p.id === 'aar-2').patientStatus);
+    let c = await counts();
+    assert(status === 'handed_over' && c === '1 2 2/4', `a red casualty handed over is transferred, not an active red (status ${status}; active red / transferred / note: ${c})`);
+    for (const [st, want2b] of [['evacuating', '0 3 3/4'], ['evacuated', '0 3 3/4'], ['handed_over', '0 3 3/4'], ['closed', '0 2 2/4'], ['self_evacuated', '0 2 2/4'], ['deceased', '0 2 2/4'], ['stabilizing', '1 2 2/4'], ['observing', '1 2 2/4']]) {
+      await page.evaluate((v) => { patients.find((p) => p.id === 'aar-1').patientStatus = v; }, st);
+      c = await counts();
+      assert(c === want2b, `a red casualty with status ${st}: active red / transferred / note must be ${want2b} (got ${c})`);
+    }
+
     // 3. Never more than ten rows, newest first.
     await page.evaluate(() => { const now = Date.now(); for (let i = 0; i < 14; i++) _pulledEvents.push({ type: 'NOTE_ADDED', patient_id: null, payload_json: { detail: `שורה ${i}` }, server_timestamp: new Date(now + 60000 + i * 1000).toISOString() }); renderAar(); });
     s = await read();
