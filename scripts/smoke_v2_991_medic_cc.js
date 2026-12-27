@@ -24,13 +24,14 @@ for (const file of files) {
 
   assert(sweep.includes('${triageBand(p.triage,p)}'), `${rel}: top triage band removed`);
   assert(sweep.includes('M — דימום מסכן חיים'), `${rel}: M hemorrhage block missing`);
-  assert(sweep.includes("${btn('breathing','yes','נושם')}") && sweep.includes("${btn('breathing','no','לא נושם','triage-black')}"), `${rel}: primary breathing yes/no buttons missing`);
+  assert(sweep.includes("${btn('breathing','yes','נושם')}") && sweep.includes("${btn('breathing','no','לא נושם','triage-red')}") /* red until the airway is opened, WP-48 */, `${rel}: primary breathing yes/no buttons missing`);
   assert(!sweep.includes("${btn('breathing','unsure'"), `${rel}: visible breathing unsure button remains`);
   assert(!sweep.includes("setBreathingAfterAirway('unsure')"), `${rel}: visible post-airway unsure button remains`);
   assert(!sweep.includes("${btn('trapped','unknown'"), `${rel}: visible trapped unknown button remains`);
   assert(sweep.includes("setSweepMstartField(null,'trapped','access_blocked')"), `${rel}: access blocked secondary action missing`);
   assert(sweep.indexOf('חסמי עורקים / שליטה בדימום') > sweep.indexOf('ניידות / לכוד'), `${rel}: TQ cards should render after mobility`);
-  assert(sweep.includes('פצוע הבא') && sweep.includes('סיים סריקה'), `${rel}: sticky next/finish sweep actions missing`);
+  // owner 2026-12-24: the card carries one red next button; the one finish button is the bottom bar.
+  assert(sweep.includes('שמור ועבור לפצוע הבא באזור') && !sweep.includes('סיים סריקה'), `${rel}: sticky red next button / single finish`);
   assert(html.includes("p.mstart.breathing='assumed_yes'"), `${rel}: AVPU assumed breathing path missing`);
   assert(html.includes("p.mstart.breathing==='no'"), `${rel}: AVPU contradiction guard missing`);
 

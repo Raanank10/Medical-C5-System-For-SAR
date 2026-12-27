@@ -1,0 +1,209 @@
+// Several phones, one casualty (WP-46, owner 2026-12-27). Three pages of the real app push to and pull from a
+// small in-memory server that keeps events and projects tourniquet rows as database/100 does (named row,
+// last check pushed wins). No Supabase, no RLS: those need the live two-phone run (WP-21).
+//
+// - A "דימום נשלט" by a medic whose phone showed "bleeding continues" closes it on both phones, silently.
+// - One made without seeing it keeps "bleeding continues" and shows the conflict on every phone; any
+//   medic who sees it closes it.
+// - After a conversion the app asks if the bleeding is controlled; never "controlled" by itself. "No"
+//   offers a new tourniquet, and its check closes the bleeding on both phones.
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const URL = 'file://' + path.join(__dirname, '..', 'index.html');
+const PID = 'eeeeeeee-0000-4000-8000-00000000aa01';
+
+function server() {
+  const events = []; const rows = []; let n = 0;
+  const target = (e) => rows.filter((r) => { const p = e.payload_json;
+    if (p.tourniquet_row_id) return r.id === p.tourniquet_row_id;
+    if (p.tourniquet_applied_local_event_id) { const a = events.find((x) => x.id === r.applied_event_id); return a.local_event_id === p.tourniquet_applied_local_event_id && a.device_id === p.tourniquet_applied_device_id; }
+    return r.limb === p.limb; }).filter((r) => r.is_active);
+  return { events, rows,
+    push(list) { list.forEach((e) => {
+      e.id = `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`; events.push(e);
+      const p = e.payload_json;
+      if (e.type === 'TOURNIQUET_APPLIED') rows.push({ id: `11111111-0000-4000-8000-${String(n).padStart(12, '0')}`, patient_id: e.patient_id, limb: p.limb, applied_at: p.application_time, is_active: true, tourniquet_status: 'applied', time_source: p.time_source, applied_event_id: e.id, last_reassessed_event_id: null, released_event_id: null, released_at: null });
+      if (e.type === 'TOURNIQUET_REASSESSMENT') target(e).forEach((r) => { r.tourniquet_status = p.tourniquet_status; r.last_reassessed_event_id = e.id; });
+      if (e.type === 'TOURNIQUET_RELEASED') target(e).forEach((r) => { r.is_active = false; r.tourniquet_status = 'released'; r.released_event_id = e.id; r.released_at = e.local_timestamp; });
+    }); } };
+}
+async function phone(browser, name, errors) {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  await page.goto(URL); await page.waitForTimeout(800);
+  await page.evaluate(({ name, PID }) => {
+    window.getDeviceId = () => name; window.confirm = () => true;
+    window.scheduleSyncPush = () => {};
+    currentUser = { id: 'user-' + name, role: 'paramedic', name }; activeRoleDashboard = 'medic';
+    window.INC = Object.keys(INCIDENT_ID_TO_SITE).find((k) => INCIDENT_ID_TO_SITE[k] === 'SITE_A') || 'inc-a';
+    INCIDENT_ID_TO_SITE[INC] = 'SITE_A';
+    getOutbox().forEach((e) => { e.synced = true; });
+    patients.push({ id: PID, visualId: 'P-T1', triage: 'red', patientStatus: 'observing', siteId: 'SITE_A', events: [], vitals: { ...VITALS_NOT_ON_DEVICE }, vitalsHistory: [], tourniquets: [], marchReviews: [], ...(name === 'phone-a' ? {} : { sourcedFromRemote: true }) });
+    // The real pulls against rows handed over by the test: the select's aliases are applied here.
+    window.DB = { events: [], tourniquets: [], watchdog_alerts: [] };
+    window.getSupabaseClient = () => ({ from: (table) => { let list = (DB[table] || []).slice(); let cols = '*';
+      const get = (r, c) => { const [col, ...rest] = c.split(/->>?/); let v = r[col]; rest.forEach((k) => { v = v == null ? v : v[k]; }); return /->>/.test(c) && v != null ? String(v) : v; };
+      const q = { select(c) { cols = c; return q; }, eq(c, v) { if (c !== 'incident_id') list = list.filter((r) => get(r, c) === v); return q; }, in(c, v) { list = list.filter((r) => v.includes(r[c])); return q; },
+        not(c) { list = list.filter((r) => get(r, c) != null); return q; }, is(c, v) { list = list.filter((r) => (r[c] ?? null) === v); return q; }, order() { return q; }, limit() { return q; }, range(a, b) { list = list.slice(a, b + 1); return q; },
+        then(ok, no) { const data = list.map((r) => { const o = {}; cols.split(',').forEach((c) => { const m = /^(\w+):(.+)$/.exec(c.trim()); if (m) o[m[1]] = get(r, m[2]); else o[c.trim()] = r[c.trim()]; }); return o; }); return Promise.resolve({ data: JSON.parse(JSON.stringify(data)), error: null }).then(ok, no); } };
+      return q; } });
+    window.pushNow = () => { const l = getOutbox().filter((e) => !e.synced && e.patient_id === PID0); l.forEach((e) => { e.synced = true; });
+      return JSON.parse(JSON.stringify(l.map((e) => ({ type: e.type, device_id: name, local_event_id: e.local_event_id, actor_role: currentUser.role, local_timestamp: e.local_timestamp, patient_id: e.patient_id, payload_json: e.payload_json })))); };
+    window.PID0 = PID;
+    window.pullNow = async (db) => { DB = window.DB = { ...db, watchdog_alerts: [] };
+      await pullRemoteMarchReviews(INC); await new Promise((r) => setTimeout(r, 60));
+      const act = DB.tourniquets.filter((r) => r.is_active);
+      if (patients.find((x) => x.id === PID).sourcedFromRemote) applyServerTourniquets(act, INC, act, Date.now() + 1); };
+    window.view = () => { const p = patients.find((x) => x.id === PID); const t = activeTourniquets(p);
+      openPatient(PID); const scr = document.getElementById('screen-patient');
+      return { tq: t.map((x) => x.effectiveness), conflict: t.some((x) => !!x.checkConflict), box: scr.querySelectorAll('[data-tq-conflict]').length, status: hemorrhageControlStatus(p), flag: !!p.activeBleeding,
+        question: [...scr.querySelectorAll('[data-bleed-question]')].map((x) => x.innerText).join('|'), notices: [...document.querySelectorAll('#tq-remote-notice .tq-remote-notice-row')].map((x) => x.textContent), m: patientMarchReview(p).m || null }; };
+    window.check = (eff) => { const p = patients.find((x) => x.id === PID); const t = activeTourniquets(p); recheckTourniquet(PID, t[t.length - 1].id, eff); };
+  }, { name, PID });
+  return page;
+}
+
+async function main() {
+  const browser = await chromium.launch(); const errors = [];
+  try {
+    const srv = server();
+    const a = await phone(browser, 'phone-a', errors), b = await phone(browser, 'phone-b', errors), c = await phone(browser, 'phone-c', errors);
+    const push = async (p) => srv.push(await p.evaluate(() => pushNow()));
+    const pull = async (...ps) => { for (const p of ps) await p.evaluate((db) => pullNow(db), { events: srv.events, tourniquets: srv.rows }); };
+    const check = (p, eff) => p.evaluate((e) => check(e), eff);
+    const view = (p) => p.evaluate(() => view());
+    const bleeding = (v) => v.tq[0] === 'bleeding_continues' && v.status === 'bleeding_continues';
+    const is = (ok, msg, v) => assert(ok, `${msg}, got ${JSON.stringify(v)}`);
+
+    await a.evaluate((PID) => { const p = patients.find((x) => x.id === PID); const t = { id: 'TQ-001', limb: 'right_leg', limbLabel: 'רגל ימין', appliedAt: Date.now() - 30 * 60000, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+      p.tourniquets.push(t); queueTourniquetAppliedEvent(p, t); }, PID);
+    await push(a); await pull(a, b, c);
+    let v = await view(b); is(v.tq.length === 1, 'B sees A\'s tourniquet', v);
+
+    // 1. Teamwork: B sees A's "bleeding continues", treats it, marks controlled. No conflict anywhere.
+    await check(a, 'bleeding_continues'); await push(a); await pull(b, c);
+    v = await view(b); is(bleeding(v), 'B sees the bleeding', v);
+    await check(b, 'effective'); await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await view(p); is(v.tq[0] === 'effective' && v.status !== 'bleeding_continues' && !v.flag && !v.conflict && !v.notices.some((x) => x.includes('סתירה')), 'controlled everywhere, no conflict', v); }
+
+    // The other way round, and with B's clock an hour behind.
+    await check(b, 'bleeding_continues'); await push(b); await pull(a, c);
+    v = await view(a); is(bleeding(v), 'A follows B\'s bleeding', v);
+    await check(a, 'effective'); await push(a); await pull(a, b, c);
+    v = await view(b); is(v.tq[0] === 'effective' && !v.conflict, 'B follows A', v);
+    await check(a, 'bleeding_continues'); await push(a); await pull(b);
+    await b.evaluate(() => { window.realNow = Date.now; Date.now = () => realNow() - 3600000; });
+    await check(b, 'effective');
+    const late = await b.evaluate(() => { getOutbox().filter((e) => !e.synced).forEach((e) => { e.local_timestamp = new Date(Date.now()).toISOString(); }); Date.now = realNow; return true; });
+    assert(late); await push(b); await pull(a, b, c);
+    v = await view(a); is(v.tq[0] === 'effective' && !v.conflict && !v.flag, 'a slow clock does not matter when B saw it', v);
+
+    // 2. B is offline and marks "controlled" without having received A's "bleeding continues".
+    await check(b, 'effective'); // not pushed yet
+    await check(a, 'bleeding_continues'); await push(a);
+    await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await view(p); is(bleeding(v) && v.conflict && v.box === 1 && v.m === 'treated', 'every phone keeps bleeding and shows the conflict', v); }
+    v = await view(a); is(v.notices.filter((x) => x.includes('סתירה')).length === 1, 'one notice', v);
+    await pull(a, b, c); v = await view(a); is(v.notices.filter((x) => x.includes('סתירה')).length === 1, 'not repeated', v);
+    // A third medic (the נאפ״ל) sees it and closes it by a tap; every phone follows.
+    await c.click('[data-tq-conflict] [data-tq-recheck="effective"]'); await push(c); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await view(p); is(v.tq[0] === 'effective' && !v.conflict && !v.flag && v.box === 0, 'closed everywhere by any medic', v); }
+
+    // A "controlled" the bleeding phone already knew is not a conflict, only older.
+    await check(a, 'bleeding_continues'); await a.evaluate(() => pushNow()).then((l) => { srv.push(l); srv.rows[0].tourniquet_status = 'effective'; srv.rows[0].last_reassessed_event_id = srv.events.filter((e) => e.device_id === 'phone-c').pop().id; });
+    await pull(b); v = await view(b); is(bleeding(v) && !v.conflict, 'a row read a moment early raises no false conflict', v);
+    srv.rows[0].tourniquet_status = 'bleeding_continues'; srv.rows[0].last_reassessed_event_id = srv.events[srv.events.length - 1].id;
+    await pull(a, b, c); await check(b, 'effective'); await push(b); await pull(a, b, c);
+
+    // 3. B converts A's tourniquet. Nobody is told "controlled" before someone checked.
+    await b.evaluate((PID) => { const p = patients.find((x) => x.id === PID); convertTourniquetToDirectPressure(PID, activeTourniquets(p)[0].id); }, PID);
+    v = await view(b); is(v.tq.length === 0 && v.status === 'unknown' && v.question.includes('האם הדימום נשלט') && v.question.includes('רגל ימין'), 'B is asked', v);
+    await push(b); await pull(a, b, c);
+    for (const p of [a, c]) { v = await view(p); is(v.tq.length === 0 && v.status === 'unknown' && v.question.includes('האם הדימום נשלט'), 'A and C are asked too', v); }
+    is(v.m === 'treated', 'M waits for the check', v);
+    // "No": bleeding on every phone, a new tourniquet is offered.
+    await view(b); await b.click('[data-bleed-question] [data-bleed-answer="bleeding_continues"]');
+    v = await view(b); is(v.status === 'bleeding_continues' && v.flag && v.question.includes('הנח חסם חדש'), 'B: bleeding, a new tourniquet is offered', v);
+    await push(b); await pull(a, b, c);
+    v = await view(a); is(v.status === 'bleeding_continues' && v.flag && v.notices.some((x) => x.includes('דימום ממשיך אחרי הסרת חסם')), 'A sees it, with a notice', v);
+    // The new tourniquet alone does not close it; its check does.
+    await view(b); await b.click('[data-tq-after-conversion="right_leg"]');
+    v = await view(b); is(v.tq.length === 1 && v.status === 'bleeding_continues' && v.question.includes('הונח חסם חדש') && v.box === 0, 'still bleeding until checked', v);
+    await push(b); await pull(a, b, c); v = await view(a); is(v.status === 'bleeding_continues' && v.flag, 'A still bleeding', v);
+    await check(b, 'effective'); await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await view(p); is(v.status !== 'bleeding_continues' && !v.flag && v.question === '' && !v.conflict, 'closed on every phone', v); }
+
+    // 4. The new one is converted too, and this time pressure holds.
+    await b.evaluate((PID) => { const p = patients.find((x) => x.id === PID); convertTourniquetToDirectPressure(PID, activeTourniquets(p)[0].id); }, PID);
+    await push(b); await pull(a, b, c); v = await view(c); is(v.status === 'unknown' && v.question.includes('האם הדימום נשלט'), 'asked again for the new conversion', v);
+    await c.click('[data-bleed-question] [data-bleed-answer="effective"]'); await push(c); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await view(p); is(v.status !== 'bleeding_continues' && !v.flag && v.question === '' && v.m === 'treated', 'controlled; M still waits for its own reassessment', v); }
+    const notes = srv.events.filter((e) => e.type === 'NOTE_ADDED' && e.payload_json.kind === 'bleeding_check');
+    is(notes.length === 2 && notes.every((e) => e.payload_json.after_conversion.length), 'the answers are notes', notes);
+
+    // Pressure fails later: "הדימום חזר" stays on the screen; another medic sees it and closes it.
+    await view(a); await a.click('[data-bleed-controlled] [data-bleed-answer="bleeding_continues"]'); await push(a); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await view(p); is(v.status === 'bleeding_continues' && v.flag && v.question.includes('דימום ממשיך'), 'bleeding again on every phone', v); }
+    await b.click('[data-bleed-question] [data-bleed-answer="effective"]'); await push(b); await pull(a, b, c);
+    v = await view(a); is(v.status !== 'bleeding_continues' && !v.flag && v.question === '', 'closed again', v);
+
+    // 4b. The review's cases (2026-12-27). Another limb, recorded by A.
+    const place = (limb, eff) => a.evaluate(({ PID, limb, eff }) => { const p = patients.find((x) => x.id === PID); const t = { id: 'TQ-L' + (p.tourniquets.length + 1), limb, limbLabel: tourniquetLimbMeta(limb).label, appliedAt: Date.now() - 20 * 60000 - p.tourniquets.length * 60000, timeSource: 'phone', status: 'active', effectiveness: 'unknown' };
+      p.tourniquets.push(t); queueTourniquetAppliedEvent(p, t); if (eff) recheckTourniquet(PID, t.id, eff); return t.id; }, { PID, limb, eff });
+    const release = (p, limb, how) => p.evaluate(({ PID, limb, how }) => { const q = patients.find((x) => x.id === PID); const t = activeTourniquets(q).filter((x) => x.limb === limb)[0]; window[how](...(how === 'cancelLastTourniquetEntry' ? [t.id, PID] : [PID, t.id])); }, { PID, limb, how });
+    const on = (x, limb) => x.evaluate(({ PID, limb }) => { const p = patients.find((q) => q.id === PID); const t = activeTourniquets(p).find((q) => q.limb === limb); return { eff: t ? t.effectiveness : null, conflict: !!t?.checkConflict, ask: convertedLimbs(p).find((g) => g.limb === limb)?.status || null, status: hemorrhageControlStatus(p) }; }, { PID, limb });
+    // The server refuses a release: the row stays active, the alert names the event.
+    const refuse = async (p) => { const before = srv.rows.map((r) => ({ ...r })); await push(p); srv.rows.forEach((r, i) => { if (before[i] && before[i].is_active && !r.is_active) Object.assign(r, before[i]); });
+      const e = srv.events.filter((x) => x.type === 'TOURNIQUET_RELEASED').pop(); return e; };
+
+    // "Yes" answered for a refused conversion does not answer the next one.
+    await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
+    await release(b, 'left_leg', 'convertTourniquetToDirectPressure'); await b.evaluate((PID) => answerConversionCheck(PID, 'left_leg', 'effective'), PID);
+    await refuse(b); await pull(a, b, c);
+    v = await on(b, 'left_leg'); is(v.eff === 'effective' && v.ask === null, 'refused: on again', v);
+    await release(b, 'left_leg', 'convertTourniquetToDirectPressure');
+    v = await on(b, 'left_leg'); is(v.ask === 'unchecked' && v.status === 'unknown', 'asked again for the second conversion', v);
+    // "No" for a refused conversion stays with the tourniquet, also on the phone that recorded it.
+    await b.evaluate((PID) => answerConversionCheck(PID, 'left_leg', 'bleeding_continues'), PID);
+    await refuse(b); await pull(a, b, c); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.eff === 'bleeding_continues' && !v.conflict && v.status === 'bleeding_continues', '"no" is kept after a refusal', v); }
+    await a.evaluate((PID) => { const p = patients.find((x) => x.id === PID); recheckTourniquet(PID, activeTourniquets(p).find((t) => t.limb === 'left_leg').id, 'effective'); }, PID); await push(a); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.eff === 'effective' && v.status !== 'bleeding_continues', 'closed by a check that saw it', v); }
+
+    // A typo-cancel by a phone that never got the "bleeding continues" does not erase it.
+    await place('left_arm'); await push(a); await pull(a, b, c);
+    await a.evaluate((PID) => { const p = patients.find((x) => x.id === PID); recheckTourniquet(PID, activeTourniquets(p).find((t) => t.limb === 'left_arm').id, 'bleeding_continues'); }, PID); await push(a);
+    await release(b, 'left_arm', 'cancelLastTourniquetEntry'); await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_arm'); is(v.eff === null && v.ask === 'bleeding' && v.status === 'bleeding_continues', 'bleeding outlives the cancelled entry', v); }
+    await c.evaluate((PID) => answerConversionCheck(PID, 'left_arm', 'effective'), PID); await push(c); await pull(a, b, c);
+    v = await on(a, 'left_arm'); is(v.ask === null && v.status !== 'bleeding_continues', 'and closes when checked', v);
+
+    // Two tourniquets on one limb: taking one off still asks.
+    await place('right_arm', 'effective'); await place('right_arm', 'effective'); await push(a); await pull(a, b, c);
+    await release(b, 'right_arm', 'convertTourniquetToDirectPressure'); await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'right_arm'); is(v.eff === 'effective' && v.ask === 'unchecked' && v.status === 'unknown', 'asked although one is still on', v); }
+    await a.evaluate((PID) => answerConversionCheck(PID, 'right_arm', 'effective'), PID); await push(a); await pull(a, b, c);
+
+    // A check made before this phone read the events (it knows the server row only) still counts.
+    const d = await phone(browser, 'phone-d', errors);
+    const rowsOnly = (p) => p.evaluate((rows) => { const act = rows.filter((r) => r.is_active); applyServerTourniquets(act, INC, act, Date.now() + 1); }, srv.rows);
+    const mark = (p, eff) => p.evaluate(({ PID, eff }) => { const q = patients.find((x) => x.id === PID); recheckTourniquet(PID, activeTourniquets(q).find((t) => t.limb === 'left_leg').id, eff); }, { PID, eff });
+    await rowsOnly(d); await mark(d, 'bleeding_continues'); await push(d);
+    await mark(c, 'effective'); await push(c); // C never saw it
+    await pull(a, b, c, d);
+    for (const p of [a, b, c, d]) { v = await on(p, 'left_leg'); is(v.eff === 'bleeding_continues' && v.conflict, 'an early check is not lost', v); }
+    await mark(a, 'effective'); await push(a); await pull(a, b, c, d); await mark(a, 'bleeding_continues'); await push(a);
+    const d2 = await phone(browser, 'phone-e', errors); await rowsOnly(d2); await mark(d2, 'effective'); await push(d2); await pull(a, b, c, d2);
+    for (const p of [a, b, c, d2]) { v = await on(p, 'left_leg'); is(v.eff === 'effective' && !v.conflict, 'an early "controlled" that saw the bleeding closes it', v); }
+
+    // 5. Kept after a reload, and gone for a finished casualty.
+    const kept = await a.evaluate((PID) => { const p = patients.find((x) => x.id === PID); const q = JSON.parse(JSON.stringify(p)); q.conversions.push({ id: 'x:z', names: ['tq:x:y'], limb: 'left_arm' });
+      const asked = convertedLimbs(q).filter((g) => g.status === 'unchecked').length; const html = conversionCheckHtml(q); q.patientStatus = 'handed_over'; return { asked, open: /data-bleed-answer/.test(html), done: /data-bleed-answer/.test(conversionCheckHtml(q)), final: !C5Rules.canChangePatientStatus(q) }; }, PID);
+    is(kept.asked === 1 && kept.open && kept.final && !kept.done, 'survives a reload, no buttons after handover', kept);
+
+    assert(errors.length === 0, `uncaught page error(s): ${errors.join(' | ')}`);
+    console.log('index.html: two phones, bleeding checks and conversion browser test passed');
+  } finally { await browser.close(); }
+}
+main().catch((err) => { console.error(err.message || err); process.exit(1); });

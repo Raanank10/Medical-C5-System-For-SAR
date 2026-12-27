@@ -75,7 +75,8 @@
     "MSTART_SWEEP_COMPLETED",
     "SUPPLY_REQUEST_CANCELLED",
     "INCIDENT_TYPE_SET_BY_MEDIC",
-    "INCIDENT_TYPE_MISMATCH_REPORTED"
+    "INCIDENT_TYPE_MISMATCH_REPORTED",
+    "PATIENT_AGE_RECORDED"
   ],
   "server_writes": {
     "_about": "Synced types the phone never writes because a server RPC writes them (database/038, 040, 053, 064, 067). Each must also be in 'synced'. WP-28.",
@@ -115,6 +116,7 @@
   },
   "local_only": {
     "Patient-card timeline entry shown on this device only; the clinical fact itself is sent by a synced event or is display text": [
+      "TOURNIQUET_RELEASE_REFUSED",
       "AIRWAY_BREATHING_RECHECK",
       "CASUALTY_MARKER_CREATED",
       "CREATED",
@@ -137,6 +139,8 @@
       "REMOTE_PATIENT_DISCOVERED",
       "REMOTE_STATE_APPLIED",
       "SENIOR_MEDICAL_REVIEW_REQUESTED",
+      "BLEEDING_CHECKED_AFTER_CONVERSION",
+      "TOURNIQUET_CHECK_CONFLICT",
       "TOURNIQUET_CONVERTED",
       "TOURNIQUET_ENTRY_CANCELLED",
       "TOURNIQUET_TIME_ALERT",
@@ -189,7 +193,11 @@
       "CRITICAL_CLINICAL_ACTION",
       "DOCTOR_DEATH_CERTIFICATION_REQUEST",
       "DUPLICATE_SUSPECTED",
+      "EVAC_POINT_NO_MEDIC",
+      "EVAC_POINT_MEDIC_NEEDED",
+      "EVAC_POINT_MEDIC_UNCONFIRMED",
       "EVAC_POINT_WAIT_LONG",
+      "EVAC_TRANSIT_LONG",
       "EXTERNAL_REPORT_CONFLICT",
       "INCIDENT_TYPE_MISMATCH",
       "MEDICAL_REINFORCEMENT_REQUEST",
@@ -199,6 +207,7 @@
       "PC_TRUCK_SHORTAGE_ESCALATED",
       "RED_CASUALTY_CREATED",
       "RED_WITHOUT_EVAC_STATUS",
+      "SERVER_TOURNIQUET_RELEASE_REFUSED",
       "SERVER_TOURNIQUET_TIME",
       "SERVER_VITALS_OVERDUE",
       "STALE_VITALS_GREEN",

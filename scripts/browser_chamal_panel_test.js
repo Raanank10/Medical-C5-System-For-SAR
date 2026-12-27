@@ -252,14 +252,23 @@ async function checkReportWithoutCasualties(browser) {
     const full = document.getElementById('screen-commander').innerText;
     // The count sits in the duplicates panel (collapsed by default), so read its text directly.
     const dupPanel = document.getElementById('cmd-duplicates').textContent;
-    // The full screen was left on ALL as chamal; a PC dashboard opened now must still see only its own
-    // site's external gap, never site B's (before, its scope came from the last command screen state).
-    const pcSite = pcPlatoonSite();
-    const pcGaps = roleAlertRows('pc').filter((a) => a.type === 'EXTERNAL_REPORT_CONFLICT').map((a) => a.siteId);
-    return { panel, pcSite, pcGaps, fullGap: (dupPanel.match(/(\d+) פערי דיווח חיצוני מול שדה/) || [])[1] || null };
+    // The full screen was left on ALL as chamal; a PC dashboard opened now takes its scope from its
+    // role, never from the last command screen state: every site of its own company (V2.99.110, owner
+    // 2026-11-28; both demo platoons are its company's, so site B's gap is its own), and once site B's
+    // platoon belongs to another company, never site B's.
+    const gapSites = () => roleAlertRows('pc').filter((a) => a.type === 'EXTERNAL_REPORT_CONFLICT').map((a) => a.siteId);
+    const pcSites = pcCompanySites();
+    const pcGaps = gapSites();
+    const pltB = DEMO_PLATOONS.find((pl) => pl.platoonId === 'PLT-B');
+    const savedCompany = pltB.companyId; pltB.companyId = 'COMP-2';
+    const pcSitesOther = pcCompanySites();
+    const pcGapsOther = gapSites();
+    pltB.companyId = savedCompany;
+    return { panel, pcSites, pcGaps, pcSitesOther, pcGapsOther, fullGap: (dupPanel.match(/(\d+) פערי דיווח חיצוני מול שדה/) || [])[1] || null };
   });
   assert(r.panel.some((t) => t.includes('פער דיווח חיצוני') && t.includes('מוקד B')), `report with no casualties: no gap alert for site B: ${JSON.stringify(r.panel)}`);
-  assert(r.pcGaps.every((id) => id === r.pcSite), `PC dashboard saw another site's external gap: ${r.pcGaps} (own site ${r.pcSite})`);
+  assert(r.pcGaps.includes('SITE_B') && r.pcGaps.every((id) => r.pcSites.includes(id)), `PC dashboard must see its company's external gaps and no other: ${r.pcGaps} (company sites ${r.pcSites})`);
+  assert(!r.pcGapsOther.includes('SITE_B') && r.pcGapsOther.every((id) => r.pcSitesOther.includes(id)), `PC dashboard saw another company's external gap: ${r.pcGapsOther} (company sites ${r.pcSitesOther})`);
   assert(r.fullGap === '3', `report with no casualties: full screen should count 3 gaps (site B only), got ${r.fullGap}`);
   assert(errors.length === 0, `report with no casualties: page errors: ${errors.join(' | ')}`);
   await context.close();

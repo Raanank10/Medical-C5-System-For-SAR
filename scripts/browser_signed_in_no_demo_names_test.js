@@ -1,6 +1,6 @@
 // Real-browser test for WP-36: signed in, no screen shows or sends an invented person or platoon.
 // The demo users (DEMO_USERS) and platoons (DEMO_PLATOONS) belong to the local demo only. Before
-// V2.99.109 a signed-in PC saw two invented medics as its own, the CC was offered an invented doctor and
+// V2.99.116 a signed-in PC saw two invented medics as its own, the CC was offered an invented doctor and
 // paramedic as "available", and a medic's request went out under an invented medic's name.
 // 'SITE_A' is not such a leak: signed in it is the local key of the active incident (setActiveIncident).
 //
