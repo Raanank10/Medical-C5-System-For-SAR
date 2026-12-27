@@ -46,6 +46,42 @@ Some WPs cannot finish without one of these. Ask before starting the WP that nee
 | D9 | **Decided 2026-10-22 by the owner: closing an incident ends access to its patients for everyone but admin, and stores an after-action report automatically.** Report: statistics only, no identities (counts by triage, timings, tourniquet times, evacuations by destination, MDA vs field counts, supply use, sync problems, per-unit breakdown; patients by temporary number only); command and everyone else read the report instead of the patients. Names and identifying descriptions are still erased only by the manual finalize (command), as today, until clinical governance (track T2) decides retention; finalize stays allowed on a closed incident. Reopening restores the previous access; the next close stores a new report version and keeps the old one. Details decided the same day: phones remove a closed incident's patients once every record they made has synced (never an unsent one); records arriving after the close are accepted and stored, and the report says how many; the report is read by the incident's members and its command roles. A "leave incident" button is dropped: it came from the 2026-10-19 audit, not the field, and its real concern (access kept after an incident ends) is covered by this decision. | WP-16 | |
 | D10 | **Decided 2026-10-22 by the owner: no more draft incidents.** A medic or paramedic opens an official incident directly. Their PC, CC, RPC and RCC are informed automatically: a pulsing banner on their dashboards (who opened it, where, how many patients) until each of them acknowledges it (per person, stored on the server). Before opening, the phone lists open incidents of the medic's unit from the last hours ("join this instead?"); duplicates that still happen are merged per D8. The opener can cancel their own incident as a false alarm while it has no patients; after that, closing follows the existing rules (`040`). The medical company's structure is known from the start: every medic has a company and platoon before field use, so a medic without a unit is a setup error; as a safety net CC, chamal and admin (who see every incident) still get the banner, flagged "no unit". The incident gets the opener's company, and the opener's platoon when the roster gives the medic one; that platoon's RPC is informed. Without a platoon, the PC and RCC are informed and the banner asks them to choose the platoon. Revised by the owner the same day: every RPC of the company is informed too until the platoon is chosen, then only that platoon's RPC keeps the banner (`064d`); the banner gives header fields only, and an RPC still reaches the incident itself only through its platoon (`053`). Replaces the spec's draft path (`C5_SENTINEL_SAR_MVP_SPEC_v1.2.md` sec 2.1 Site Guard and the draft approval banner). | WP-11 part 2 | |
 
+### Owner decisions, 2026-12-27
+
+Nineteen recommendations were put to the owner; all were accepted except number 13 (Telegram, WP-30), which stays undecided: build nothing for it. Where a line below differs from an older text of the WP, this one wins. A decision is not a build: the Status table says what exists. Every SQL or `sync-log` change below still goes to the owner as final SQL before it is applied.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 1 | WP-46 (#179) | Merge after the reviewers ran again (merged 2026-12-27). Every phone is updated before the drill |
+| 2 | WP-34/35/36 and the drill kit (#181) | Merge (merged 2026-12-27) |
+| 3 | Unknown entrapment time (#175) | Only a **sorted** casualty with no usable time makes the medic call immediate. "Trapped at least N minutes" under 60, and unsorted with no known time, stay high (merged 2026-12-27) |
+| 4 | Stored report (#180) | Arrivals at an ambulance are counted apart from the waiting at the נאפ״ל. New SQL numbers |
+| 5 | Heartbeat history (#159) | Before the drill |
+| 6 | A site with no company (#168) | Only the CC, chamal or admin give it a company, a closed site too |
+| 7 | Merging sites of two companies (#168) | The duplicate's company keeps reading the merged site, as after a handover; its records from before the merge are still accepted late |
+| 8 | `INC-261118-4F7780` (open, no casualties) | The owner closes it in the app |
+| 9 | WP-27b | The medic who registered a casualty is responsible until the PC or CC reassigns. On a relief of the PC the casualties go to the new PC |
+| 10 | WP-42 | The PC approves; the CC and chamal can reject or reopen. "חובש סיים" is a badge only. Casualties the medic treated but did not register are a warning, not a block |
+| 11 | WP-47 | PC, CC, chamal and physician keep the direct close and the override. The RCC gets a banner that does not expire and is cancelled when a new casualty is opened. Online only |
+| 12 | WP-45 | The intro replaces the `enroute` text and one "ⓘ" chip replaces the tour buttons. All ten Hebrew intros are drafted for the owner's review |
+| 14 | WP-29 (#156) | Parked until the drill shows the rate of false alarms |
+| 15 | WP-38 | The PC or CC may close a resupply the medic never confirms, with a reason, without raising the bag |
+| 16 | WP-27 | On a phone that may only read, the buttons are off and say why |
+| 17 | Tourniquets, after WP-46 | (a) The recording phone follows a start time entered on another phone. (b) A release that names no tourniquet (old version, offline) affects only tourniquets put on before it (SQL) |
+| 18 | WP-28, the 13 unused event types | Decided after the drill |
+| 19 | Track T7 | One line in the app says that command can see the medic's location |
+
+**Answers to follow-up questions, 2026-12-27**
+- **`111` and `112`:** approved, and applied live the same day. `113`, `114` and `115` are not approved yet.
+- **WP-46:** a new tourniquet that was never marked as bleeding, cancelled as a typing mistake after "yes, controlled", brings the limb back to "controlled". Clinically right, no change.
+- **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately; the physician deals with the dead casualty last, after all the living. The call is built. Not built: on the physician's screen, alerts and requests about a dead casualty come after those about the living.
+- **#168:** after a merge of two companies' sites, the PC, RCC and RPC who are members of the duplicate keep full access.
+- **#175, a call sent before sorting:** a medic call sent as "high" for an unsorted casualty shows as immediate once the casualty is sorted and no entrapment time is usable, as it already does at 60 minutes (owner accepted the recommendation). Built in its own PR.
+
+**Order:** 1, 2, 3, 5, 6, then the drill, then 4 and 7, then 9-12, 15-17 and 19.
+
+**Still needed from the owner:** the drill's date, people and phones (two medics and a PC who is not an admin, at least one Android and one iPhone); who the qualified clinical reviewer is; Supabase Pro (D6); how long each kind of data is kept and who decides, `device_heartbeats` included; branch protection on `main` that requires the `validate` workflow.
+
 ## Work packages
 
 Order: WP-0 and WP-1 first (they make every later WP safer). Then WP-2 to WP-5, which are the P1 items that would mislead a commander in the first multi-phone field test. Then P2, then P3.
@@ -381,7 +417,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-25 | Medic incident type and mismatch report synced | P2 | - (decided 2026-10-23) |
 | WP-26 | PC deterioration review request synced | P2 | - (decided 2026-10-23, shape 2026-11-19/21) |
 | WP-27 | CC moves a site's patients to another platoon (built as: CC hands a whole site to another company or brings one in to reinforce it, with relief) | P2 | - (decided 2026-11-21 to 2026-11-23) |
-| WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | after #157 is applied and merged; 2 questions (see WP-27) |
+| WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-28 | The 27 never-sent event types | P2 | - (answered 2026-11-21) |
 | WP-29 | Dead Man's Switch on the server | P2 | recipients; false-alarm rate from the drill |
 | WP-30 | Telegram critical alerts (B1) | P2 | the 19 alert answers, a bot |
@@ -396,11 +432,11 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-39 | The evacuation point is called נאפ"ל | P2 | - (decided 2026-11-18) |
 | WP-40 | 30 minutes waiting at the נאפ"ל alerts PC and CC (since WP-32 the whole medical company and RPC / RCC) | P2 | - (decided 2026-11-19) |
 | WP-41 | Medical staff see a patient sent to / arriving at the נאפ"ל | P2 | - (decided 2026-11-19) |
-| WP-42 | Medic asks to close their site (`MEDIC_SITE_CLOSE_REQUESTED`) | P2 | who approves, what "closed" changes |
+| WP-42 | Medic asks to close their site (`MEDIC_SITE_CLOSE_REQUESTED`) | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-43 | The PC / CC guided tour points at hidden panels | P2 | - (answered 2026-11-26) |
 | WP-44 | Guided tour for RPC and RCC | P3 | Hebrew text review |
-| WP-45 | One short intro per role (what / why / don't skip) | P3 | `enroute` strip, the 10 intros |
-| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
+| WP-45 | One short intro per role (what / why / don't skip) | P3 | decided 2026-12-27, see "Owner decisions"; the 10 intros to review |
+| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-49 | Command scope: the medical CC covers every site, an RCC only his company's | P2 | approve `113` before applying (after the drill) |
 
 ---
@@ -1067,12 +1103,12 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-39 Evacuation point = נאפ"ל | P2 | Done (V2.99.77), no SQL | this PR | owner 2026-11-18; reverses WP-18's "נקודת פינוי"; one per site |
 | WP-40 30 min at the נאפ"ל alert | P2 | Done (V2.99.78), no SQL | this PR | owner 2026-11-18/19: PC + CC, every colour but black, from the send, 30 warn / 60 critical. Since WP-32 step 4 from the arrival, to medic, physician, PC, CC, RPC, RCC |
 | WP-41 Banner: patient to / at the נאפ"ל | P2 | Done (V2.99.79), no SQL | this PR | owner 2026-11-18/19; send + arrival, medic / paramedic / physician, open or close, 15 s |
-| WP-42 Medic asks to close their site | P2 | Not started, design questions | | from WP-28; spec v1.2 Medic Site Close Rule |
+| WP-42 Medic asks to close their site | P2 | Not started, decided 2026-12-27, see "Owner decisions" | | from WP-28; spec v1.2 Medic Site Close Rule |
 | WP-38 Resupply raises the medic's bag | P2 | Done (V2.99.74): `database/082` applied live by the owner, `sync-log` v18 deployed 2026-11-18; live two-phone check pending | #132 | owner 2026-11-18: the medic confirms, by what arrived; the PC's / logistics' "delivered" = handed over, waiting for the medic |
 | WP-43 Guided tour hidden panels | P2 | Done (V2.99.94), no SQL | #165 | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
 | WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.102), no SQL; Hebrew text reviewed by the owner 2026-11-29 (card 3 split in two, 6 per role) | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 6 + 6 steps, same engine; `browser_guided_tour_test.js` |
-| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
-| WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
+| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, decided 2026-12-27, see "Owner decisions" | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
+| WP-45 Role intro | P3 | Not started, decided 2026-12-27, see "Owner decisions" | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 | WP-46 Act on another phone's tourniquet | P1 | Done in this PR (V2.99.115), no SQL; two-phone check with WP-21 | #179 | owner 2026-11-26: convert elsewhere -> alert, then cancel all its alarms |
 | WP-48 MSTART black only after airway | P1 | Done: client #172 (V2.99.106); `database/103` applied live 2026-12-11 (owner approved; verified rolled back, no new advisor finding); `database/104` applied live 2026-12-12 (same checks); `sync-log` v23 (accepts `PATIENT_AGE_RECORDED`) deployed 2026-12-24 (owner approved) | #172 | owner 2026-11-28/29 and 2026-12-10: breathing + no pulse is red; rate 0 without airway opening is red; every black path 2/2; children JumpSTART bands 15-45 (suggestion, warnings, quick buttons, rising-rate flag, evacuation order, chart), no rescue breaths, JumpSTART AVPU not used; sweep asks the age (the form's slider is an age estimated from appearance, "גיל משוער לפי מראה", owner 2026-12-12); rising breathing rate by age (PALS 2015); adult breathing below 10 at risk (was 8). |
 | WP-49 CC / RCC command scope | P2 | `database/112` applied live 2026-12-27; `113` written, not applied (after the drill, the owner approves first). Local: `rls_test_112_113_company_scope.sql` 54/54, `rls_test_096_unit_handover.sql` 0 failures with both | #168 | owner 2026-11-27: one medical CC over every site; an RCC only his company's. Owner 2026-12-27: only CC, chamal or admin give a company to a site that has none, closed sites too; a merged duplicate's company keeps read-only access. No client change |
