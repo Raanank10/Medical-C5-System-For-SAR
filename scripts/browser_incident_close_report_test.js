@@ -267,7 +267,7 @@ async function checkFile(browser, file) {
     patient_rows: [{ visual_id: 'P105', triage: 'red', status: 'handed_over', tourniquets: 1 }],
     tourniquets: { total: 1, active_at_close: 0 }, supply_consumed: { tourniquets: 1 }, supply_requests_by_status: { requested: 1 },
     golden_hour: { handed_over_within_60: 1 }, alerts_by_type: { TOURNIQUET_TIME_WARNING: 1 },
-    evac_point: { arrived: 4, left_with_time: 2, median_minutes: 22.5, longest_minutes: 41, over_30_minutes: 2, waiting_at_close: 1, longest_waiting_at_close_minutes: 37, left_time_unknown: 1, black_arrived: 1 } } }] };
+    evac_point: { arrived: 4, left_with_time: 2, median_minutes: 22.5, longest_minutes: 41, over_30_minutes: 2, waiting_at_close: 1, longest_waiting_at_close_minutes: 37, left_time_unknown: 1, black_arrived: 1, ambulance_arrived: 3 } } }] };
   for (const role of ['rcc', 'rpc', 'pc']) {
     const shown = await logo.page.evaluate(([r, data]) => {
       currentUser = { id: `stub-${r}`, email: `${r}@test`, role: r };
@@ -285,14 +285,14 @@ async function checkFile(browser, file) {
     }
   }
 
-  // WP-32 (database/106): waiting at the נאפ״ל; a report without that part says so, never zeros.
+  // WP-32 (database/114): waiting at the נאפ״ל; a report without that part says so, never zeros.
   const evac = await logo.page.evaluate((data) => {
     currentUser = { id: 'stub-pc', email: 'pc@test', role: 'pc' };
     const show = (ep) => { const d = JSON.parse(JSON.stringify(data)); if (ep === undefined) delete d.reports[0].report.evac_point; else d.reports[0].report.evac_point = ep;
       _incidentReports = d; _incidentReportVersion = null; renderIncidentReport(); return document.getElementById('aar-evac-point').innerText; };
     return { full: show(data.reports[0].report.evac_point), missing: show(undefined), none: show({ arrived: 0, black_arrived: 0, over_30_minutes: 0 }) };
   }, fullReport);
-  for (const t of ['חציון 22.5', 'הארוכה 41', 'מעל 30 דק׳: 2', 'ממתינים בסגירה 1', 'הארוך 37', 'ללא שעת מסירה 1', 'שחורים 1']) assert(evac.full.includes(t), `${rel}: the נאפ״ל box must show "${t}" (got ${evac.full})`);
+  for (const t of ['חציון 22.5', 'הארוכה 41', 'מעל 30 דק׳: 2', 'ממתינים בסגירה 1', 'הארוך 37', 'ללא שעת מסירה 1', 'שחורים 1', 'לאמבולנס 3']) assert(evac.full.includes(t), `${rel}: the נאפ״ל box must show "${t}" (got ${evac.full})`);
   assert(evac.missing.includes('לא נכלל') && !evac.missing.includes('חציון'), `${rel}: an older report must say the part is missing (got ${evac.missing})`);
   assert(evac.none.includes('לא תועדה הגעה') && !evac.none.includes('חציון'), `${rel}: no arrival must say so (got ${evac.none})`);
 

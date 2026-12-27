@@ -1,6 +1,6 @@
 // Real-browser layout test of the MSTART sweep card on a phone (owner, 2026-10-23: "Why does it
 // look so messy?"). Reproduces the reported screen - signed-in admin, field mode on, sweep list
-// with a red casualty marked by a tourniquet, vitals overdue, the "+ פצוע | אותו אזור" button up -
+// with a red casualty marked by a tourniquet, vitals overdue, the in-page "סמן פצוע באזור" button up (the floating button was removed, owner 2026-12-24) -
 // at 375x812 and 412x915, RTL, and fails on:
 // - any two visible elements on the card, the header or the fixed controls whose boxes overlap
 //   (one inside the other is fine; that is nesting, not overlap);
@@ -53,7 +53,6 @@ async function setUp(page) {
     p.zone = 'אזור לא צוין';
     activeSweepPatientId = null;
     renderMstartSweep();
-    showSameZoneFab(p.zone);
   });
   await page.waitForTimeout(300);
   return errors;
@@ -67,7 +66,7 @@ async function collectBoxes(page) {
       '#screen-sweep .patient-card', '#screen-sweep .patient-id', '#screen-sweep .ticket-triage-band',
       '#screen-sweep .ticket-triage-label', '#screen-sweep .ticket-triage-source', '#screen-sweep .debt-chip',
       '#screen-sweep .next-action-box', '#screen-sweep .patient-info > div',
-      '#same-zone-fab', '#field-mode-toggle', '#global-home-btn', '#screen-sweep .bottom-bar',
+      '#sweep-add-casualty-btn', '#field-mode-toggle', '#global-home-btn', '#screen-sweep .bottom-bar',
       '#auth-status-strip', '#auth-status-strip button', '#auth-status-strip summary', '#auth-status-strip .auth-status-text',
     ];
     const seen = new Set();
@@ -118,7 +117,7 @@ function findProblems(boxes, phase) {
       if (a.ancestors.includes(b.idx) || b.ancestors.includes(a.idx)) continue;
       if (!intersect(a, b)) continue;
       // A pinned control over scrolling content is normal mid-scroll. It is a problem only when a
-      // bottom control (FAB, mode toggle, bottom bar) still covers content at the end of the scroll,
+      // bottom control (mode toggle, bottom bar) still covers content at the end of the scroll,
       // since then that content can never be uncovered. Pinned vs pinned always is.
       if (a.fixed !== b.fixed) {
         if (phase !== 'scrolled to end') continue;
@@ -200,7 +199,7 @@ async function checkViewport(browser, vp) {
       process.exit(1);
     }
   }
-  console.log(`browser_mobile_layout_test: ${problems.length ? problems.length + ' problem(s) (report only)' : 'passed'} - ${VIEWPORTS.map((v) => v.width + 'x' + v.height).join(', ')}, RTL, field mode, signed-in header, sweep card, FAB`);
+  console.log(`browser_mobile_layout_test: ${problems.length ? problems.length + ' problem(s) (report only)' : 'passed'} - ${VIEWPORTS.map((v) => v.width + 'x' + v.height).join(', ')}, RTL, field mode, signed-in header, sweep card, add button`);
 })().catch((err) => {
   console.error(err);
   process.exit(1);

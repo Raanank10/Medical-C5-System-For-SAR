@@ -1,4 +1,4 @@
--- 107: an old link or unlink of an external report that arrives late no longer undoes a newer one
+-- 115: an old link or unlink of an external report that arrives late no longer undoes a newer one
 -- (WP-37, docs/GAP_CLOSURE_PLAN.md; the "known limit" in 069). NOT APPLIED LIVE: waits for the
 -- owner's approval.
 --
@@ -10,10 +10,10 @@
 -- events log already holds every link and unlink, so no tombstone table is needed: an event with a
 -- newer one for the same report and patient (by phone time, never later than its arrival) is not
 -- applied. It stays in the log, and a low conflict_log row names the newer event.
--- Everything else is 069's body (live md5 fa827dc9a2ab1353bc2e3007909ca24f, read 2026-12-24).
+-- Everything else is 069's body (live md5 fa827dc9a2ab1353bc2e3007909ca24f, read again 2026-12-27).
 -- Known limit: "newest" is by the phones' clocks. A phone whose clock is slow by more than the gap
 -- between two decisions loses its later one (today the last to arrive wins instead). The phone then
--- shows the server's state (V2.99.108), so the person sees it was not applied and can tap again.
+-- shows the server's state (V2.99.118), so the person sees it was not applied and can tap again.
 -- Not changed: tables, policies, triggers, sync-log.
 -- Rollback: re-run public.project_evacuation_tracking() from 069.
 
@@ -109,7 +109,7 @@ begin
 
     if v_report_id is not null
        and exists (select 1 from patients p where p.id = new.patient_id and p.incident_id = new.incident_id) then
-      -- 107: the newest decision by phone time wins, whichever arrives first. A phone clock ahead of
+      -- 115: the newest decision by phone time wins, whichever arrives first. A phone clock ahead of
       -- the server never counts as later than its arrival.
       v_at := least(new.local_timestamp, now());
       select er.external_reference into v_ref from external_reports er where er.id = v_report_id;

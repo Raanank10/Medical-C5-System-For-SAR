@@ -4,8 +4,9 @@
 //    with the old full_vitals key no longer shows a stuck chip.
 // 2. Unknown tourniquet time is red on a red casualty, orange otherwise; missing_treatment is gone;
 //    the new labels are shown.
-// 3. The sweep screen has exactly one "add casualty" control (the FAB), always up there, also for
-//    a pc running the sweep, and hidden on every other screen.
+// 3. The sweep screen has exactly one "add casualty" control at a time, also for a pc running the
+//    sweep: the in-page "סמן פצוע באזור" with no card open, the red "שמור ועבור לפצוע הבא באזור"
+//    on an open card (owner 2026-12-24; the floating button was removed).
 // 4. A wrong tourniquet limb can be corrected from the patient screen: TOURNIQUET_LIMB_RECORDED
 //    with previous_limb (so the server moves its row), and cancelling an entry asks first. A role
 //    that may not write clinical events (cc) gets no correction controls.
@@ -112,17 +113,26 @@ async function oneAddButton(browser) {
       goTo('sweep');
       const visible = (el) => el.checkVisibility() && el.getBoundingClientRect().height > 0;
       const adders = [...document.querySelectorAll('button')].filter((b) => visible(b)
-        && (/startSweepCasualtyMarker/.test(b.getAttribute('onclick') || '') || b.id === 'same-zone-fab'));
-      return { count: adders.length, fab: document.getElementById('same-zone-fab')?.checkVisibility() || false };
+        && /startSweepCasualtyMarker|saveAndNextSweepCasualty/.test(b.getAttribute('onclick') || ''));
+      return { count: adders.length, add: !!document.getElementById('sweep-add-casualty-btn')?.checkVisibility(), floating: !!document.getElementById('same-zone-fab') };
     }, role);
-    assert(r.fab, `${role}: the FAB must be up on the sweep screen with no casualty yet`);
+    assert(r.add && !r.floating, `${role}: the in-page "סמן פצוע באזור" is up with no casualty yet, no floating button (got ${JSON.stringify(r)})`);
     assert(r.count === 1, `${role}: exactly one add-casualty control on the sweep screen (got ${r.count})`);
   }
-  await page.click('#same-zone-fab');
-  const afterAdd = await page.evaluate(() => ({ n: patients.length, fab: document.getElementById('same-zone-fab').checkVisibility() }));
-  assert(afterAdd.n === 1 && afterAdd.fab, `the FAB adds a casualty and stays up (got ${JSON.stringify(afterAdd)})`);
-  const elsewhere = await page.evaluate(() => { goTo('role-dashboard'); return document.getElementById('same-zone-fab').checkVisibility(); });
-  assert(!elsewhere, 'the FAB must be hidden off the sweep screen');
+  // owner 2026-12-24: with a card open the one control is "שמור ועבור לפצוע הבא באזור" (red),
+  // which closes the card and opens the next casualty in one tap.
+  await page.click('#sweep-add-casualty-btn');
+  const afterAdd = await page.evaluate(() => {
+    const visible = (el) => !!el && el.checkVisibility() && el.getBoundingClientRect().height > 0;
+    const adders = [...document.querySelectorAll('button')].filter((b) => visible(b) && /startSweepCasualtyMarker|saveAndNextSweepCasualty/.test(b.getAttribute('onclick') || ''));
+    const next = document.getElementById('sweep-next-btn');
+    return { n: patients.length, open: !!activeSweepPatient(), count: adders.length, next: visible(next), nextText: next?.textContent.trim(), red: next ? getComputedStyle(next).backgroundColor : '' };
+  });
+  assert(afterAdd.n === 1 && afterAdd.open && afterAdd.count === 1 && afterAdd.next && afterAdd.nextText === 'שמור ועבור לפצוע הבא באזור', `the add button opens a card with one red next button (got ${JSON.stringify(afterAdd)})`);
+  const firstId = await page.evaluate(() => activeSweepPatient().id);
+  await page.click('#sweep-next-btn');
+  const afterNext = await page.evaluate(() => ({ n: patients.length, open: activeSweepPatient()?.id }));
+  assert(afterNext.n === 2 && afterNext.open && afterNext.open !== firstId, `one tap closes the card and opens the next casualty (got ${JSON.stringify(afterNext)})`);
   await context.close();
 }
 

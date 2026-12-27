@@ -322,7 +322,7 @@ async function checkFile(browser, file) {
   await medic.page.evaluate(() => openReportLinkSheet('x', 'SITE_A'));
   assert(await medic.page.locator('#report-link-modal:not(.hidden)').count() === 0, `${rel}: the link sheet does not open for a medic`);
 
-  // database/107: the server did not apply this phone's older decision. Unsent, or sent a moment ago, it
+  // database/115: the server did not apply this phone's older decision. Unsent, or sent a moment ago, it
   // stays on top; sent over a minute ago, the server's state shows.
   const refused = await pc.page.evaluate(() => {
     const box = getOutbox(), key = 'ref-107', pid = 'p-107', out = [];

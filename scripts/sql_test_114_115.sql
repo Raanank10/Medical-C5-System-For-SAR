@@ -1,7 +1,7 @@
--- Local scenario test for database/106 (waiting at the נאפ״ל in the stored report) and 107 (newest
+-- Local scenario test for database/114 (waiting at the נאפ״ל in the stored report) and 115 (newest
 -- link / unlink of an external report wins). THROWAWAY Postgres 16 only, never the live project: it
 -- drops the public and app schemas and builds stand-in tables. Synthetic data only.
---   psql -d <throwaway db> -v ON_ERROR_STOP=1 -f scripts/sql_test_106_107.sql
+--   psql -d <throwaway db> -v ON_ERROR_STOP=1 -f scripts/sql_test_114_115.sql
 -- The last line reads N/N when every check passed.
 \set ON_ERROR_STOP 1
 do $guard$ begin
@@ -15,7 +15,7 @@ do $$ begin create role authenticated; exception when others then null; end $$;
 create type external_source as enum ('mda','united_hatzalah','yedidim','police','idf','civilian','other');
 create table incidents (id uuid primary key, closed_at timestamptz, incident_types text[]);
 create table patients (id uuid primary key, incident_id uuid, current_status text, current_triage text, access_status text,
-  handed_over_at timestamptz, evac_point_arrived_at timestamptz, evacuation_destination text, mda_classification text,
+  handed_over_at timestamptz, evac_point_arrived_at timestamptz, transit_destination text, evacuation_destination text, mda_classification text,
   evacuation_updated_at timestamptz, updated_at timestamptz, version int default 1);
 create table events (id uuid primary key default gen_random_uuid(), incident_id uuid, patient_id uuid, actor_id uuid, actor_role text,
   type text, payload_json jsonb, local_timestamp timestamptz, server_timestamp timestamptz default now());
@@ -30,13 +30,13 @@ create table conflict_log (id uuid primary key default gen_random_uuid(), incide
   reason text, description text not null, payload_json jsonb not null default '{}');
 create function app.build_incident_aar_ext(uuid) returns jsonb language sql as $$ select '{"kind":"incident_aar_statistics"}'::jsonb $$;
 create function app.rescue_patient_was_trapped(uuid, text) returns boolean language sql as $$ select false $$;
-\ir ../database/106_report_evac_point_waiting.sql
-\ir ../database/107_external_report_link_newest_wins.sql
+\ir ../database/114_report_evac_point_waiting.sql
+\ir ../database/115_external_report_link_newest_wins.sql
 create trigger t after insert on events for each row execute function project_evacuation_tracking();
 create table r (n serial, label text, got text, want text);
 create function chk(l text, g text, w text) returns void language sql as $$ insert into r(label,got,want) values (l, coalesce(g,'null'), w) $$;
 
--- 106
+-- 114
 insert into incidents values ('10000000-0000-4000-8000-000000000001', '2026-12-24T12:00:00Z', '{building_collapse}'), ('10000000-0000-4000-8000-000000000002', null, null);
 insert into patients (id, incident_id, current_status, current_triage, evac_point_arrived_at, handed_over_at)
 select gen_random_uuid(), '10000000-0000-4000-8000-000000000001', s, t, a::timestamptz, h::timestamptz from (values
@@ -51,13 +51,17 @@ select gen_random_uuid(), '10000000-0000-4000-8000-000000000001', s, t, a::times
  ('evacuating','black','2026-12-24T10:00Z',null),                 -- black: counted apart
  ('deceased','red','2026-12-24T10:00Z',null),
  ('handed_over','red',null,'2026-12-24T10:10Z')) v(s,t,a,h);      -- never at the evacuation point
+insert into patients (id, incident_id, current_status, current_triage, evac_point_arrived_at, handed_over_at, transit_destination)
+select gen_random_uuid(), '10000000-0000-4000-8000-000000000001', st, t, '2026-12-24T10:00Z', h::timestamptz, 'ambulance' from (values
+ ('handed_over','red','2026-12-24T11:30Z'), ('evacuating','yellow',null), ('evacuating','black',null)) v(st,t,h);  -- at an ambulance: one count, no waiting
 select chk('report numbers', (app.build_incident_aar('10000000-0000-4000-8000-000000000001')->'evac_point')::text,
- jsonb_build_object('arrived',8,'left_with_time',4,'median_minutes',25.0,'longest_minutes',45,'over_30_minutes',2,'waiting_at_close',2,'longest_waiting_at_close_minutes',60,'left_time_unknown',2,'black_arrived',2)::text);
+ jsonb_build_object('arrived',8,'left_with_time',4,'median_minutes',25.0,'longest_minutes',45,'over_30_minutes',2,'waiting_at_close',2,'longest_waiting_at_close_minutes',60,'left_time_unknown',2,'black_arrived',2,'ambulance_arrived',3)::text);
+select chk('rescue part: at the evacuation point at the close, not at an ambulance', app.build_incident_aar('10000000-0000-4000-8000-000000000001')->'rescue'->>'at_evac_point_at_close', '3');
 select chk('empty incident: zeros and nulls, no error', (app.build_incident_aar('10000000-0000-4000-8000-000000000002')->'evac_point')::text,
- jsonb_build_object('arrived',0,'left_with_time',0,'median_minutes',null,'longest_minutes',null,'over_30_minutes',0,'waiting_at_close',0,'longest_waiting_at_close_minutes',null,'left_time_unknown',0,'black_arrived',0)::text);
+ jsonb_build_object('arrived',0,'left_with_time',0,'median_minutes',null,'longest_minutes',null,'over_30_minutes',0,'waiting_at_close',0,'longest_waiting_at_close_minutes',null,'left_time_unknown',0,'black_arrived',0,'ambulance_arrived',0)::text);
 select chk('092 parts kept', (select string_agg(k, ',' order by k) from jsonb_object_keys(app.build_incident_aar('10000000-0000-4000-8000-000000000001')) k), 'evac_point,incident,kind,rescue');
 
--- 107
+-- 115
 insert into external_reports (id, incident_id, source, external_reference) values
  ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','mda','ref-1'), ('20000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','mda','ref-2');
 create function pt(n int) returns uuid language sql as $$ select ('30000000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid $$;
