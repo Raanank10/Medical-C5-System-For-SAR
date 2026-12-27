@@ -1074,7 +1074,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99117</div>
+      <div class="demo-kicker">Demo V2.99118</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1172,7 +1172,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99117</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99118</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1182,7 +1182,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99117</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99118</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3718,10 +3718,16 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
   // dead (black / deceased): the dead are treated last, after all the living, even days later
   // (owner 2026-12-25); the call stays as sent, nothing is hidden.
+  // Also (owner 2026-12-27): a "high" call whose casualty was sorted after it was sent, with no usable
+  // entrapment time (state.noUsableTime), shows as immediate, as a new call would be sent
+  // (extractionMedicCallUrgency). cause "sorted_no_time" tells it apart: a medic's check, not 60+.
   function extractionMedicCallEscalation(urgency, reasonCodes, requirement, state) {
     const s = state || {};
     const none = { urgency: urgency, escalated: false };
     if (s.open === false || s.trapped === false || s.deceased === true) return none;
+    if (requirement === "medic_check_unknown_time" && s.noUsableTime === true && urgency !== "immediate") {
+      return { urgency: "immediate", escalated: true, cause: "sorted_no_time" };
+    }
     if (requirement !== "medic_present") return none;
     const reasons = Array.isArray(reasonCodes) ? reasonCodes : [];
     return { urgency: "immediate", escalated: !reasons.includes("long_entrapment") };
@@ -3991,7 +3997,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.117';
+const APP_VERSION = '2.99.118';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -7528,6 +7534,34 @@ function roleScopedRequests(role){
   if(role==='rpc' || role==='rcc') return [];
   return reinforcementRequests.filter(r=>['SITE_A','SITE_B'].includes(r.siteId||'SITE_A'));
 }
+// The physician deals with the dead last, after all the living (owner 2026-12-27). Only the order on
+// the physician's screen changes: a medic call keeps its urgency. About the dead: every death
+// certification, and an extraction call whose casualties are all known here and dead (a corrected
+// triage moves it back up). A doctor or paramedic request never is: it asks for care, and the app
+// links the site's reds to it by itself (submitReinforcementRequest), so one of them dying says nothing.
+function isRequestAboutDead(r={}){
+  if(r.resourceType==='doctor_death_cert') return true;
+  const linked=r.resourceType==='extraction_medic' ? (r.linkedPatientIds||[]).map(id=>patients.find(p=>p.id===id)) : [];
+  return linked.length>0 && linked.every(p=>p && isDeceasedForEvac(p));
+}
+function isAlertAboutDead(a={}){
+  const req=String(a.id||'').startsWith('reinforcement-') && reinforcementRequests.find(r=>`reinforcement-${r.id}`===a.id);
+  if(req) return isRequestAboutDead(req);
+  const p=a.patientId && patients.find(x=>x.id===a.patientId);
+  return !!p && isDeceasedForEvac(p);
+}
+function physicianAlertOrder(list){ return [...list.filter(a=>!isAlertAboutDead(a)), ...list.filter(isAlertAboutDead)]; }
+// Open requests about the living, then about the dead, then the closed ones.
+function physicianRequestOrder(list){
+  const open=list.filter(isRequestOpen);
+  return [...open.filter(r=>!isRequestAboutDead(r)), ...open.filter(isRequestAboutDead), ...list.filter(r=>!isRequestOpen(r))];
+}
+// The lists show the first eight; the physician is told what is below the cut.
+function physicianHiddenLine(list, isDead){
+  const rest=list.slice(8); if(!rest.length) return '';
+  const dead=rest.filter(isDead).length;
+  return `<div class="role-row-sub" data-physician-hidden="${rest.length}">ועוד ${rest.length}${dead?` · מהם ${dead} על נפטרים`:''}</div>`;
+}
 function roleAlertRows(role){
   const audience=roleConfig(role).audience;
   const reportSites=COMPANY_COMMAND_ROLES.has(role) ? allSites.map(s=>s.id).filter(id=>id!=='ALL')
@@ -8566,7 +8600,7 @@ function pcDrilldownHtml(key){
     return roleSection('סטטוס פצועים', rows);
   }
   if(key==='requests'){
-    const rows=byShownUrgency(roleScopedRequests('pc')).map(r=>roleRow(`${REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType}`,`${r.targetLocation} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status} · ${REINFORCEMENT_URGENCY_LABELS[requestUrgencyOf(r)]||r.urgency}${extractionCallEscalation(r).escalated?' · '+EXTRACTION_ESCALATED_TEXT:''}`)).join('');
+    const rows=byShownUrgency(roleScopedRequests('pc')).map(r=>roleRow(`${REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType}`,`${r.targetLocation} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status} · ${REINFORCEMENT_URGENCY_LABELS[requestUrgencyOf(r)]||r.urgency}${extractionCallEscalation(r).escalated?' · '+extractionEscalatedText(extractionCallEscalation(r)):''}`)).join('');
     return roleSection('בקשות ומשאבים', rows);
   }
   const rows=roleAlertRows('pc').slice(0,8).map(a=>renderAlertCard(a,'commander')).join('');
@@ -8703,18 +8737,22 @@ function openExtractionMedicRequest(p){
   return reinforcementRequests.find(r=>r.resourceType==='extraction_medic' && isRequestOpen(r) && (r.linkedPatientIds||[]).includes(p.id))||null;
 }
 // Automatic escalation (owner 2026-12-25): an open call for an extraction medic whose casualty has
-// reached "medic_present" (60 min trapped or more) is shown on every phone as immediate, with the
+// reached "medic_present" (60 min trapped or more), or was sorted after the call with no usable
+// entrapment time (owner 2026-12-27), is shown on every phone as immediate, with the
 // escalation in place of the outdated "unknown time" reason. Nothing new is written.
 // A call linked to several casualties escalates when any of them does. A casualty this phone does
 // not hold cannot be judged here: the call then shows as sent.
 function extractionCallEscalation(r){
-  const none={urgency:r?.urgency, escalated:false, atMs:NaN};
+  let none={urgency:r?.urgency, escalated:false, atMs:NaN};
   if(!r || r.resourceType!=='extraction_medic') return none;
   for(const id of (r.linkedPatientIds||[])){
     const p=patients.find(x=>x.id===id);
     if(!p) continue;
     const e=C5Rules.extractionMedicCallEscalation(r.urgency, r.reasonCodes, rescueExtractionRequirementOf(p),
-      {open:isRequestOpen(r), trapped:isTrappedForRescue(p), deceased:isDeceasedForEvac(p)});
+      {open:isRequestOpen(r), trapped:isTrappedForRescue(p), deceased:isDeceasedForEvac(p), noUsableTime:rescueTrappedMinutes(p)===null});
+    // No usable clock: the CC hand-off counts from the request itself.
+    // Another linked casualty at 60+ minutes says more, so keep looking.
+    if(e.cause==='sorted_no_time'){ none={...e, atMs:NaN}; continue; }
     // When it escalated: 60 minutes after the entrapment clock's start (for the CC hand-off timer).
     if(e.escalated || e.urgency!==r.urgency){ const start=rescueEntrapmentClock(p).ms; return {...e, atMs:Number.isFinite(start)?start+C5Rules.LONG_ENTRAPMENT_MINUTES*60000:NaN}; }
   }
@@ -8723,7 +8761,7 @@ function extractionCallEscalation(r){
 // The 30-second tick redraws the open screen when a call crosses the line (offline too).
 let _extractionEscalationSig='';
 function checkExtractionEscalations(){
-  const sig=reinforcementRequests.filter(r=>{ if(r.resourceType!=='extraction_medic') return false; const e=extractionCallEscalation(r); return e.escalated || e.urgency!==r.urgency; }).map(r=>r.id).sort().join(',');
+  const sig=reinforcementRequests.filter(r=>{ if(r.resourceType!=='extraction_medic') return false; const e=extractionCallEscalation(r); return e.escalated || e.urgency!==r.urgency; }).map(medicExtractionCallKey).sort().join(',');
   if(sig===_extractionEscalationSig) return;
   _extractionEscalationSig=sig;
   refreshActiveScreenData();
@@ -8735,11 +8773,13 @@ function byShownUrgency(list){
 }
 function requestUrgencyOf(r){ return r?.resourceType==='extraction_medic' ? extractionCallEscalation(r).urgency : r?.urgency; }
 const EXTRACTION_ESCALATED_TEXT='⬆ הוסלם: לכוד 60+ דק׳ · נדרש חובש נוכח בחילוץ';
+const EXTRACTION_SORTED_NO_TIME_TEXT='⬆ הוסלם: מוין, זמן הלכידה לא ידוע · נדרשת בדיקת חובש';
+function extractionEscalatedText(e){ return e?.cause==='sorted_no_time' ? EXTRACTION_SORTED_NO_TIME_TEXT : EXTRACTION_ESCALATED_TEXT; }
 function requestReasonText(r){
   const e=extractionCallEscalation(r);
-  const codes=(r?.reasonCodes||[]).filter(x=>!(e.escalated && x==='unknown_entrapment_time'));
+  const codes=(r?.reasonCodes||[]).filter(x=>!(e.escalated && (x==='unknown_entrapment_time' || (e.cause==='sorted_no_time' && x==='unsorted_trapped'))));
   const text=codes.map(x=>REINFORCEMENT_REASON_LABELS[x]||x).join(' / ');
-  return e.escalated ? [EXTRACTION_ESCALATED_TEXT, text].filter(Boolean).join(' · ') : text;
+  return e.escalated ? [extractionEscalatedText(e), text].filter(Boolean).join(' · ') : text;
 }
 // "בקש חובש לבדיקה" (owner, 2026-11-19): a medical request linked to the casualty, to the PC / CC
 // and the incident's medics (database/087).
@@ -8779,7 +8819,7 @@ function rescueExtractionBlockedHtml(p){
       : '⚕ טרם מוין — נדרשת בדיקת חובש לפני חילוץ';
   const req=openExtractionMedicRequest(p);
   const action=req
-    ? `<div class="role-row-sub" data-rescue-medic-requested="${escAttr(p.id)}" style="margin-top:6px">בקשה לחובש נשלחה ${new Date(req.createdAt||Date.now()).toTimeString().slice(0,5)} · ${escAttr(REINFORCEMENT_STATUS_LABELS[req.status]||req.status)}${extractionCallEscalation(req).escalated?`<div data-rescue-medic-escalated="${escAttr(p.id)}" style="color:var(--red);font-weight:800;margin-top:2px">${EXTRACTION_ESCALATED_TEXT} · מיידי</div>`:''}</div>`
+    ? `<div class="role-row-sub" data-rescue-medic-requested="${escAttr(p.id)}" style="margin-top:6px">בקשה לחובש נשלחה ${new Date(req.createdAt||Date.now()).toTimeString().slice(0,5)} · ${escAttr(REINFORCEMENT_STATUS_LABELS[req.status]||req.status)}${extractionCallEscalation(req).escalated?`<div data-rescue-medic-escalated="${escAttr(p.id)}" style="color:var(--red);font-weight:800;margin-top:2px">${extractionEscalatedText(extractionCallEscalation(req))} · מיידי</div>`:''}</div>`
     : `<button class="demo-mini-btn rcc-request-medic-btn" data-rescue-request-medic="${escAttr(p.id)}" onclick="rescueRequestExtractionMedic('${escAttr(p.id)}')">בקש חובש לבדיקה</button>`;
   return `<div class="rcc-extract-blocked" data-rescue-extract-blocked="${escAttr(p.id)}" data-rescue-extract-need="${need}">${text}${action}</div>`;
 }
@@ -9386,7 +9426,7 @@ function renderCcCommandBoard(){
   ].join('');
   const reqQueue=byShownUrgency(focusedOpenReqs).slice(0,6).map(r=>roleRow(
     `${r.type==='resupply'?'השלמת ציוד':(REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType)} · ${REINFORCEMENT_URGENCY_LABELS[requestUrgencyOf(r)]||r.urgency}`,
-    `${r.type==='resupply'?resupplyItemsText(r):r.targetLocation} · ${r.eventName||siteNameById(r.siteId)} · פתוח ${minutesSinceIso(r.createdAt)} דק׳${extractionCallEscalation(r).escalated?' · '+EXTRACTION_ESCALATED_TEXT:''}`,
+    `${r.type==='resupply'?resupplyItemsText(r):r.targetLocation} · ${r.eventName||siteNameById(r.siteId)} · פתוח ${minutesSinceIso(r.createdAt)} דק׳${extractionCallEscalation(r).escalated?' · '+extractionEscalatedText(extractionCallEscalation(r)):''}`,
     `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
       <button class="demo-mini-btn" onclick="event.stopPropagation();assignReinforcementRequest('${r.id}')">שייך ✓</button>
       <button class="demo-mini-btn" onclick="event.stopPropagation();fulfillReinforcementRequest('${r.id}')">אשר מילוי ✓</button>
@@ -9959,7 +9999,7 @@ function isMedicViewer(){
   return activeScreenId()==='dashboard';
 }
 // A call the medic dismissed comes back once it escalates (a new key, so it vibrates again too).
-function medicExtractionCallKey(r){ return extractionCallEscalation(r).escalated ? `${r.id}:escalated` : r.id; }
+function medicExtractionCallKey(r){ const e=extractionCallEscalation(r); return e.escalated ? `${r.id}:${e.cause||'escalated'}` : r.id; }
 function openMedicExtractionCalls(){
   return reinforcementRequests.filter(r=>r.resourceType==='extraction_medic' && isRequestOpen(r) && !_medicExtractionDismissed.has(medicExtractionCallKey(r)))
     .sort((a,b)=>(requestUrgencyOf(b)==='immediate')-(requestUrgencyOf(a)==='immediate'));
@@ -10276,8 +10316,8 @@ function renderRoleDashboard(role=activeRoleDashboard){
   updateClock();
   const cfg=roleConfig(role);
   const pts=roleScopedPatients(role);
-  const alerts=roleAlertRows(role);
-  const requests=roleScopedRequests(role);
+  const alerts=role==='physician' ? physicianAlertOrder(roleAlertRows(role)) : roleAlertRows(role);
+  const requests=role==='physician' ? physicianRequestOrder(roleScopedRequests(role)) : roleScopedRequests(role);
   const header=document.getElementById('role-header-title');
   const sub=document.getElementById('role-header-subtitle');
   if(header) header.textContent=cfg.title;
@@ -10293,7 +10333,7 @@ function renderRoleDashboard(role=activeRoleDashboard){
     roleMetric(['cc','rcc'].includes(role)?commandPlatoons().length:allSites.filter(s=>s.id!=='ALL').length, ['cc','rcc'].includes(role)?unitPluralLabel():'מוקדים')
   ].join('');
   const responsibilities=cfg.responsibilities.map(x=>roleRow(x,'אחריות תפקיד')).join('');
-  const alertHtml=alerts.slice(0,8).map(a=>renderAlertCard(a,'commander')).join('');
+  const alertHtml=alerts.slice(0,8).map(a=>renderAlertCard(a,'commander')).join('')+(role==='physician'?physicianHiddenLine(alerts,isAlertAboutDead):'');
   let objects='';
   if(role==='pc'){
     const myPts=roleScopedPatients('pc');
@@ -10351,7 +10391,7 @@ function renderRoleDashboard(role=activeRoleDashboard){
   const reqHtml=requests.slice(0,8).map(r=>roleRow(
     `${r.id} · ${r.type==='resupply'?'השלמת ציוד':(REINFORCEMENT_RESOURCE_LABELS[r.resourceType]||r.resourceType)}`,
     `${r.type==='resupply'?resupplyItemsText(r):r.targetLocation} · ${r.type==='resupply'?resupplyStatusText(r):(REINFORCEMENT_STATUS_LABELS[r.status]||r.status)} · ${r.type==='resupply'?(r.truckAvailability==='available'?'זמין ברכב חוג״ד':'דורש מ״פ רפואה'):requestReasonText(r)}`
-  )).join('');
+  )).join('')+(role==='physician'?physicianHiddenLine(requests.filter(isRequestOpen),isRequestAboutDead):'');
   const actions=[
     ['rpc','rcc'].includes(role)?`<button class="demo-mini-btn" onclick="openFirstResponderReport('${role}')">דיווח פצוע ראשוני</button>`:'',
     // PC/CC reach the full command screen from the כוחות tab's "מסך בקרה מלא (חפ״ק)" button.
