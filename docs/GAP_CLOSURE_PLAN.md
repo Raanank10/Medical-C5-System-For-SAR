@@ -72,7 +72,7 @@ Nineteen recommendations were put to the owner; all were accepted except number 
 | 19 | Track T7 | One line in the app says that command can see the medic's location |
 
 **Answers to follow-up questions, 2026-12-27**
-- **`111` and `112`:** approved, and applied live the same day. `113`, `114` and `115` are not approved yet.
+- **`111` and `112`:** approved, and applied live the same day. `114` and `115` approved by the owner the same evening, to be applied right after #180 merges; `113` is not approved yet.
 - **WP-46:** a new tourniquet that was never marked as bleeding, cancelled as a typing mistake after "yes, controlled", brings the limb back to "controlled". Clinically right, no change.
 - **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately; the physician deals with the dead casualty last, after all the living. Built: the call in #175; on the physician's screen (V2.99.118), death certifications and medic calls for the dead come after everything about the living.
 - **#168:** after a merge of two companies' sites, the PC, RCC and RPC who are members of the duplicate keep full access.
@@ -1103,7 +1103,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-34 Test gaps | P3 | Done in this PR: `scripts/browser_aar_screen_test.js`, CI job `analytics-tests` (98 tests) | this PR | |
 | WP-35 Record what is applied live | P3 | Done 2026-12-24, read-only: `004`-`105` all applied, every live function equals its newest repo definition | this PR | [LIVE_SCHEMA_STATUS.md](LIVE_SCHEMA_STATUS.md) |
 | WP-36 Demo constants | P3 | Done in this PR (V2.99.116), no SQL | this PR | `SITE_A` is the active incident's local key, not a leak; demo people and platoons were: see the section |
-| WP-37 Unlink tombstone | P3 | Built in this PR (`database/115`), **not applied live, waits for the owner** | this PR | newest decision by phone time wins, both ways; no table: the events log is the tombstone; the ignored one gets a low `conflict_log` row |
+| WP-37 Unlink tombstone | P3 | Built in this PR (`database/115`), **not applied live, waits for the owner** | #180 | newest decision by phone time wins, both ways; no table: the events log is the tombstone; the ignored one gets a low `conflict_log` row |
 | WP-39 Evacuation point = נאפ"ל | P2 | Done (V2.99.77), no SQL | this PR | owner 2026-11-18; reverses WP-18's "נקודת פינוי"; one per site |
 | WP-40 30 min at the נאפ"ל alert | P2 | Done (V2.99.78), no SQL | this PR | owner 2026-11-18/19: PC + CC, every colour but black, from the send, 30 warn / 60 critical. Since WP-32 step 4 from the arrival, to medic, physician, PC, CC, RPC, RCC |
 | WP-41 Banner: patient to / at the נאפ"ל | P2 | Done (V2.99.79), no SQL | this PR | owner 2026-11-18/19; send + arrival, medic / paramedic / physician, open or close, 15 s |
