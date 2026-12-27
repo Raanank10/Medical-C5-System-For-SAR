@@ -30,6 +30,8 @@ Vitals, triage, injury zones, medication events, tourniquet application/reassess
 
 Operationally necessary for a SAR/MCI command tool — commanders need to know where patients and devices are. `device_presence.current_location_json` in particular is real-time personnel location tracking (where is medic X right now), which is a materially different sensitivity level than "where is a patient" — it's tracking the *responder*, not the casualty.
 
+`device_heartbeats` (`database/111`) copies no location, but keeps when each named responder's phone was connected, for the WP-29 false-alarm measurement. Only an admin and the service key read it. How long it is kept is an open owner decision.
+
 **Finding**: necessary for the stated purpose, but `device_presence` location tracking deserves its own explicit acknowledgment to anyone using this system operationally: real-time responder location is being collected. This isn't a minimization problem (the command use case genuinely needs it) but it is a *disclosure* problem — nothing currently tells a medic that their live location is visible to command roles. Recommend a one-line notice in the app itself (not just a doc), not a schema change.
 
 ### 5. External/cross-system data — `external_reports`, `external_patient_links`
