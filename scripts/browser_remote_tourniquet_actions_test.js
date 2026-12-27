@@ -241,6 +241,7 @@ async function main() {
       const al = (ev) => ({ id: 'al-1', patient_id: p.id, alert_type: 'TOURNIQUET_RELEASE_REFUSED', severity: 'critical', payload_json: { source: 'server_projection', event_id: ev, tourniquet_id: 'row-n', limb: 'right_leg', refusal: 'TOURNIQUET_CONVERSION_PAST_LIMIT' } });
       applyRefusedTourniquetReleases([al('ev-o-rel')], rows, null);
       const other = a.status;
+      a.effectiveness = 'effective'; answerConversionCheck(p.id, 'right_leg', 'bleeding_continues'); getOutbox().forEach((e) => { e.synced = true; });
       applyRefusedTourniquetReleases([al('ev-n-rel')], rows, null);
       applyRefusedTourniquetReleases([al('ev-n-rel')], rows, null);
       const notices = [...document.querySelectorAll('#tq-remote-notice .tq-remote-notice-row')].map((r) => r.textContent);
@@ -248,7 +249,7 @@ async function main() {
       const spoof = isServerAlertRow({ ...al('x'), payload_json: { source: 'server_watchdog' } });
       return { other, status: a.status, active: activeTourniquets(p).includes(a), notices, cmd, spoof };
     });
-    assert(ref.other === 'converted' && ref.status === 'active' && ref.active, `a refused release goes back to active, got ${JSON.stringify(ref)}`);
+    assert(ref.other === 'converted' && ref.status === 'ineffective' && ref.active, `a refused release goes back to active, with the "no" answered meanwhile, got ${JSON.stringify(ref)}`);
     assert(ref.notices.length === 1 && ref.notices[0].includes('השרת לא אישר') && ref.notices[0].includes('עבר זמן ההמרה'), `one notice with the reason, got ${JSON.stringify(ref.notices)}`);
     assert(ref.cmd.length === 1 && ref.cmd[0].severity === 'critical' && ref.cmd[0].audience.includes('pc') && ref.cmd[0].audience.includes('cc') && ref.cmd[0].detail.includes('החסם עדיין פעיל') && !ref.spoof,
       `the refusal is a critical alert for command, got ${JSON.stringify(ref.cmd)}`);
@@ -317,8 +318,9 @@ async function main() {
     });
     for (const [k, v] of Object.entries(rv)) assert(v === true, `review: ${k} failed, got ${JSON.stringify(rv)}`);
 
-    // 11. Owner, 2026-11: another phone's "דימום נשלט" never clears a "bleeding continues" recorded on
-    // this phone. It is shown as a conflict, and only a check on this phone closes it.
+    // 11. Owner 2026-12-27: another phone's "דימום נשלט" that did not see this phone's "bleeding
+    // continues" is a conflict and clears nothing (here: checks from an older version, which do not say
+    // what they saw). Checks that did see it: browser_two_phone_bleeding_test.js.
     const cf = await page.evaluate(() => {
       const me = getDeviceId(), M = 60000, now = Date.now(), out = {};
       currentUser = null; activeRoleDashboard = 'medic';
@@ -355,8 +357,8 @@ async function main() {
       out.keptAfterOtherBleeding = bleeds(t) && !!t.checkConflict;
       // Survives a reload.
       const again = JSON.parse(JSON.stringify(t));
-      out.persists = !!again.checkConflict && isOwnBleedingCheck(again);
-      // Only a check here closes it, and it is sent.
+      out.persists = !!again.checkConflict && isBleedingTourniquet(again);
+      // A check by a medic who sees it closes it, and it is sent.
       const s0 = getOutbox().length;
       recheckTourniquet(p.id, t.id, 'effective');
       const sent = getOutbox().slice(s0).filter((e) => e.type === 'TOURNIQUET_REASSESSMENT');
@@ -401,7 +403,7 @@ async function main() {
       applyServerTourniquets(row3('effective'), site, null);
       out.sideQueryFailed = bleeds(cur()) && cur().timeUnknown === true && cur().appliedEventId === 'cf-app3' && !!cur().checkConflict;
       // No local record left (incident re-entry): the server's bleeding check is still this phone's.
-      w.tourniquets = []; w.tourniquet = null;
+      w.tourniquets = []; w.tourniquet = null; w.bleedChecks = [];
       TQ_EVENT_META.set('cf-11', { device: me, leid: 'mine-11', role: 'medic', type: 'TOURNIQUET_REASSESSMENT', at: now });
       applyServerTourniquets(row3('bleeding_continues'), site, meta3('cf-11'));
       chk('cf-12', Date.now() + M); applyServerTourniquets(row3('effective'), site, meta3('cf-12'));
@@ -429,7 +431,7 @@ async function main() {
     // The buttons are on the patient screen and work by a tap.
     await page.evaluate(() => {
       const p = patients.find((x) => x.id === 'eeeeeeee-0000-4000-8000-0000000000f1');
-      const t = p.tourniquets[0]; t.effectiveness = 'bleeding_continues'; t.status = 'ineffective'; t.bleedingHere = Date.now();
+      const t = p.tourniquets[0]; t.effectiveness = 'bleeding_continues'; t.status = 'ineffective';
       t.checkConflict = { role: 'paramedic', at: Date.now(), eventId: 'cf-9' };
       document.getElementById('tq-remote-notice')?.remove();
       openPatient(p.id);

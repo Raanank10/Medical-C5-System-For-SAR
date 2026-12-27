@@ -284,6 +284,35 @@
     return { allowed: true, reason: null };
   }
 
+  // Bleeding checks from several phones (WP-46, owner 2026-12-27). Phone clocks are never compared:
+  // each check names the checks its phone was showing (`seen`). A "bleeding continues" stays open
+  // until a "controlled" check that saw it. check: { key, ev, effective, seen: [..], on: [..] }; `on`
+  // names what was checked (a tourniquet, its server row, or the conversions it answers for), `ev` is
+  // the check's server event id, which a phone may know (as "ev:<id>") before it knows the key.
+  function openBleedingChecks(checks, names) {
+    const list = Array.isArray(checks) ? checks : [];
+    const wanted = new Set(names);
+    const closed = new Set();
+    list.forEach((c) => { if (c.effective) (c.seen || []).forEach((k) => closed.add(k)); });
+    return list.filter((c) => !c.effective && !closed.has(c.key) && !(c.ev && closed.has("ev:" + c.ev)) && (c.on || []).some((k) => wanted.has(k)));
+  }
+  // A real disagreement: a "controlled" check that did not see the open bleeding, and that the phone
+  // which recorded the bleeding had not seen either. Otherwise the bleeding is simply the newer word.
+  function bleedingChecksConflict(open, controlledKey) {
+    return open.length > 0 && !open.some((c) => (c.seen || []).includes(controlledKey));
+  }
+  // One limb after its tourniquets were converted to direct pressure (owner 2026-12-27): "bleeding"
+  // until a check that saw it; "replaced" when a new tourniquet was put on that limb since;
+  // "unchecked" until every conversion (by its own id: an earlier answer does not count for a later
+  // conversion) was answered. Never "controlled" by itself.
+  function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet }) {
+    if (openBleedingChecks(checks, names).length) return "bleeding";
+    if (limbHasNewTourniquet) return "replaced";
+    const answered = new Set();
+    (checks || []).forEach((c) => (c.on || []).forEach((k) => answered.add(k)));
+    return conversionIds.every((k) => answered.has(k)) ? "controlled" : "unchecked";
+  }
+
   // Who may cancel a resupply request, and when (WP-24, repo owner 2026-11-18; database/084 holds
   // the same rule on the server). cc, chamal and admin: any open request (requested, dispatched,
   // in transit). pc: only while the request still waits at its own level (medic_to_pc, requested).
@@ -985,6 +1014,9 @@
     MARCH_LETTERS,
     marchStatus,
     mergeMarchReviews,
+    openBleedingChecks,
+    bleedingChecksConflict,
+    afterConversionStatus,
     marchSeenFrom,
     rescueExtractionRequirement,
     extractionMedicCallEscalation,

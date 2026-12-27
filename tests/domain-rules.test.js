@@ -926,4 +926,33 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.evacPointWithoutMedic(way(5, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'pc' })), true, 'a PC who says no medic');
 }
 
+// Bleeding checks from several phones (WP-46, owner 2026-12-27): by what each phone saw, never by clocks.
+{
+  const b = (key, seen = [], on = ['t'], ev) => ({ key, ev, effective: false, seen, on });
+  const ok = (key, seen = [], on = ['t']) => ({ key, effective: true, seen, on });
+  const open = (list, names = ['t']) => rules.openBleedingChecks(list, names).map((c) => c.key).join();
+  assert.equal(open([b('b1')]), 'b1');
+  assert.equal(open([b('b1'), ok('c1', ['b1'])]), '', 'a check that saw it closes it');
+  assert.equal(open([ok('c1', ['b1']), b('b1')]), '', 'order does not matter');
+  assert.equal(open([b('b1'), ok('c1')]), 'b1', 'one that did not see it does not');
+  assert.equal(open([b('b1'), ok('c1', ['b1']), b('b2')]), 'b2', 'new bleeding opens again');
+  assert.equal(open([b('b1'), b('b2', ['b1'])]), 'b1,b2', 'only "controlled" closes');
+  assert.equal(open([b('b1', [], ['other'])]), '');
+  assert.equal(open([b('b1', [], ['row:1'])], ['t', 'row:1']), 'b1', 'known only by its server row');
+  assert.equal(open([b('b1', [], ['t'], 'e9'), ok('c1', ['ev:e9'])]), '', 'seen from the server row, before the event was read');
+  assert.equal(rules.bleedingChecksConflict([b('b1')], 'c1'), true);
+  assert.equal(rules.bleedingChecksConflict([b('b1', ['c1'])], 'c1'), false, 'the bleeding phone knew that check: newer word, no conflict');
+  assert.equal(rules.bleedingChecksConflict([], 'c1'), false);
+  const st = (checks, conversionIds = ['v1'], limbHasNewTourniquet = false) => rules.afterConversionStatus({ checks, names: ['t', ...conversionIds], conversionIds, limbHasNewTourniquet });
+  assert.equal(st([]), 'unchecked');
+  assert.equal(st([ok('c0')]), 'unchecked', 'a check from before the conversion does not count');
+  assert.equal(st([ok('c1', [], ['v1'])]), 'controlled');
+  assert.equal(st([ok('c1', [], ['v1'])], ['v1', 'v2']), 'unchecked', 'a later conversion asks again, also of the same tourniquet');
+  assert.equal(st([b('b1', [], ['v1'])]), 'bleeding');
+  assert.equal(st([ok('c1', [], ['v1']), b('b1', ['c1'], ['v1'])]), 'bleeding', 'it can come back after "controlled"');
+  assert.equal(st([b('b1', [], ['v1'])], ['v1'], true), 'bleeding', 'a new tourniquet alone does not close it');
+  assert.equal(st([b('b1', [], ['v1']), ok('c2', ['b1'], ['new'])], ['v1'], true), 'replaced');
+  assert.equal(st([], ['v1'], true), 'replaced');
+}
+
 console.log("Domain rule tests passed.");
