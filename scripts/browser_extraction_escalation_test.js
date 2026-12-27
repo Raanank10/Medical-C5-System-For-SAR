@@ -106,6 +106,13 @@ function assert(condition, message) {
       // A call already for long entrapment, immediate: urgent but not labelled "הוסלם".
       const lr = { ...req, id: 'REQ-LONG', urgency: 'immediate', reasonCodes: ['long_entrapment'] };
       const long = { esc: extractionCallEscalation(lr), text: requestReasonText(lr) };
+      // Sent as immediate (no usable time, owner 2026-12-27), later 60+ min by the clock: the open screen redraws too.
+      { const keep = { u: req.urgency, r: req.reasonCodes, c: p.createdAt, m: p.lastModifiedAt }, orig = refreshActiveScreenData; let drawn = 0;
+        refreshActiveScreenData = () => { drawn++; };
+        req.urgency = 'immediate'; req.reasonCodes = ['unknown_entrapment_time'];
+        p.createdAt = ago(20); p.lastModifiedAt = ago(20); checkExtractionEscalations(); drawn = 0;
+        p.createdAt = ago(65); p.lastModifiedAt = ago(65); checkExtractionEscalations(); post.immediateRedraw = drawn;
+        refreshActiveScreenData = orig; req.urgency = keep.u; req.reasonCodes = keep.r; p.createdAt = keep.c; p.lastModifiedAt = keep.m; }
       // Freed: the call is not escalated (database/087 closes it on the server).
       p.trapStatus = 'not_trapped';
       const freed = extractionCallEscalation(req);
@@ -121,6 +128,7 @@ function assert(condition, message) {
     assert(!r.pre.at59, `59.5 min: not escalated yet`);
     assert(!r.post.stale && r.post.tickRedrew, `the 30-second tick redraws the open RCC screen when the call escalates: before ${r.post.stale}, after ${r.post.tickRedrew}`);
     assert(Number.isFinite(r.post.handoffMin) && r.post.handoffMin <= 0, `the CC hand-off counts from the escalation at 60 min (5 min ago), not from now: ${r.post.handoffMin}`);
+    assert(r.post.immediateRedraw === 1, `a call sent as immediate redraws the open screen when it reaches 60 minutes: ${r.post.immediateRedraw}`);
     assert(r.post.assigned && r.post.blocked && r.post.two, `an assigned call, "אין גישה" and a two-casualty call escalate: ${JSON.stringify([r.post.assigned, r.post.blocked, r.post.two])}`);
     assert(!r.post.black.escalated && r.post.black.urgency === 'high', `a casualty confirmed dead does not escalate the call: ${JSON.stringify(r.post.black)}`);
     assert(!r.post.missing.escalated && r.post.missing.urgency === 'high', `a casualty this phone lacks: the call shows as sent: ${JSON.stringify(r.post.missing)}`);
