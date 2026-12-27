@@ -46,6 +46,42 @@ Some WPs cannot finish without one of these. Ask before starting the WP that nee
 | D9 | **Decided 2026-10-22 by the owner: closing an incident ends access to its patients for everyone but admin, and stores an after-action report automatically.** Report: statistics only, no identities (counts by triage, timings, tourniquet times, evacuations by destination, MDA vs field counts, supply use, sync problems, per-unit breakdown; patients by temporary number only); command and everyone else read the report instead of the patients. Names and identifying descriptions are still erased only by the manual finalize (command), as today, until clinical governance (track T2) decides retention; finalize stays allowed on a closed incident. Reopening restores the previous access; the next close stores a new report version and keeps the old one. Details decided the same day: phones remove a closed incident's patients once every record they made has synced (never an unsent one); records arriving after the close are accepted and stored, and the report says how many; the report is read by the incident's members and its command roles. A "leave incident" button is dropped: it came from the 2026-10-19 audit, not the field, and its real concern (access kept after an incident ends) is covered by this decision. | WP-16 | |
 | D10 | **Decided 2026-10-22 by the owner: no more draft incidents.** A medic or paramedic opens an official incident directly. Their PC, CC, RPC and RCC are informed automatically: a pulsing banner on their dashboards (who opened it, where, how many patients) until each of them acknowledges it (per person, stored on the server). Before opening, the phone lists open incidents of the medic's unit from the last hours ("join this instead?"); duplicates that still happen are merged per D8. The opener can cancel their own incident as a false alarm while it has no patients; after that, closing follows the existing rules (`040`). The medical company's structure is known from the start: every medic has a company and platoon before field use, so a medic without a unit is a setup error; as a safety net CC, chamal and admin (who see every incident) still get the banner, flagged "no unit". The incident gets the opener's company, and the opener's platoon when the roster gives the medic one; that platoon's RPC is informed. Without a platoon, the PC and RCC are informed and the banner asks them to choose the platoon. Revised by the owner the same day: every RPC of the company is informed too until the platoon is chosen, then only that platoon's RPC keeps the banner (`064d`); the banner gives header fields only, and an RPC still reaches the incident itself only through its platoon (`053`). Replaces the spec's draft path (`C5_SENTINEL_SAR_MVP_SPEC_v1.2.md` sec 2.1 Site Guard and the draft approval banner). | WP-11 part 2 | |
 
+### Owner decisions, 2026-12-27
+
+Nineteen recommendations were put to the owner; all were accepted except number 13 (Telegram, WP-30), which stays undecided: build nothing for it. Where a line below differs from an older text of the WP, this one wins. A decision is not a build: the Status table says what exists. Every SQL or `sync-log` change below still goes to the owner as final SQL before it is applied.
+
+| # | Subject | Decision |
+| --- | --- | --- |
+| 1 | WP-46 (#179) | Merge after the reviewers ran again (merged 2026-12-27). Every phone is updated before the drill |
+| 2 | WP-34/35/36 and the drill kit (#181) | Merge (merged 2026-12-27) |
+| 3 | Unknown entrapment time (#175) | Only a **sorted** casualty with no usable time makes the medic call immediate. "Trapped at least N minutes" under 60, and unsorted with no known time, stay high (merged 2026-12-27) |
+| 4 | Stored report (#180) | Arrivals at an ambulance are counted apart from the waiting at the נאפ״ל. New SQL numbers |
+| 5 | Heartbeat history (#159) | Before the drill |
+| 6 | A site with no company (#168) | Only the CC, chamal or admin give it a company, a closed site too |
+| 7 | Merging sites of two companies (#168) | The duplicate's company keeps reading the merged site, as after a handover; its records from before the merge are still accepted late |
+| 8 | `INC-261118-4F7780` (open, no casualties) | The owner closes it in the app |
+| 9 | WP-27b | The medic who registered a casualty is responsible until the PC or CC reassigns. On a relief of the PC the casualties go to the new PC |
+| 10 | WP-42 | The PC approves; the CC and chamal can reject or reopen. "חובש סיים" is a badge only. Casualties the medic treated but did not register are a warning, not a block |
+| 11 | WP-47 | PC, CC, chamal and physician keep the direct close and the override. The RCC gets a banner that does not expire and is cancelled when a new casualty is opened. Online only |
+| 12 | WP-45 | The intro replaces the `enroute` text and one "ⓘ" chip replaces the tour buttons. All ten Hebrew intros are drafted for the owner's review |
+| 14 | WP-29 (#156) | Parked until the drill shows the rate of false alarms |
+| 15 | WP-38 | The PC or CC may close a resupply the medic never confirms, with a reason, without raising the bag |
+| 16 | WP-27 | On a phone that may only read, the buttons are off and say why |
+| 17 | Tourniquets, after WP-46 | (a) The recording phone follows a start time entered on another phone. (b) A release that names no tourniquet (old version, offline) affects only tourniquets put on before it (SQL) |
+| 18 | WP-28, the 13 unused event types | Decided after the drill |
+| 19 | Track T7 | One line in the app says that command can see the medic's location |
+
+**Answers to follow-up questions, 2026-12-27**
+- **`111` and `112`:** approved, and applied live the same day. `113`, `114` and `115` are not approved yet.
+- **WP-46:** a new tourniquet that was never marked as bleeding, cancelled as a typing mistake after "yes, controlled", brings the limb back to "controlled". Clinically right, no change.
+- **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately; the physician deals with the dead casualty last, after all the living. Built: the call in #175; on the physician's screen (V2.99.118), death certifications and medic calls for the dead come after everything about the living.
+- **#168:** after a merge of two companies' sites, the PC, RCC and RPC who are members of the duplicate keep full access.
+- **#175, a call sent before sorting:** a medic call sent as "high" for an unsorted casualty shows as immediate once the casualty is sorted and no entrapment time is usable, as it already does at 60 minutes (owner accepted the recommendation). Built in V2.99.118.
+
+**Order:** 1, 2, 3, 5, 6, then the drill, then 4 and 7, then 9-12, 15-17 and 19.
+
+**Still needed from the owner:** the drill's date, people and phones (two medics and a PC who is not an admin, at least one Android and one iPhone); who the qualified clinical reviewer is; Supabase Pro (D6); how long each kind of data is kept and who decides, `device_heartbeats` included; branch protection on `main` that requires the `validate` workflow.
+
 ## Work packages
 
 Order: WP-0 and WP-1 first (they make every later WP safer). Then WP-2 to WP-5, which are the P1 items that would mislead a commander in the first multi-phone field test. Then P2, then P3.
@@ -368,6 +404,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 7. WP-32 and WP-34 to WP-37 any time.
 8. WP-38 after WP-19 (owner 2026-11-18); WP-24 touches the same flow.
 9. WP-43 to WP-45 (onboarding, added 2026-11-24): WP-43 done (V2.99.94, #165), WP-44 done on its engine (V2.99.102), WP-45 any time. WP-47 (added 2026-11-28, RPC recommends closing, RCC confirms) is a server change and goes through `c5-db-change`. They touch `index.html` only; no SQL.
+10. WP-49 (command scope, added 2026-11-27): decided 2026-12-27; `database/112` applied live 2026-12-27; `113` written and tested locally, applied after the drill once the owner approves it.
 
 | Round 2 WP | Title | Priority | Needs from the owner first |
 | --- | --- | --- | --- |
@@ -380,9 +417,9 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-25 | Medic incident type and mismatch report synced | P2 | - (decided 2026-10-23) |
 | WP-26 | PC deterioration review request synced | P2 | - (decided 2026-10-23, shape 2026-11-19/21) |
 | WP-27 | CC moves a site's patients to another platoon (built as: CC hands a whole site to another company or brings one in to reinforce it, with relief) | P2 | - (decided 2026-11-21 to 2026-11-23) |
-| WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | after #157 is applied and merged; 2 questions (see WP-27) |
+| WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-28 | The 27 never-sent event types | P2 | - (answered 2026-11-21) |
-| WP-29 | Dead Man's Switch on the server | P2 | recipients |
+| WP-29 | Dead Man's Switch on the server | P2 | recipients; false-alarm rate from the drill |
 | WP-30 | Telegram critical alerts (B1) | P2 | the 19 alert answers, a bot |
 | WP-31 | MARCH completion rule and hands-on PC | P2 | - (answered 2026-11-23) |
 | WP-32 | Evacuation point leftovers (WP-18) | P2 | - |
@@ -395,11 +432,12 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-39 | The evacuation point is called נאפ"ל | P2 | - (decided 2026-11-18) |
 | WP-40 | 30 minutes waiting at the נאפ"ל alerts PC and CC (since WP-32 the whole medical company and RPC / RCC) | P2 | - (decided 2026-11-19) |
 | WP-41 | Medical staff see a patient sent to / arriving at the נאפ"ל | P2 | - (decided 2026-11-19) |
-| WP-42 | Medic asks to close their site (`MEDIC_SITE_CLOSE_REQUESTED`) | P2 | who approves, what "closed" changes |
+| WP-42 | Medic asks to close their site (`MEDIC_SITE_CLOSE_REQUESTED`) | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-43 | The PC / CC guided tour points at hidden panels | P2 | - (answered 2026-11-26) |
 | WP-44 | Guided tour for RPC and RCC | P3 | Hebrew text review |
-| WP-45 | One short intro per role (what / why / don't skip) | P3 | `enroute` strip, the 10 intros |
-| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
+| WP-45 | One short intro per role (what / why / don't skip) | P3 | decided 2026-12-27, see "Owner decisions"; the 10 intros to review |
+| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | decided 2026-12-27, see "Owner decisions" |
+| WP-49 | Command scope: the medical CC covers every site, an RCC only his company's | P2 | approve `113` before applying (after the drill) |
 
 ---
 
@@ -609,7 +647,7 @@ Verified: `scripts/rls_test_094_pc_review.sql` on a local PostgreSQL 16 with eve
 
 **Built (V2.99.91, `database/095` + `096`, this PR).** See `docs/ARCHITECTURE.md` and `docs/API_SURFACE_v1.2.md`. `app.can_access_incident()` now means full access (a read-only membership does not count), so every write path closes to read-only people without editing each RPC; reads go through the new `app.can_view_incident()`. `incident_unit_links` records former and reinforcing companies. The CC panel is in the incident picker; the CC roster's "מי עובד במוקד" no longer moves a site to another company directly. `PATIENT_REASSIGNED_BETWEEN_PLATOONS` moved to `local_only` (signed in, the CC quick action opens the panel). `PATIENT_REASSIGNED_WITHIN_PLATOON` (one patient to another medic) is not WP-27 and stays in `known_gaps`.
 
-**Verify.** `scripts/rls_test_096_unit_handover.sql`: 93 checks passed on a local Postgres built from the live definitions (2026-11-22, relief included; review fixes 2026-11-25; owner decisions and their two reviews 2026-11-26), plus 5 merge checks that then ran only live; with `098` the test has 115 checks and all of them, merge included, run locally on stub tables (121/121). Applied live 2026-11-26 through the Supabase connector with `097`; the rolled-back `scripts/rls_test_096_unit_handover.sql` passed 98/98 against the live database (first live run 97/98: a merge lost a person's access when he was ended on one duplicate and still waiting for relief on the other, fixed by `097`). Live-only guards the local copy lacked, now in the test: a logistics officer is never placed in a company (`app.guard_profile_unit`), incidents close only through `close_incident()`, and `authenticated` cannot name the `app` schema. Still open: the owner's hands-on check from real phones. Follow-up from the review of `097` (2026-11-26), built in `database/098` (V2.99.95, applied live 2026-11-27, rolled-back live test 121/121; owner 2026-11-26: someone the target ended stays ended and the CC is told; revised after a second review the same day): (1) a new column `incident_memberships.merged_copy_from` marks the read-only / ended copy a merge makes; a read-only or ended row on the target is made full again only when it carries that mark, and any other such row is the target's own decision (handover, release, relief, end of access or a direct CC edit, also for someone with no company) and stays; the merge returns `memberships_kept_ended` (names, read-only or no access) and the phone shows the CC a blocking message so he can re-assign; a repeated merge returns the same list; the 096 guard treats the new column as a relief field and drops the mark once anything changes a copy's read-only or ended state; (2) one `unit_audit` row (before and after) per person already on the target whom the merge changes or keeps ended; `memberships_added` counts new rows only; the event payload carries profile ids only, no names; (3) someone full on both sites waits for relief exactly when his company has an unended read-only link on either site (a company that came back no longer counts), whatever the merge order; the rows are locked while read, so a relief confirmed at the same moment is not overwritten. `scripts/rls_test_096_unit_handover.sql` 121/121 locally, with the merge checks (stub tables); 12 of the new checks fail against `097` (counted before the last 6 were added). `scripts/browser_platoon_security_test.js` extended (#157); `scripts/browser_incident_merge_test.js` covers `098`'s notice to the CC.
+**Verify.** `scripts/rls_test_096_unit_handover.sql`: 93 checks passed on a local Postgres built from the live definitions (2026-11-22, relief included; review fixes 2026-11-25; owner decisions and their two reviews 2026-11-26), plus 5 merge checks that then ran only live; with `098` the test had 121 checks, all of them (merge included) run locally on stub tables and live (121/121); WP-49 added 8, so 129/129 locally (the 8 WP-49 checks have not run live). Applied live 2026-11-26 through the Supabase connector with `097`; the rolled-back `scripts/rls_test_096_unit_handover.sql` passed 98/98 against the live database (first live run 97/98: a merge lost a person's access when he was ended on one duplicate and still waiting for relief on the other, fixed by `097`). Live-only guards the local copy lacked, now in the test: a logistics officer is never placed in a company (`app.guard_profile_unit`), incidents close only through `close_incident()`, and `authenticated` cannot name the `app` schema. Still open: the owner's hands-on check from real phones. Follow-up from the review of `097` (2026-11-26), built in `database/098` (V2.99.95, applied live 2026-11-27, rolled-back live test 121/121; owner 2026-11-26: someone the target ended stays ended and the CC is told; revised after a second review the same day): (1) a new column `incident_memberships.merged_copy_from` marks the read-only / ended copy a merge makes; a read-only or ended row on the target is made full again only when it carries that mark, and any other such row is the target's own decision (handover, release, relief, end of access or a direct CC edit, also for someone with no company) and stays; the merge returns `memberships_kept_ended` (names, read-only or no access) and the phone shows the CC a blocking message so he can re-assign; a repeated merge returns the same list; the 096 guard treats the new column as a relief field and drops the mark once anything changes a copy's read-only or ended state; (2) one `unit_audit` row (before and after) per person already on the target whom the merge changes or keeps ended; `memberships_added` counts new rows only; the event payload carries profile ids only, no names; (3) someone full on both sites waits for relief exactly when his company has an unended read-only link on either site (a company that came back no longer counts), whatever the merge order; the rows are locked while read, so a relief confirmed at the same moment is not overwritten. `scripts/rls_test_096_unit_handover.sql` 121/121 locally, with the merge checks (stub tables); 12 of the new checks fail against `097` (counted before the last 6 were added). `scripts/browser_platoon_security_test.js` extended (#157); `scripts/browser_incident_merge_test.js` covers `098`'s notice to the CC.
 
 **Open.**
 - Buttons on a read-only phone are not disabled; the server refuses the record and the phone shows a sync rejection.
@@ -650,6 +688,8 @@ The original plan follows.
 ---
 
 ### WP-29: Dead Man's Switch on the server (P2)
+
+**Parked, 2026-11-23 (owner).** Built in draft PR #156, not merged: the owner fears too many false alarms, because a locked screen stops the 45-second heartbeat, so a medic working with the phone in a pocket looks like a medic who is down. Decide from drills (WP-21) instead: every incident and patient is a drill until the owner says otherwise, treated as real. Step 1 is `database/111_device_heartbeat_history.sql` (owner 2026-11-23, its own PR): `device_presence` keeps only the newest heartbeat, so the gaps along a drill were lost; `device_heartbeats` now keeps every heartbeat the server received (server time and phone time), written by a trigger on `device_presence` (no client change), read by admin only, exported by `analytics/.../export_live_incident.py`. Step 2, after a drill: from the export, for each medic with open patients, every stretch of 10+ minutes with no heartbeat and no event stored by the server (the rule in #156), set against what was really happening (screen locked while working, real loss of contact, phone off). That rate decides #156. #156 needs a rebase on main and a new version and migration number before it can be reopened.
 
 **Why.** If a medic's phone goes silent, only phones that are open notice (`isDeviceSilent`, 10 min, `src/domain/rules.js` ~204). Heartbeats are already on the server (`device_presence`, 17 rows live), so the minute job can raise it (WP-12 "not built").
 
@@ -971,6 +1011,36 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 
 ---
 
+### WP-49: Command scope, medical CC over every site, RCC over his company's (P2, owner 2026-11-27)
+
+**Why.** After `database/098` (#167) the review asked whether a CC should merge only his own company's sites (`merge_incident` checks the role, not a company). The owner first agreed, then clarified against the structure in `docs/ROLE_COMMAND_MODEL_v2.8.md` ("Companies and platoons", confirmed 2026-10-20): there is one מ״פ רפואה (cc) over all three rescue companies.
+
+**Decision (owner 2026-11-27).** The medical CC is connected to every site and incident. An RCC (מ״פ חילוץ) is connected only to his own company's sites and incidents. So merging any site is correct for the CC, and the role check in `merge_incident` does not change (`113` changes what the duplicate's company keeps).
+
+**What the server already does (checked 2026-11-27, read-only).**
+- `app.can_access_incident`: cc (and chamal, admin, physician, paramedic) reach every incident; rcc and pc reach their own company's incidents (`incidents.company_id = app.my_company_id()`) plus any where they hold a full membership. A membership is a second path that does not look at the company: cc, chamal, admin and physician may add any profile to any site (`045`), `open_incident` adds the opener, and `merge_incident` copies the source's members, so an RCC of company B can hold full access to company A's site that way; rpc his platoon's, with the same membership rule. Since `096`, a former company keeps read-only access through `incident_unit_links`.
+- `merge_incident`, the handover / reinforce / release / end-access RPCs: cc, chamal and admin only. An RCC can do none of them.
+- Live accounts: the one cc, the chamal and the admin have no company (`profiles.company_id` null), as the model says. This is account data, not a server rule.
+
+**Built (no SQL, no client change).** Eight checks in `scripts/rls_test_096_unit_handover.sql`: the CC has no company, reaches and lists sites of each company; an RCC reaches his own company's site, does not see or list another company's, and is refused `merge_incident` even for two sites of his own company that he reaches (so only the role refuses it). 129/129 locally; the 8 new checks have not run live. Reinforce, release and end-access as an RCC are not tried; they share `app.require_unit_change_caller()` with handover, which is tried.
+
+**Found by the review (rls-sync-reviewer, 2026-11-27) and decided (owner 2026-12-27).**
+1. **An RCC could claim a site that has no company**, open or closed, through `set_incident_unit` or a direct update (`app.guard_incident_unit`, `053`), and so read its casualties. All 10 live incidents have no company. Decision: only the CC, chamal or admin give such a site a company, closed sites too. `database/112` puts the rule in the guard, so it covers both ways, and a PC confirming an old draft with no company (none exist live); a physician can no longer do it either, but still changes the unit of a site that has a company. An RCC still picks the platoon inside his own company and still opens sites in it.
+2. **The RCC read triage colours and tourniquets in stored reports.** Fixed by `database/105` (live).
+3. **A merge across companies.** The duplicate's company lost the casualties, and its late offline records were refused. Decision: it keeps read-only access, as after a handover, and late records are accepted. `database/113` gives it a `former` link per merge on the merged site, also when it was already reinforcing that site (the CC can end them). Its people already on the site stay full members and are not asked for a relief; `incident_unit_links.merged_from` marks the link so that a later merge does not read it as a company that left. A target with no company takes the duplicate's. Merges made before `113` are not changed.
+
+**Applied live 2026-12-27: `112`** (owner approved it that day). Rolled-back check with real accounts on a closed site with no company: refused for the RCC and the physician, allowed for the CC, chamal and admin; a PC is refused too, as before. The open-site and draft cases ran only in the local test. All 10 live incidents still have no company, so each one now waits for the CC, chamal or admin if it needs one.
+
+**To apply (after the drill and the owner's approval).** `113`, then the rolled-back `scripts/rls_test_112_113_company_scope.sql` and `scripts/rls_test_096_unit_handover.sql` on the live project; want 0 failures in both.
+
+**Known limits.** The CC's panel still words a merge link as a handover until the client uses `merged_from` (`get_incident_unit_links` returns it). A merge of two platoons of one company leaves the duplicate's RPC without access, as before. So does a chain: once the site becomes his company's again under another platoon, he loses what an earlier merge gave him. A merge into a site with no company from a company that is no longer active gives that company nothing.
+
+**Confirmed by the owner, 2026-12-27.** The PC, RCC and RPC who are members of the duplicate (whoever opened it is) stay full members of the merged site, because they may still be working there. After a handover the RCC and RPC become read-only at once.
+
+**Not in scope.** Several medical companies (more than one cc). If that ever comes, CC scope for viewing, relief, handover and merge becomes its own WP.
+
+---
+
 ## Tracks outside this plan's PRs
 
 These need a decision, people or money rather than a code change in this repo. Listed so nothing is lost:
@@ -1025,7 +1095,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-27 CC hands a site to another company / reinforces it | P2 | Built in #157 (V2.99.91, `database/095` + `096` + `097`), applied live 2026-11-26 through the Supabase connector with `097`; the rolled-back `scripts/rls_test_096_unit_handover.sql` passed 98/98 against the live database; owner's hands-on check from real phones still open. Follow-up `database/098` (V2.99.95, merge keeps the target's decisions and audits each person) applied live 2026-11-27, rolled-back live test 121/121; nothing persisted | #157, follow-up PR | owner 2026-11-21: handover (whole company, A read-only) and reinforce (B's PC joins, A leads, CC releases); cc/chamal/admin; records from before the change accepted; RLS |
 | WP-27b Patient responsibility synced | P2 | Not started | | owner 2026-11-23: whoever registered the patient until a PC or the CC reassigns him; on relief the medic's patients go to the PC of the site's company; separate PR after #157 |
 | WP-28 27 never-sent event types | P2 | Done (V2.99.90), no SQL; `sync-log` v22 deployed 2026-11-22 | #155 | owner 2026-11-21: 12 removed, 15 in `server_accepts_unused`, 7 in `server_writes`; `MEDIC_SITE_CLOSE_REQUESTED` is WP-42 |
-| WP-29 Dead Man's Switch on the server | P2 | Not started | | builds on 081's watchdog (live) |
+| WP-29 Dead Man's Switch on the server | P2 | Parked (owner 2026-11-23): draft #156; heartbeat history (`database/111`) first, then measure in WP-21 drills | #156 (draft) | false alarms from locked screens to be measured before deciding |
 | WP-30 Telegram alerts (B1) | P2 | Waiting on owner's 19 answers | | |
 | WP-31 MARCH completion + hands-on PC | P2 | Done V2.99.98 (owner criteria 2026-11-23, follow-ups 2026-11-25 / 2026-11-26), merged 2026-12-11 | #163 | B2 |
 | WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Steps 4-5 (trip clocks, medic for the נאפ״ל) done V2.99.113: `database/109` + `sync-log` v24 live, verified rolled back 2026-12-25; real two-phone check pending. Step 6 (CC at 15 minutes, ask again when the point emptied) done V2.99.114, `database/110` live. Step 2 (waiting time in the stored report) built V2.99.118, `database/114`, **not applied live, waits for the owner** | #141 | WP-18 remainder |
@@ -1037,14 +1107,15 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-39 Evacuation point = נאפ"ל | P2 | Done (V2.99.77), no SQL | this PR | owner 2026-11-18; reverses WP-18's "נקודת פינוי"; one per site |
 | WP-40 30 min at the נאפ"ל alert | P2 | Done (V2.99.78), no SQL | this PR | owner 2026-11-18/19: PC + CC, every colour but black, from the send, 30 warn / 60 critical. Since WP-32 step 4 from the arrival, to medic, physician, PC, CC, RPC, RCC |
 | WP-41 Banner: patient to / at the נאפ"ל | P2 | Done (V2.99.79), no SQL | this PR | owner 2026-11-18/19; send + arrival, medic / paramedic / physician, open or close, 15 s |
-| WP-42 Medic asks to close their site | P2 | Not started, design questions | | from WP-28; spec v1.2 Medic Site Close Rule |
+| WP-42 Medic asks to close their site | P2 | Not started, decided 2026-12-27, see "Owner decisions" | | from WP-28; spec v1.2 Medic Site Close Rule |
 | WP-38 Resupply raises the medic's bag | P2 | Done (V2.99.74): `database/082` applied live by the owner, `sync-log` v18 deployed 2026-11-18; live two-phone check pending | #132 | owner 2026-11-18: the medic confirms, by what arrived; the PC's / logistics' "delivered" = handed over, waiting for the medic |
 | WP-43 Guided tour hidden panels | P2 | Done (V2.99.94), no SQL | #165 | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
 | WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.102), no SQL; Hebrew text reviewed by the owner 2026-11-29 (card 3 split in two, 6 per role) | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 6 + 6 steps, same engine; `browser_guided_tour_test.js` |
-| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
-| WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
+| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, decided 2026-12-27, see "Owner decisions" | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
+| WP-45 Role intro | P3 | Not started, decided 2026-12-27, see "Owner decisions" | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 | WP-46 Act on another phone's tourniquet | P1 | Done in this PR (V2.99.115), no SQL; two-phone check with WP-21 | #179 | owner 2026-11-26: convert elsewhere -> alert, then cancel all its alarms |
 | WP-48 MSTART black only after airway | P1 | Done: client #172 (V2.99.106); `database/103` applied live 2026-12-11 (owner approved; verified rolled back, no new advisor finding); `database/104` applied live 2026-12-12 (same checks); `sync-log` v23 (accepts `PATIENT_AGE_RECORDED`) deployed 2026-12-24 (owner approved) | #172 | owner 2026-11-28/29 and 2026-12-10: breathing + no pulse is red; rate 0 without airway opening is red; every black path 2/2; children JumpSTART bands 15-45 (suggestion, warnings, quick buttons, rising-rate flag, evacuation order, chart), no rescue breaths, JumpSTART AVPU not used; sweep asks the age (the form's slider is an age estimated from appearance, "גיל משוער לפי מראה", owner 2026-12-12); rising breathing rate by age (PALS 2015); adult breathing below 10 at risk (was 8). |
+| WP-49 CC / RCC command scope | P2 | `database/112` applied live 2026-12-27; `113` written, not applied (after the drill, the owner approves first). Local: `rls_test_112_113_company_scope.sql` 54/54, `rls_test_096_unit_handover.sql` 0 failures with both | #168 | owner 2026-11-27: one medical CC over every site; an RCC only his company's. Owner 2026-12-27: only CC, chamal or admin give a company to a site that has none, closed sites too; a merged duplicate's company keeps read-only access. No client change |
 
 ## Revisions after #73 (2026-10-19)
 

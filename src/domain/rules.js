@@ -853,10 +853,16 @@
   // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
   // dead (black / deceased): the dead are treated last, after all the living, even days later
   // (owner 2026-12-25); the call stays as sent, nothing is hidden.
+  // Also (owner 2026-12-27): a "high" call whose casualty was sorted after it was sent, with no usable
+  // entrapment time (state.noUsableTime), shows as immediate, as a new call would be sent
+  // (extractionMedicCallUrgency). cause "sorted_no_time" tells it apart: a medic's check, not 60+.
   function extractionMedicCallEscalation(urgency, reasonCodes, requirement, state) {
     const s = state || {};
     const none = { urgency: urgency, escalated: false };
     if (s.open === false || s.trapped === false || s.deceased === true) return none;
+    if (requirement === "medic_check_unknown_time" && s.noUsableTime === true && urgency !== "immediate") {
+      return { urgency: "immediate", escalated: true, cause: "sorted_no_time" };
+    }
     if (requirement !== "medic_present") return none;
     const reasons = Array.isArray(reasonCodes) ? reasonCodes : [];
     return { urgency: "immediate", escalated: !reasons.includes("long_entrapment") };

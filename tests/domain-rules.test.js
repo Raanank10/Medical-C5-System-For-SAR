@@ -644,6 +644,19 @@ assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: false, trapped: true }), { urgency: "high", escalated: false });
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: false }), { urgency: "high", escalated: false });
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present", { open: true, trapped: true, deceased: true }), { urgency: "high", escalated: false });
+// Owner 2026-12-27: sorted after the call went out, no usable entrapment time: immediate, with its own cause.
+const sortedNoTime = { urgency: "immediate", escalated: true, cause: "sorted_no_time" };
+assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_check_unknown_time", { open: true, trapped: true, noUsableTime: true }), sortedNoTime);
+// The same answer as a call sent now.
+assert.equal(rules.extractionMedicCallUrgency("medic_check_unknown_time", { trappedMinutes: null }), sortedNoTime.urgency);
+for (const [urgency, requirement, state] of [
+  ["high", "medic_check", { noUsableTime: true }], // still unsorted
+  ["high", "medic_check_unknown_time", { noUsableTime: false }], // a lower limit under 60
+  ["high", "medic_check_unknown_time", { noUsableTime: true, deceased: true }],
+  ["high", "medic_check_unknown_time", { noUsableTime: true, open: false }],
+  ["high", "medic_check_unknown_time", { noUsableTime: true, trapped: false }],
+  ["immediate", "medic_check_unknown_time", { noUsableTime: true }], // sent as immediate: not labelled
+]) assert.deepEqual(rules.extractionMedicCallEscalation(urgency, ["unsorted_trapped"], requirement, state), { urgency, escalated: false }, JSON.stringify([urgency, requirement, state]));
 assert.equal(rules.rescueEvacPriority("green", false), "not_urgent");
 assert.equal(rules.rescueEvacPriority("black", false), "not_urgent");
 // Not sorted yet is never "not urgent".

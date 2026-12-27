@@ -2,7 +2,7 @@
 
 What each `database/` file from `004` on left in the live Supabase project, checked **read-only on 2026-12-24**. No row was written, also not to the migration list: a row there would claim a file was applied as a migration when it was pasted.
 
-**Result.** Every file from `004` to `105` is applied. `081`-`092` and `099`-`101` have their own table in [GAP_CLOSURE_PLAN.md](GAP_CLOSURE_PLAN.md) (WP-35); `102`-`105` are in the migration list under their file names. `106`-`110` (rescue zone sweeps, entrapment starts, patient transit, medic at the נאפ״ל) are in the migration list too, seen 2026-12-27; their function bodies were not compared here. Later files are not applied unless the plan says so.
+**Result.** Every file from `004` to `105` is applied. `081`-`092` and `099`-`101` have their own table in [GAP_CLOSURE_PLAN.md](GAP_CLOSURE_PLAN.md) (WP-35); `102`-`105` are in the migration list under their file names. `106`-`110` (rescue zone sweeps, entrapment starts, patient transit, medic at the נאפ״ל) are in the migration list too, seen 2026-12-27; their function bodies were not compared here. `111` (heartbeat history) was applied 2026-12-27 and its table, policy, grants and trigger checked. `112` (company-less sites) was applied 2026-12-27; the live function body equals the repo's. `113` is not applied. Later files are not applied unless the plan says so.
 
 **How it was checked**
 1. Every function, table, view, index, trigger, policy, enum value and added column the file creates (443 objects over 83 files) exists live.
