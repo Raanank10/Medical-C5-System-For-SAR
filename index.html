@@ -638,6 +638,7 @@ input[type=range]{width:100%;accent-color:var(--orange);}
 .rcc-trapped-line{font-size:11px;font-weight:800;color:var(--orange);margin-top:3px;line-height:1.35;}
 .rcc-incidents-table thead th{font-size:10.5px;line-height:1.25;padding-left:2px;padding-right:2px;}
 .rcc-incidents-table td{padding-left:2px;padding-right:2px;}
+.rcc-incidents-table.rcc-has-dead thead th{font-size:9.5px;padding-left:0;padding-right:0;}
 .rcc-incident-head{padding:4px 2px 10px;}
 .rcc-incident-name{font-size:18px;font-weight:900;}
 .rcc-field-label{font-size:12px;font-weight:800;color:var(--muted);margin:10px 0 6px;}
@@ -1074,7 +1075,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99119</div>
+      <div class="demo-kicker">Demo V2.99120</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1172,7 +1173,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99119</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99120</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1182,7 +1183,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99119</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99120</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3693,7 +3694,10 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // time; counted from the registration or the site's opening, "לפחות"): the real entrapment may
   // already be past 60 minutes. trappedIsLowerLimit is optional; a lower limit of 60 or more is
   // already "medic_present".
-  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit) {
+  // Owner 2026-12-27: a casualty a medic marked dead (black / deceased) needs no medic at the
+  // extraction, whatever the entrapment time; rescue extracts them after all the living.
+  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit, deceased) {
+    if (deceased === true) return null;
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
     if (!Number.isFinite(trappedMinutes) || trappedIsLowerLimit === true) return "medic_check_unknown_time";
@@ -3702,8 +3706,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 
   // How urgent the rescue chain's medic call is when sent (owner 2026-12-11 / 2026-12-27): immediate for
   // 60 minutes or more, and for a sorted casualty with no usable time at all (may already be past 60);
-  // a lower limit under 60 and an unsorted casualty stay high. The dead are treated last (owner
-  // 2026-12-25), so a missing time does not raise their call.
+  // a lower limit under 60 and an unsorted casualty stay high. The dead need no medic at the
+  // extraction (owner 2026-12-27), so no call is sent for them; the option only stays as a guard.
   function extractionMedicCallUrgency(requirement, { trappedMinutes = null, deceased = false } = {}) {
     if (requirement === "medic_present") return "immediate";
     return requirement === "medic_check_unknown_time" && !Number.isFinite(trappedMinutes) && !deceased ? "immediate" : "high";
@@ -3717,7 +3721,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // escalated: the call's own reason does not already say long entrapment (show "הוסלם").
   // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
   // dead (black / deceased): the dead are treated last, after all the living, even days later
-  // (owner 2026-12-25); the call stays as sent, nothing is hidden.
+  // (owner 2026-12-25) and need no medic at the extraction (owner 2026-12-27; extractionCallNotNeeded).
   // Also (owner 2026-12-27): a "high" call whose casualty was sorted after it was sent, with no usable
   // entrapment time (state.noUsableTime), shows as immediate, as a new call would be sent
   // (extractionMedicCallUrgency). cause "sorted_no_time" tells it apart: a medic's check, not 60+.
@@ -3997,7 +4001,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.119';
+const APP_VERSION = '2.99.120';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -4456,8 +4460,8 @@ const ROLE_DEFS = [
   {key:'physician', label:'Physician', he:'רופא', desc:'סמכות פיקודית כמו מ״פ רפואה (ניהול אירוע, מכשירים, תמונת מצב, ניגודי עדכון) בתוספת סמכות רישום קליני מלאה: מדדים, טיפול, מיון. אינו פותח פצוע חדש. הדרג הגבוה ביותר בהכרעת ניגודי עדכון בין מכשירים. בעל סמכות אישור מוות קליני.'},
   {key:'paramedic', label:'Paramedic', he:'פראמדיק', desc:'אותה סמכות טיפול שדה כמו חובש: פתיחת פצוע, מדדים, תרופות, מיון, מסירת מצב — כולל אישור חריגת סיכון גבוה. ללא הסמכות הפיקודית של רופא/מ״פ רפואה וללא סמכות אישור מוות קליני.'},
   {key:'chamal', label:'Medical Chamal', he:'חמ״ל רפואי', desc:'תמונת מצב מלאה, התראה על אירועים שנפתחו בשטח, ניהול אירוע ברמת חטיבה וסיכום אירוע חי, ללא רישום פצועים.'},
-  {key:'rpc', label:'מ״מ', he:'מפקד מחלקת חילוץ', desc:'פאנל טקטי למחלקה שלו: תג, עדיפות פינוי (דחוף / לא דחוף), אזור, לכוד/נייד, סטטוס פינוי, חובש אחראי (כינוי קריאה). ללא צבע מיון, חסם, מדדים, טיפול או מנגנון פציעה. סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סטטוס מבנה, אישור אתר נקי — סופי, ללא אישור רפואי. יכול לדווח פצוע ראשוני (מיקום/לכוד/חסם בלבד).'},
-  {key:'rcc', label:'מ״פ חילוץ', he:'מפקד פלוגת חילוץ', desc:'פאנל טקטי מרוכז לפי מחלקות עבור הפלוגה שלו (דחוף / לא דחוף, לכודים, פינוי). ללא צבע מיון, חסם, מדדים, טיפול או מנגנון פציעה. סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סטטוס מבנה, אישור אתר נקי — סופי, ללא אישור רפואי. יכול לדווח פצוע ראשוני (מיקום/לכוד/חסם בלבד).'},
+  {key:'rpc', label:'מ״מ', he:'מפקד מחלקת חילוץ', desc:'פאנל טקטי למחלקה שלו: תג, עדיפות פינוי (דחוף / לא דחוף / חשד לנפטר), אזור, לכוד/נייד, סטטוס פינוי, חובש אחראי (כינוי קריאה). ללא צבע מיון, חסם, מדדים, טיפול או מנגנון פציעה. סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סטטוס מבנה, אישור אתר נקי — סופי, ללא אישור רפואי. יכול לדווח פצוע ראשוני (מיקום/לכוד/חסם בלבד).'},
+  {key:'rcc', label:'מ״פ חילוץ', he:'מפקד פלוגת חילוץ', desc:'פאנל טקטי מרוכז לפי מחלקות עבור הפלוגה שלו (דחוף / לא דחוף / חשד לנפטר, לכודים, פינוי). ללא צבע מיון, חסם, מדדים, טיפול או מנגנון פציעה. סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סטטוס מבנה, אישור אתר נקי — סופי, ללא אישור רפואי. יכול לדווח פצוע ראשוני (מיקום/לכוד/חסם בלבד).'},
   {key:'admin', label:'Admin', he:'מנהל מערכת', desc:'גישה טכנית מלאה: כל הנתונים הגולמיים, טעינת/ניקוי תרחישים, ייצוא ניסוי, בדיקת גרסה וסנכרון. תפקיד טכני להרצת דמו/בדיקות, לא תפקיד פיקודי מבצעי.'}
 ];
 const AUTH_MATRIX = [
@@ -6807,6 +6811,12 @@ function rescuePriorityOf(p={}){
   if(isDeceasedForEvac(p)) return 'not_urgent';
   return C5Rules.rescueEvacPriority(triageKey(p.triage), activeTourniquets(p).length>0);
 }
+// "חשד לנפטר" (owner 2026-12-27): a medic confirmed black, so rescue effort goes to the living first.
+// The rescue chain's phones learn it from get_rescue_suspected_dead() (database/116): the mark only,
+// no colour or reason. A board row that is urgent or not sorted is never shown as dead, and a board
+// refreshed without its marks drops them (fetchRescueSuspectedDead), so a corrected triage wins.
+const RESCUE_DEAD_LABEL='חשד לנפטר';
+function rescueMarkedDead(p={}){ return p.rescueSuspectedDead===true && p.rescuePriority==='not_urgent' && isRccViewer(); }
 function rescueEvacStateOf(p={}){
   if(RESCUE_EVAC_LABELS[p.rescueEvacState]) return p.rescueEvacState;
   if(p.patientStatus==='evacuating') return 'evacuating';
@@ -6814,22 +6824,24 @@ function rescueEvacStateOf(p={}){
   return 'on_site';
 }
 function rescuePriorityCounts(pts){
-  const c={urgent:0,pending:0,not_urgent:0,trapped:0,evacuated:0};
-  pts.forEach(p=>{ c[rescuePriorityOf(p)]++; if(p.trapStatus==='trapped' || p.trapStatus==='access_blocked') c.trapped++; if(rescueEvacStateOf(p)==='evacuated') c.evacuated++; });
+  const c={urgent:0,pending:0,not_urgent:0,dead:0,trapped:0,evacuated:0};
+  pts.forEach(p=>{ c[isDeceasedForEvac(p)?'dead':rescuePriorityOf(p)]++; if(p.trapStatus==='trapped' || p.trapStatus==='access_blocked') c.trapped++; if(rescueEvacStateOf(p)==='evacuated') c.evacuated++; });
   return c;
 }
 // Server order first (rescueEvacOrder), then patients the server has not ranked yet, by the same
-// ranking medical command uses (sortedPatientsByEvacPriority).
+// ranking medical command uses (sortedPatientsByEvacPriority). The dead come after all the living,
+// also after one the server has not ranked yet.
 function rescueSortedForEvac(pts){
   const ranked=pts.filter(p=>Number.isFinite(p.rescueEvacOrder)).sort((a,b)=>a.rescueEvacOrder-b.rescueEvacOrder);
-  return [...ranked, ...sortedPatientsByEvacPriority(pts.filter(p=>!Number.isFinite(p.rescueEvacOrder)))];
+  const all=[...ranked, ...sortedPatientsByEvacPriority(pts.filter(p=>!Number.isFinite(p.rescueEvacOrder)))];
+  return [...all.filter(p=>!isDeceasedForEvac(p)), ...all.filter(isDeceasedForEvac)];
 }
 function tacticalPatientRow(p){
   const trap=TRAP_LABELS[p.trapStatus]||'לא תועד';
   const evac=rescueStageLabel(p);
   const medic=medicCallsign(p.assignedMedicId||userIdFromMedic(p.medic||p.lastTouchedBy));
   return roleRow(
-    `${p.visualId||p.id} · ${RESCUE_PRIORITY_LABELS[rescuePriorityOf(p)]} · ${rescueIdentityLine(p)}`,
+    `${p.visualId||p.id} · ${isDeceasedForEvac(p)?RESCUE_DEAD_LABEL:RESCUE_PRIORITY_LABELS[rescuePriorityOf(p)]} · ${rescueIdentityLine(p)}`,
     `${p.location||'אזור לא תועד'} · ${trap} · ${evac}${p.time?` · ${p.time} מהאיתור`:''}`,
     `<span class="identity-chip">חובש אחראי: ${medic}</span>`
   );
@@ -6839,7 +6851,7 @@ function tacticalPlatoonRollup(platoonId){
   const c=rescuePriorityCounts(pts);
   return roleRow(
     platoonName(platoonId),
-    `${pts.length} פצועים · דחוף ${c.urgent} · לא דחוף ${c.not_urgent} · טרם מוין ${c.pending} · לכודים ${c.trapped} · פונו ${c.evacuated}`
+    `${pts.length} פצועים · דחוף ${c.urgent} · לא דחוף ${c.not_urgent} · טרם מוין ${c.pending}${c.dead?` · ${RESCUE_DEAD_LABEL} ${c.dead}`:''} · לכודים ${c.trapped} · פונו ${c.evacuated}`
   );
 }
 // Demo loaders/clearers are local-demo-mode only. While logged in they would mix invented
@@ -7172,7 +7184,7 @@ function rescueTourSteps(role){
     {role, view:'overview', selector:'[data-rcc-incidents-table]', closest:'.role-section', title:`אירועי ${unit}`,
       text:`כל אירוע פתוח של ${unit}: כמה לכודים, כמה בנאפ״ל וכמה פונו. הקשה על שורה פותחת את הפצועים לפי סדר הפינוי.`},
     {role, view:'incident', selector:'[data-rescue-priority]', closest:'.role-section', title:'דחוף / לא דחוף / טרם מוין',
-      text:'סדר הפינוי מחושב מהמיון של הצוות הרפואי. אין כאן צבע מיון או פרטים רפואיים: המידע הרפואי שמור לצוות הרפואי.'},
+      text:'סדר הפינוי מחושב מהמיון של הצוות הרפואי. אין כאן צבע מיון או פרטים רפואיים: המידע הרפואי שמור לצוות הרפואי. "חשד לנפטר" מופיע אחרון: קודם מחלצים את החיים.'},
     {role, view:'incident', selector:'[data-rescue-extract]', closest:'.role-row', title:'חולץ',
       text:`לכוד שמוין: "חולץ" שואל לאן: אמבולנס או נאפ״ל. לכוד ${C5Rules.LONG_ENTRAPMENT_MINUTES} דק׳ ומעלה (סכנת מעיכה): חובש נוכח בחילוץ ומסמן אותו.`},
     {role, view:'incident', selector:'[data-rescue-extract-blocked]', closest:'.role-row', title:'בקש חובש לבדיקה',
@@ -7496,8 +7508,8 @@ function roleConfig(role){
     logistics:{title:'קצין לוגיסטיקה / Log-O', actor:'קצין לוגיסטיקה — משתמש מחובר', audience:'logistics', legacy:'logistics', responsibilities:['מלאי ציוד רפואי לפי מחלקה / מוקד','מענה לבקשות ציוד','הקצאת אספקה מחדש','מעקב burn rate','הצפת חוסר המשפיע על טיפול']},
     chamal:{title:'חמ״ל רפואי / מפעיל', actor:'חמ״ל רפואי — משתמש מחובר', audience:'chamal', legacy:'commander', responsibilities:['תמונת מצב כללית','אמינות נתונים ו-Sync','כפילויות ודיווחים חיצוניים','תמיכה בחוג"ד / מ״פ רפואה','ייצוא סיכום אירוע חי']},
     admin:{title:'מנהל דמו', actor:'מנהל דמו', audience:'chamal', legacy:'roles', responsibilities:['הפעלת תרחיש חתום','ניקוי דמו','ייצוא ניסוי','בדיקת הרשאות','הפרדת דמו מנתוני אמת']},
-    rpc:{title:'מ״מ חילוץ', actor:'מ״מ — משתמש מחובר', audience:'rpc', legacy:'role-dashboard', responsibilities:['טבלת האירועים (מוקדים) של המחלקה שלי בלבד — הקשה על אירוע פותחת את הפצועים שלו לפי סדר הפינוי','הודעה (באנר ורטט) כשפצוע מהמחלקה מגיע לנאפ״ל או מפונה לבית חולים','צפייה בתג, עדיפות פינוי (דחוף / לא דחוף), אזור, לכוד/נייד וסטטוס פינוי לפצועי המחלקה שלי בלבד','צפייה בשם מאומת/מדווח או תיאור זיהוי זמני לכל פצוע — לזיהוי פיזי בשטח','ראיית חובש אחראי לכל פצוע (כינוי קריאה בלבד, לא שם)','סדר פינוי מומלץ למחלקה שלי, זהה למה שחוג"ד/מ״פ רפואה רואים','ספירות לכודים (דחוף / לא דחוף / טרם מוין), בנאפ״ל, פונו לבי״ח וסה״כ לכל אירוע','ללא גישה לצבע מיון, חסם, מדדים, טיפול או מנגנון פציעה','לא מגיש בקשות תגבור / אספקה','דיווח פצוע ראשוני (מיקום / לכוד / חסם בלבד — ללא מיון קליני)','סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סטטוס מבנה, אישור אתר נקי — סופי, ללא צורך באישור חוג"ד / מ״פ רפואה']},
-    rcc:{title:'מ״פ חילוץ', actor:'מ״פ חילוץ — משתמש מחובר', audience:'rcc', legacy:'role-dashboard', responsibilities:['טבלת כל האירועים הפתוחים בפלוגה שלי — הקשה על אירוע פותחת את הפצועים שלו לפי סדר הפינוי','הודעה (באנר ורטט) כשפצוע מגיע לנאפ״ל או מפונה לבית חולים, ורשימת עדכוני הפינוי בפס העליון','צפייה בשם מאומת/מדווח או תיאור זיהוי זמני לכל פצוע — לזיהוי פיזי בשטח','ספירות דחוף, לכודים, באתר, בפינוי ופונו לכל אירוע','סדר פינוי מומלץ לכלל הפלוגה, זהה למה שמ״פ רפואה רואה','ללא גישה לצבע מיון, חסם, מדדים, טיפול או מנגנון פציעה','לא מגיש בקשות תגבור רפואי','דיווח פצוע ראשוני (מיקום / לכוד / חסם בלבד — ללא מיון קליני)','סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סוג אירוע, מצב מבנה, אישור אתר נקי — סופי, ללא צורך באישור חוג"ד / מ״פ רפואה','סגירת אירוע אחרי שכל הפצועים נמסרו (לא ניתן לעקוף את חסימת הסגירה)']}
+    rpc:{title:'מ״מ חילוץ', actor:'מ״מ — משתמש מחובר', audience:'rpc', legacy:'role-dashboard', responsibilities:['טבלת האירועים (מוקדים) של המחלקה שלי בלבד — הקשה על אירוע פותחת את הפצועים שלו לפי סדר הפינוי','הודעה (באנר ורטט) כשפצוע מהמחלקה מגיע לנאפ״ל או מפונה לבית חולים','צפייה בתג, עדיפות פינוי (דחוף / לא דחוף / חשד לנפטר), אזור, לכוד/נייד וסטטוס פינוי לפצועי המחלקה שלי בלבד','צפייה בשם מאומת/מדווח או תיאור זיהוי זמני לכל פצוע — לזיהוי פיזי בשטח','ראיית חובש אחראי לכל פצוע (כינוי קריאה בלבד, לא שם)','סדר פינוי מומלץ למחלקה שלי, זהה למה שחוג"ד/מ״פ רפואה רואים','ספירות לכודים (דחוף / לא דחוף / טרם מוין), חשד לנפטר, בנאפ״ל, פונו לבי״ח וסה״כ לכל אירוע','ללא גישה לצבע מיון, חסם, מדדים, טיפול או מנגנון פציעה','לא מגיש בקשות תגבור / אספקה','דיווח פצוע ראשוני (מיקום / לכוד / חסם בלבד — ללא מיון קליני)','סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סטטוס מבנה, אישור אתר נקי — סופי, ללא צורך באישור חוג"ד / מ״פ רפואה']},
+    rcc:{title:'מ״פ חילוץ', actor:'מ״פ חילוץ — משתמש מחובר', audience:'rcc', legacy:'role-dashboard', responsibilities:['טבלת כל האירועים הפתוחים בפלוגה שלי — הקשה על אירוע פותחת את הפצועים שלו לפי סדר הפינוי','הודעה (באנר ורטט) כשפצוע מגיע לנאפ״ל או מפונה לבית חולים, ורשימת עדכוני הפינוי בפס העליון','צפייה בשם מאומת/מדווח או תיאור זיהוי זמני לכל פצוע — לזיהוי פיזי בשטח','ספירות דחוף, לכודים, חשד לנפטר, באתר, בפינוי ופונו לכל אירוע','סדר פינוי מומלץ לכלל הפלוגה, זהה למה שמ״פ רפואה רואה','ללא גישה לצבע מיון, חסם, מדדים, טיפול או מנגנון פציעה','לא מגיש בקשות תגבור רפואי','דיווח פצוע ראשוני (מיקום / לכוד / חסם בלבד — ללא מיון קליני)','סמכות אתר כראשון בזירה: פתיחת אירוע רשמי + T0, סוג אירוע, מצב מבנה, אישור אתר נקי — סופי, ללא צורך באישור חוג"ד / מ״פ רפואה','סגירת אירוע אחרי שכל הפצועים נמסרו (לא ניתן לעקוף את חסימת הסגירה)']}
   }[role] || roleConfig('medic');
 }
 function roleMetric(n,l){ return `<div class="role-metric"><div class="role-metric-num">${n}</div><div class="role-metric-label">${l}</div></div>`; }
@@ -8619,7 +8631,8 @@ function showRoleDrilldown(key){
 // in care and below not-yet-sorted, whatever else is recorded (owner, 2026-10-23). The server's
 // get_rescue_patient_board() applies the same rule (database/074; the child band since 103), except
 // an adult at 8-9 breaths until database/104 is applied (WP-48).
-function isDeceasedForEvac(p={}){ return p.patientStatus==='deceased' || triageKey(p.triage)==='black'; }
+// A rescue phone with a board row goes by the server's mark alone, never by a triage left on the phone.
+function isDeceasedForEvac(p={}){ if(isRccViewer() && RESCUE_PRIORITY_LABELS[p.rescuePriority]) return rescueMarkedDead(p); return p.patientStatus==='deceased' || triageKey(p.triage)==='black' || rescueMarkedDead(p); }
 // Breathing at risk for the evacuation order: adults below 10 or above 30 (below 8 until 2026-12-11), children under 8 below 15
 // or above 45 (JumpSTART, owner 2026-12-10), and a counted 0 (WP-48; it was read as 16 before).
 function rrAtRiskForEvac(p){
@@ -8731,7 +8744,7 @@ function rescueTrappedMinutes(p){
 // A lower-limit clock (no incident time: registration or site opening, "לפחות") is passed on, so a
 // lower limit under 60 minutes asks for a medic's check (owner 2026-12-12).
 function rescueTrappedIsLowerLimit(p){ return isLowerLimitInjurySource(rescueEntrapmentClock(p).source); }
-function rescueExtractionRequirementOf(p){ return C5Rules.rescueExtractionRequirement(rescuePriorityOf(p), rescueTrappedMinutes(p), rescueTrappedIsLowerLimit(p)); }
+function rescueExtractionRequirementOf(p){ return C5Rules.rescueExtractionRequirement(rescuePriorityOf(p), rescueTrappedMinutes(p), rescueTrappedIsLowerLimit(p), isDeceasedForEvac(p)); }
 function rescueExtractionNeedsMedic(p){ return !!rescueExtractionRequirementOf(p); }
 function openExtractionMedicRequest(p){
   return reinforcementRequests.find(r=>r.resourceType==='extraction_medic' && isRequestOpen(r) && (r.linkedPatientIds||[]).includes(p.id))||null;
@@ -8742,9 +8755,14 @@ function openExtractionMedicRequest(p){
 // escalation in place of the outdated "unknown time" reason. Nothing new is written.
 // A call linked to several casualties escalates when any of them does. A casualty this phone does
 // not hold cannot be judged here: the call then shows as sent.
+// An open call whose casualties are all known here and dead (owner 2026-12-27: the dead need no medic
+// at the extraction). It stays in the lists, says so, and alerts nobody; a corrected triage brings
+// it back as sent. The server closes it when the casualty is extracted (database/087).
+function extractionCallNotNeeded(r){ return r?.resourceType==='extraction_medic' && isRequestOpen(r) && isRequestAboutDead(r); }
 function extractionCallEscalation(r){
   let none={urgency:r?.urgency, escalated:false, atMs:NaN};
   if(!r || r.resourceType!=='extraction_medic') return none;
+  if(extractionCallNotNeeded(r)) return {...none, urgency:'routine'};
   for(const id of (r.linkedPatientIds||[])){
     const p=patients.find(x=>x.id===id);
     if(!p) continue;
@@ -8776,6 +8794,7 @@ const EXTRACTION_ESCALATED_TEXT='⬆ הוסלם: לכוד 60+ דק׳ · נדרש
 const EXTRACTION_SORTED_NO_TIME_TEXT='⬆ הוסלם: מוין, זמן הלכידה לא ידוע · נדרשת בדיקת חובש';
 function extractionEscalatedText(e){ return e?.cause==='sorted_no_time' ? EXTRACTION_SORTED_NO_TIME_TEXT : EXTRACTION_ESCALATED_TEXT; }
 function requestReasonText(r){
+  if(extractionCallNotNeeded(r)) return `${RESCUE_DEAD_LABEL} · לא נדרש חובש לחילוץ`;
   const e=extractionCallEscalation(r);
   const codes=(r?.reasonCodes||[]).filter(x=>!(e.escalated && (x==='unknown_entrapment_time' || (e.cause==='sorted_no_time' && x==='unsorted_trapped'))));
   const text=codes.map(x=>REINFORCEMENT_REASON_LABELS[x]||x).join(' / ');
@@ -8828,19 +8847,22 @@ function rescueMarkExtracted(patientId, destination){
   const p=patients.find(x=>x.id===patientId);
   if(!p || !isTrappedForRescue(p)) return;
   if(rescueExtractionNeedsMedic(p)){ toast('לא נרשם: נדרש חובש לחילוץ'); renderRoleDashboard(rescueCmdRole()); return; }
+  const dead=isDeceasedForEvac(p); // only the access changes, as on the server (database/099): no trip, no clock
+  // The triage was corrected while the confirmation for the dead was open: alive, so ask where to.
+  if(!dead && destination==='none'){ toast('הסימון "חשד לנפטר" הוסר. בחר יעד לפינוי'); renderRoleDashboard(rescueCmdRole()); openTransitDestinationSheet(patientId,'rescue'); return; }
   const dest=destination==='ambulance'?'ambulance':'evac_point';
   const role=rescueCmdRole();
   const now=Date.now();
   p.everTrapped=true;
   p.trapStatus='not_trapped'; p.accessibility='full'; p._accessSyncRef='not_trapped';
   p.extractedAt=now; p.extractedByRole=role;
-  if(rescueEvacStage(p)==='on_site' && p.patientStatus!=='deceased'){
+  if(rescueEvacStage(p)==='on_site' && !dead){
     p.patientStatus='evacuating'; startTransit(p, dest, now);
     p.rescueEvacState='evacuating'; p.rescueEvacPointAt=null;
   }
   resolveExtractionCallsLocally(p.id);
-  saveLocalEvent({type:'PATIENT_EXTRACTED', detail:`${p.visualId||p.id} חולץ — בדרך ל${TRANSIT_PLACE[dest]}`, warn:false, patient_id:p.id,
-    payload_json:{trap_status:'not_trapped', access_status:'free', next:dest, role, extracted_at:new Date(now).toISOString()}});
+  saveLocalEvent({type:'PATIENT_EXTRACTED', detail:dead?`${p.visualId||p.id} חולץ — ${RESCUE_DEAD_LABEL}, נשאר באתר`:`${p.visualId||p.id} חולץ — בדרך ל${TRANSIT_PLACE[dest]}`, warn:false, patient_id:p.id,
+    payload_json:{trap_status:'not_trapped', access_status:'free', ...(dead?{suspected_dead:true}:{next:dest}), role, extracted_at:new Date(now).toISOString()}});
   saveDemoState();
   renderRoleDashboard(role);
 }
@@ -8872,7 +8894,7 @@ function medicPresenceWaiting(p){ return Number.isFinite(p.evacPointMedicUnknown
 function transitView(p){
   if(rescueEvacStateOf(p)!=='evacuating' || tripDataWaiting(p)) return null;
   if(!Number.isFinite(p.evacSentAt) && (isRccViewer() || !Number.isFinite(p.evacPointArrivedAt))) return null;
-  return {patientStatus:'evacuating', triage:p.triage, evacSentAt:p.evacSentAt, transitDestination:transitDestinationOf(p),
+  return {patientStatus:'evacuating', triage:rescueMarkedDead(p)?'black':p.triage, evacSentAt:p.evacSentAt, transitDestination:transitDestinationOf(p),
     evacPointArrivedAt:Number.isFinite(p.evacPointArrivedAt)?p.evacPointArrivedAt:p.rescueEvacPointAt, evacPointArrivedRole:p.evacPointArrivedRole, evacPointMedicAt:p.evacPointMedicAt};
 }
 const minutesSince=ms=>Math.max(0,Math.floor((Date.now()-ms)/60000));
@@ -8917,6 +8939,11 @@ function openTransitDestinationSheet(id, how){
   const p=patients.find(x=>x.id===id); if(!p) return;
   if(how==='rescue' && (!isTrappedForRescue(p) || rescueExtractionNeedsMedic(p))) return;
   const go=d=>`chooseTransitDestination('${escAttr(id)}','${how}','${d}')`;
+  if(how==='rescue' && isDeceasedForEvac(p)){
+    openTransitSheet(`${escAttr(p.visualId||p.id)} חולץ?`, `${RESCUE_DEAD_LABEL}: חילוץ רק אחרי כל החיים. לא נדרש חובש לחילוץ. הרישום משנה רק את מצב הלכידה.`, [
+      {key:'dead', color:'orange', label:'✓ חולץ', onclick:go('none')}]);
+    return;
+  }
   openTransitSheet(`${escAttr(p.visualId||p.id)} ${how==='send'?'':'חולץ '}— לאן יוצא הפצוע?`, p.triage==='black'?'':'השעון מתחיל עכשיו. אם לא תסומן הגעה תוך 10 דק׳ תישלח התראה.', [
     {key:'ambulance', color:'green', label:'🚑 ישירות לאמבולנס / מד״א', note:'כשיש אמבולנס במקום · עדיף שחובש ילווה את הפצוע עד האמבולנס', onclick:go('ambulance')},
     {key:'evac_point', color:'orange', label:'🚶 לנאפ״ל', note:'להמתין שם לאמבולנס', onclick:go('evac_point')}
@@ -9173,9 +9200,10 @@ function checkEvacPointMedic(){
 function renderRescueEvacOrderPanel(pts, title){
   const ordered=rescueSortedForEvac(pts.filter(p=>rescueEvacStateOf(p)!=='evacuated'));
   const rows=ordered.map((p,i)=>{
-    const prio=rescuePriorityOf(p);
-    return `<div class="role-row" style="border-color:${RESCUE_PRIORITY_COLORS[prio]}" data-rescue-priority="${prio}">
-      <div class="role-row-title"><span style="font-family:var(--mono);color:var(--accent);font-weight:900">#${i+1}</span> · ${p.visualId||p.id} · ${RESCUE_PRIORITY_LABELS[prio]}</div>
+    const dead=isDeceasedForEvac(p), prio=dead?'suspected_dead':rescuePriorityOf(p);
+    return `<div class="role-row" style="border-color:${dead?'var(--muted)':RESCUE_PRIORITY_COLORS[prio]}" data-rescue-priority="${prio}">
+      <div class="role-row-title"><span style="font-family:var(--mono);color:var(--accent);font-weight:900">#${i+1}</span> · ${p.visualId||p.id} · ${dead?RESCUE_DEAD_LABEL:RESCUE_PRIORITY_LABELS[prio]}</div>
+      ${dead?`<div class="role-row-sub" data-rescue-dead="${escAttr(p.id)}" style="font-weight:800">סומן על ידי הצוות הרפואי · אחרי כל החיים · לא נדרש חובש לחילוץ</div>`:''}
       <div class="role-row-sub">${rescueIdentityLine(p)}</div>
       <div class="role-row-sub" style="margin-top:2px;color:var(--muted)">${p.location||'אזור לא תועד'} · ${TRAP_LABELS[p.trapStatus]||'לא תועד'} · ${rescueStageLabel(p)}${p.extractedAt?` · חולץ ${new Date(p.extractedAt).toTimeString().slice(0,5)}`:''}</div>
       ${isRccViewer() && isTrappedForRescue(p) && rescueEvacStage(p)==='on_site'
@@ -9801,6 +9829,7 @@ function rescueBoardRowPatient(row, incidentId){
     trapStatus:accessibilityFromServerStatus(row.access_status).trapStatus||null,
     rescuePriority:RESCUE_BOARD_PRIORITIES.has(row.priority)?row.priority:'pending',
     rescueEvacState:RESCUE_BOARD_EVAC_STATES.has(row.evac_state)?row.evac_state:'on_site',
+    rescueSuspectedDead:_rescueSuspectedDead[incidentId]?.has(row.id)===true,
     rescueEvacOrder:order,
     rescueEvacPointAt:rescueBoardEvacPointAt(row),
     rescueWasTrapped:rescueBoardWasTrapped(row),
@@ -9843,11 +9872,17 @@ function rescueEvacStage(p){
   return 'moving';
 }
 function rescueStageCounts(pts){
-  const c={urgent:0,not_urgent:0,pending:0,trapped:0,trappedUrgent:0,trappedNotUrgent:0,trappedPending:0,onSite:0,moving:0,atPoint:0,onSiteTotal:0,evacuated:0,total:pts.length};
+  const c={urgent:0,not_urgent:0,pending:0,trapped:0,trappedUrgent:0,trappedNotUrgent:0,trappedPending:0,dead:0,deadOnSite:0,onSite:0,moving:0,atPoint:0,onSiteTotal:0,evacuated:0,total:pts.length};
   pts.forEach(p=>{
     const stage=rescueEvacStage(p);
     if(stage==='evacuated'){ c.evacuated++; return; }
     if(stage==='on_site') c.onSite++; else if(stage==='at_point') c.atPoint++; else c.moving++;
+    // The dead are counted apart (owner 2026-12-27): the trapped numbers are the living to rescue.
+    if(isDeceasedForEvac(p)){
+      c.dead++;
+      if(stage!=='at_point') c.deadOnSite++;
+      return;
+    }
     const prio=rescuePriorityOf(p);
     c[prio]++;
     // Waiting for extraction (partial entrapment is stored as trapped). Only while still at the
@@ -9869,8 +9904,8 @@ function rescueStageCounts(pts){
   // On site = everyone not at the נאפ״ל yet: trapped, freed, and those being carried there. A server
   // without database/085 cannot tell carried from arrived, so its "evacuating" counts here.
   c.onSiteTotal=c.onSite+c.moving;
-  // Freed from the rubble (or never trapped) and not at the נאפ״ל yet: at the site or being carried.
-  c.freedNotAtPoint=c.onSiteTotal-c.trapped;
+  // Freed from the rubble (or never trapped), alive and not at the נאפ״ל yet: at the site or being carried.
+  c.freedNotAtPoint=c.onSiteTotal-c.trapped-c.deadOnSite;
   return c;
 }
 // Every incident the RCC sees, as one row each.
@@ -10001,12 +10036,14 @@ function isMedicViewer(){
 // A call the medic dismissed comes back once it escalates (a new key, so it vibrates again too).
 function medicExtractionCallKey(r){ const e=extractionCallEscalation(r); return e.escalated ? `${r.id}:${e.cause||'escalated'}` : r.id; }
 function openMedicExtractionCalls(){
-  return reinforcementRequests.filter(r=>r.resourceType==='extraction_medic' && isRequestOpen(r) && !_medicExtractionDismissed.has(medicExtractionCallKey(r)))
+  return reinforcementRequests.filter(r=>r.resourceType==='extraction_medic' && isRequestOpen(r) && !extractionCallNotNeeded(r) && !_medicExtractionDismissed.has(medicExtractionCallKey(r)))
     .sort((a,b)=>(requestUrgencyOf(b)==='immediate')-(requestUrgencyOf(a)==='immediate'));
 }
 function renderMedicExtractionBanner(){
   const el=document.getElementById('medic-extraction-banner');
   if(!el) return;
+  // A call about the dead is silent; if the triage is corrected it must return, even if once dismissed.
+  reinforcementRequests.filter(r=>r.resourceType==='extraction_medic' && extractionCallNotNeeded(r)).forEach(r=>{ _medicExtractionDismissed.delete(r.id); _medicExtractionSeen.delete(r.id); });
   const calls=isMedicViewer()?openMedicExtractionCalls():[];
   if(!calls.length){ el.style.display='none'; el.innerHTML=''; return; }
   if(calls.some(r=>!_medicExtractionSeen.has(medicExtractionCallKey(r)))) haptic([200,100,200]);
@@ -10037,11 +10074,11 @@ function dismissRccEvacBanner(){
 // ── Server data for the overview ──
 async function pullRescueAllIncidents(client){
   const ids=_openIncidents.map(i=>i.id);
-  const boards={};
+  const boards={}, fresh=new Set();
   await Promise.all(ids.map(async id=>{
     try{
       const r=await client.rpc('get_rescue_patient_board', {p_incident_id:id});
-      if(!r.error && Array.isArray(r.data)) boards[id]=r.data;
+      if(!r.error && Array.isArray(r.data)){ boards[id]=r.data; fresh.add(id); }
       else if(_rescueIncidentBoards[id]) boards[id]=_rescueIncidentBoards[id];
     }catch(e){ if(_rescueIncidentBoards[id]) boards[id]=_rescueIncidentBoards[id]; }
     // The trip clocks (database/109); a failed call keeps the last ones.
@@ -10052,7 +10089,7 @@ async function pullRescueAllIncidents(client){
   }));
   _rescueIncidentBoards=boards;
   // database/108: each incident's entrapment starts for the overview's trapped line (kept on failure).
-  await Promise.all(ids.map(id=>fetchRescueEntrapmentStarts(client, id)));
+  await Promise.all(ids.map(id=>Promise.all([fetchRescueEntrapmentStarts(client, id), fetchRescueSuspectedDead(client, id, fresh.has(id))])));
   if(ids.length){
     try{
       const r=await client.from('incident_site_authority').select(SITE_AUTHORITY_COLUMNS).in('incident_id', ids);
@@ -10088,7 +10125,7 @@ function renderRccStrip(pts, overview){
       <button class="cmd-strip-chip" data-rcc-responsibilities onclick="toggleRccResponsibilities()">${rccResponsibilitiesOpen?'סגור אחריות ✕':'ⓘ האחריות שלי'}</button>
       ${more}
     </div>
-    <div class="cmd-strip-counts">${cell(c.trappedUrgent,'לכוד דחוף','var(--red)')}${cell(c.trapped,'סה״כ לכודים','var(--orange)')}${cell(c.atPoint,'בנאפ״ל','var(--orange)')}${cell(c.evacuated,'פונו לבי״ח','var(--green)')}${cell(c.total,'סה״כ באירוע','var(--text)')}</div>
+    <div class="cmd-strip-counts"${c.dead?' style="grid-template-columns:repeat(6,1fr)"':''}>${cell(c.trappedUrgent,'לכוד דחוף','var(--red)')}${cell(c.trapped,c.dead?'לכודים חיים':'סה״כ לכודים','var(--orange)')}${c.dead?cell(c.dead,RESCUE_DEAD_LABEL,'var(--muted)'):''}${cell(c.atPoint,'בנאפ״ל','var(--orange)')}${cell(c.evacuated,'פונו לבי״ח','var(--green)')}${cell(c.total,'סה״כ באירוע','var(--text)')}</div>
     <div class="cmd-strip-alerts${rccFeedExpanded?' expanded':''}" data-rcc-feed-list>${shown.map(rccFeedLineHtml).join('')||'<div class="cmd-strip-alert-sub" style="padding:6px 2px;font-size:12px">אין עדכוני פינוי עדיין · הודעה תופיע כשפצוע מגיע לנאפ״ל או מפונה לבית חולים</div>'}</div>
   </div>`;
 }
@@ -10103,7 +10140,7 @@ function renderRccResponsibilities(cfg){
 // The oldest update among the trapped shows how stale the trapped counts may be: a trapped mark
 // only clears when someone marks the casualty freed.
 function rccTrappedTiming(r){
-  const trapped=(r.pts||[]).filter(p=>rescueEvacStage(p)==='on_site' && isTrappedForRescue(p));
+  const trapped=(r.pts||[]).filter(p=>rescueEvacStage(p)==='on_site' && isTrappedForRescue(p) && !isDeceasedForEvac(p));
   if(!trapped.length) return null;
   // Server starts (database/108): an incident time the phone lacks counts as the incident's; a
   // registration or entered start counts with the casualties' own registrations.
@@ -10155,9 +10192,11 @@ function renderRccIncidentsTable(){
   // rescue board keeps evacuated patients, so nothing extra is stored).
   // Every casualty sits in exactly one column, so the row adds up to the total (owner, 2026-11-19:
   // "5 patients but the table shows 4"): trapped by priority, at the site and not trapped (freed,
-  // never trapped, or being carried), at the נאפ״ל, at hospital. The trapped total is in the strip.
+  // never trapped, or being carried), marked dead and still at the site (trapped or not), at the נאפ״ל, at hospital. The trapped total is in the strip.
+  // The "marked dead" column only when someone is: eight columns are tight on a small phone.
+  const anyDead=rows.some(r=>r.pts && rescueStageCounts(r.pts).deadOnSite);
   const cols=[['trappedUrgent','דחוף','var(--red)'],['trappedNotUrgent','לא<br>דחוף','var(--text)'],['trappedPending','טרם<br>מוין','var(--accent)'],
-    ['freedNotAtPoint','באתר<br>לא לכוד','var(--text)'],['atPoint','בנאפ״ל','var(--orange)'],['evacuated','פונו<br>לבי״ח','var(--green)'],['total','סה״כ','var(--text)']];
+    ['freedNotAtPoint','באתר<br>לא לכוד','var(--text)'],...(anyDead?[['deadOnSite','חשד<br>לנפטר','var(--text)']]:[]),['atPoint','בנאפ״ל','var(--orange)'],['evacuated','פונו<br>לבי״ח','var(--green)'],['total','סה״כ','var(--text)']];
   const body=rows.map(r=>{
     const c=r.pts?rescueStageCounts(r.pts):null;
     const val=k=>!c?'—':c[k];
@@ -10175,9 +10214,9 @@ function renderRccIncidentsTable(){
   const footer=currentUser
     ? (_rescueBoardsAt?`לפי נתוני השרת · עודכן ${timeAgoLabel(_rescueBoardsAt)} · מה שטרם נשלח מהשטח לא מופיע`:'טרם התקבלו נתונים מהשרת')
     : 'מצב דמו · נתונים מקומיים';
-  return `<table class="incident-triage-table rcc-incidents-table" data-rcc-incidents-table>
-      <colgroup><col style="width:23%">${cols.map(()=>'<col style="width:11%">').join('')}</colgroup>
-      <thead><tr><th rowspan="2">אירוע</th><th colspan="3" class="rcc-group-head">לכודים</th><th colspan="3"></th><th rowspan="2">סה״כ<br>באירוע</th></tr>
+  return `<table class="incident-triage-table rcc-incidents-table${anyDead?' rcc-has-dead':''}" data-rcc-incidents-table>
+      <colgroup><col style="width:${anyDead?16:23}%">${cols.map(()=>`<col style="width:${anyDead?10.5:11}%">`).join('')}</colgroup>
+      <thead><tr><th rowspan="2">אירוע</th><th colspan="3" class="rcc-group-head">לכודים</th><th colspan="${anyDead?4:3}"></th><th rowspan="2">סה״כ<br>באירוע</th></tr>
         <tr>${cols.slice(0,-1).map(([,label])=>`<th>${label}</th>`).join('')}</tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><th>סה״כ</th>${cols.map(([k,,color])=>`<td style="color:${total[k]?color:'var(--muted)'}">${total[k]}</td>`).join('')}</tr></tfoot>
@@ -12755,6 +12794,7 @@ function requestAlertObjects(reqs){
     }
     const isDeathCert=r.resourceType==='doctor_death_cert';
     const isDoctorTx=['doctor_treatment','paramedic'].includes(r.resourceType);
+    if(extractionCallNotNeeded(r)) return;
     if(r.resourceType==='extraction_medic'){
       pushAlert(alerts,{id:`reinforcement-${r.id}`,type:'MEDICAL_REINFORCEMENT_REQUEST',severity:requestUrgencyOf(r)==='immediate'?'high':'medium',owner:'pc',audience:['medic','pc','cc','chamal'],escalatesTo:'cc',escalateAfterMin:requestUrgencyOf(r)==='immediate'?3:10,actionRequired:'request_reinforcement',scope:'patient',category:'forces',siteId:r.siteId,patientId:(r.linkedPatientIds||[])[0],title:`${REINFORCEMENT_RESOURCE_LABELS.extraction_medic} — ${r.targetLocation||''}`,detail:`${requestReasonText(r)} · ${REINFORCEMENT_STATUS_LABELS[r.status]||r.status}`,
         createdAt:(()=>{ const e=extractionCallEscalation(r); const t=e.urgency!==r.urgency && Number.isFinite(e.atMs) ? e.atMs : Date.parse(r.createdAt||''); return Number.isFinite(t) ? new Date(t).toISOString() : new Date().toISOString(); })()});
@@ -20550,11 +20590,25 @@ async function pullRescuePatientBoard(client, incidentId){
   try{ result=await client.rpc('get_rescue_patient_board', {p_incident_id:incidentId}); }
   catch(e){ return; } // offline/network failure - next interval retries
   if(result.error || !Array.isArray(result.data)) return;
+  await fetchRescueSuspectedDead(client, incidentId, true); // before the board is applied, so both show together
   applyRescuePatientBoard(result.data, incidentId);
   await pullRescueEntrapmentStarts(client, incidentId);
   await pullPatientTransit(incidentId);
   await pullEvacPointMedic(incidentId);
   await pullRescueZoneSweeps(client, incidentId);
+}
+// ── Casualties a medic marked dead, for rpc / rcc (database/116, owner 2026-12-27) ──
+// Ids only. Offline (the board fails too) the last marks stay with the last board. A fresh board whose
+// marks call failed drops them: a casualty corrected to yellow or green is also "not urgent" there, and
+// a living casualty must never be shown as dead from an old answer.
+let _rescueSuspectedDead={}; // incidentId -> Set(patientId)
+async function fetchRescueSuspectedDead(client, incidentId, boardFresh){
+  let ids=null;
+  try{
+    const r=await client.rpc('get_rescue_suspected_dead', {p_incident_id:incidentId});
+    if(!r.error && Array.isArray(r.data)) ids=new Set(r.data.filter(x=>x && x.id).map(x=>x.id));
+  }catch(e){}
+  if(ids || boardFresh) _rescueSuspectedDead[incidentId]=ids || new Set();
 }
 // ── Entrapment start per trapped casualty, for rpc / rcc (database/108, owner 2026-12-25) ──
 // Before 108 is applied the call fails and the phone keeps its own clock. A casualty no longer in
@@ -20616,6 +20670,7 @@ function applyRescuePatientBoard(rows, incidentId){
     const priority=RESCUE_BOARD_PRIORITIES.has(row.priority) ? row.priority : 'pending';
     const evacState=RESCUE_BOARD_EVAC_STATES.has(row.evac_state) ? row.evac_state : 'on_site';
     const order=Number.isFinite(Number(row.evac_order)) ? Number(row.evac_order) : null;
+    const deadIds=_rescueSuspectedDead[incidentId]; // undefined: not answered yet, keep what the phone has
     const raw=(row.location_json && typeof row.location_json==='object') ? row.location_json : {};
     const loc={zone:sanitizeRemoteText(raw.zone), detail:sanitizeRemoteText(raw.detail), label:sanitizeRemoteText(raw.label)};
     let p=patients.find(x=>x.id===row.id);
@@ -20629,16 +20684,17 @@ function applyRescuePatientBoard(rows, incidentId){
         lastModifiedAt:new Date().toISOString(), confirmedClinical:true, unsyncedEvents:0, locationHistory:[], possibleDuplicate:false,
         time:'', vitals:{...VITALS_NOT_ON_DEVICE}, vitalsCapture:null, txHistory:[], alert:false, deterioration:[], lastVitalsAt:null,
         vitalsHistory:[], tourniquet:null, medic:'(remote)', siteId:INCIDENT_ID_TO_SITE[incidentId]||'SITE_A', sourcedFromRemote:true,
-        rescuePriority:priority, rescueEvacState:evacState, rescueEvacOrder:order, rescueEvacPointAt:rescueBoardEvacPointAt(row), rescueWasTrapped:rescueBoardWasTrapped(row), _serverVersion:row.version,
+        rescuePriority:priority, rescueSuspectedDead:deadIds?.has(row.id)===true, rescueEvacState:evacState, rescueEvacOrder:order, rescueEvacPointAt:rescueBoardEvacPointAt(row), rescueWasTrapped:rescueBoardWasTrapped(row), _serverVersion:row.version,
         events:[{type:'REMOTE_PATIENT_DISCOVERED',time:nowT(),detail:`${row.visual_id} התקבל מהשרת (תמונה טקטית)`}]
       };
       patients.push(p);
       changed=true;
       continue;
     }
-    const before=JSON.stringify([p.visualId,p.rescuePriority,p.rescueEvacState,p.rescueEvacOrder,p.rescueEvacPointAt,p.trapStatus,p.fullName,p.temporaryDescription,p.location,p.locDetail]);
+    const before=JSON.stringify([p.visualId,p.rescuePriority,p.rescueSuspectedDead===true,p.rescueEvacState,p.rescueEvacOrder,p.rescueEvacPointAt,p.trapStatus,p.fullName,p.temporaryDescription,p.location,p.locDetail]);
     if(row.visual_id) p.visualId=row.visual_id;
     p.rescuePriority=priority; p.rescueEvacOrder=order;
+    if(deadIds) p.rescueSuspectedDead=deadIds.has(row.id);
     if(rescueBoardWasTrapped(row)!==undefined) p.rescueWasTrapped=rescueBoardWasTrapped(row);
     if(!pending.has(p.id)){
       // An unsent "חולץ" on this phone keeps its evacuation stage until the server has it.
@@ -20652,7 +20708,7 @@ function applyRescuePatientBoard(rows, incidentId){
       if(loc.label) p.location=loc.label;
     }
     p._serverVersion=row.version;
-    if(before!==JSON.stringify([p.visualId,p.rescuePriority,p.rescueEvacState,p.rescueEvacOrder,p.rescueEvacPointAt,p.trapStatus,p.fullName,p.temporaryDescription,p.location,p.locDetail])) changed=true;
+    if(before!==JSON.stringify([p.visualId,p.rescuePriority,p.rescueSuspectedDead===true,p.rescueEvacState,p.rescueEvacOrder,p.rescueEvacPointAt,p.trapStatus,p.fullName,p.temporaryDescription,p.location,p.locDetail])) changed=true;
   }
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
   rccCheckEvacTransitions();

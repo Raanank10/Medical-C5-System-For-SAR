@@ -630,6 +630,11 @@ assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_prese
 assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
+// Owner 2026-12-27: the dead need no medic at the extraction, whatever the time; the living still do.
+for (const args of [["not_urgent", 60], ["not_urgent", null], ["not_urgent", 20, true], ["pending", 90]]) {
+  assert.equal(rules.rescueExtractionRequirement(args[0], args[1], args[2], true), null);
+  assert.notEqual(rules.rescueExtractionRequirement(args[0], args[1], args[2], false), null);
+}
 // Owner 2026-12-25: a call becomes immediate by itself once the casualty needs a medic present.
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapment_time"], "medic_present"), { urgency: "immediate", escalated: true });
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present"), { urgency: "immediate", escalated: true });

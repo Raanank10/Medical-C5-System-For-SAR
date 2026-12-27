@@ -98,8 +98,8 @@ function assert(condition, message) {
       req.status = 'assigned'; post.assigned = extractionCallEscalation(req).escalated; req.status = 'pending';
       // "אין גישה" counts as trapped.
       p.trapStatus = 'access_blocked'; post.blocked = extractionCallEscalation(req).escalated; p.trapStatus = 'trapped';
-      // Confirmed dead: not escalated, the call stays as sent (owner 2026-12-25: the dead are treated last).
-      p.triage = 'black'; post.black = extractionCallEscalation(req); p.triage = 'red';
+      // Confirmed dead: no medic is needed (owner 2026-12-27). No banner, no alert, the call itself unchanged.
+      p.triage = 'black'; { const b = banner(); post.black = { ...extractionCallEscalation(req), banner: !!b, alert: !!alertOf(), stored: req.urgency }; } p.triage = 'red';
       // Linked to two casualties: escalates when either does; a casualty this phone lacks is skipped.
       const two = { ...req, id: 'REQ-TWO', linkedPatientIds: ['missing-x', 'esc-1'] };
       post.two = extractionCallEscalation(two).escalated;
@@ -131,7 +131,7 @@ function assert(condition, message) {
     assert(Number.isFinite(r.post.handoffMin) && r.post.handoffMin <= 0, `the CC hand-off counts from the escalation at 60 min (5 min ago), not from now: ${r.post.handoffMin}`);
     assert(r.post.immediateRedraw === 1, `a call sent as immediate redraws the open screen when it reaches 60 minutes: ${r.post.immediateRedraw}`);
     assert(r.post.assigned && r.post.blocked && r.post.two, `an assigned call, "אין גישה" and a two-casualty call escalate: ${JSON.stringify([r.post.assigned, r.post.blocked, r.post.two])}`);
-    assert(!r.post.black.escalated && r.post.black.urgency === 'high', `a casualty confirmed dead does not escalate the call: ${JSON.stringify(r.post.black)}`);
+    assert(!r.post.black.escalated && r.post.black.urgency === 'routine' && !r.post.black.banner && !r.post.black.alert && r.post.black.stored === 'high', `a call for a casualty confirmed dead asks for no medic: ${JSON.stringify(r.post.black)}`);
     assert(!r.post.missing.escalated && r.post.missing.urgency === 'high', `a casualty this phone lacks: the call shows as sent: ${JSON.stringify(r.post.missing)}`);
 
     assert(r.post.req === 'medic_present' && r.post.esc.escalated && r.post.esc.urgency === 'immediate', `65 min: escalated to immediate: ${JSON.stringify(r.post.esc)}`);
@@ -174,7 +174,7 @@ function assert(condition, message) {
     assert(n.after.need === 'medic_check_unknown_time' && n.after.esc.urgency === 'immediate' && n.after.esc.escalated && n.after.text.includes('מוין') && !n.after.text.includes('60+') && !n.after.text.includes('טרם מוין'), `once sorted, with no usable time, the same call is immediate: ${JSON.stringify(n.after)}`);
     assert(n.card.includes('מוין') && n.card.includes('מיידי') && n.banner.includes('מוין') && n.pc, `the open RCC card redraws, the medic's dismissed banner comes back, the PC row says why: ${JSON.stringify([n.card, n.banner, n.pc])}`);
     assert(n.alert.severity === 'high' && n.alert.escalateAfterMin === 3, `PC/CC alert high, CC after 3: ${JSON.stringify(n.alert)}`);
-    assert(!n.black.escalated && n.black.urgency === 'high', `sorted black: the call stays as sent: ${JSON.stringify(n.black)}`);
+    assert(!n.black.escalated && n.black.urgency === 'routine', `sorted black: no medic is needed: ${JSON.stringify(n.black)}`);
     assert(n.later.esc.escalated && !n.later.esc.cause && n.later.text.includes('60+') && n.bannerLater.includes('60+'), `at 60 minutes it moves on to "a medic present", and the banner comes back again: ${JSON.stringify([n.later, n.bannerLater])}`);
     assert(!n.limit.escalated && n.limit.urgency === 'high', `a known lower limit under 60 stays high: ${JSON.stringify(n.limit)}`);
     assert(n.stored === 'high' && n.count === n.countAfter, 'nothing new is written');
