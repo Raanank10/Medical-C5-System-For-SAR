@@ -7470,7 +7470,7 @@ function updateDemoStatus(){
   const stripConn=document.getElementById('role-strip-conn');
   if(stripConn){ stripConn.textContent=serverContactLabel(contact); stripConn.className='cmd-conn '+contact.level; }
   const openAlerts=patients.filter(p=>p.alert || (isVitalsOverdue(p))).length;
-  const handed=patients.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  const handed=patients.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const openRequests=reinforcementRequests.filter(isRequestOpen).length;
   const line=`${patients.length} פצועים · ${openAlerts} התראות · ${openRequests} תגבור · ${handed} הועברו`;
   ['demo-status-line','cmd-demo-line'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent=line;});

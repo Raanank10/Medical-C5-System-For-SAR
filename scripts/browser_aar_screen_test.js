@@ -76,6 +76,8 @@ function assert(ok, message) { if (!ok) throw new Error(message); }
     const status = await page.evaluate(() => patients.find((p) => p.id === 'aar-2').patientStatus);
     let c = await counts();
     assert(status === 'handed_over' && c === '1 2 2/4', `a red casualty handed over is transferred, not an active red (status ${status}; active red / transferred / note: ${c})`);
+    const lines = () => page.evaluate(() => ['demo-status-line', 'cmd-demo-line'].map((id) => document.getElementById(id).textContent));
+    assert((await lines()).every((l) => l.endsWith(' 2 הועברו')), `the status line on the demo and command screens counts the handover too (got ${JSON.stringify(await lines())})`);
     for (const [st, want2b] of [['evacuating', '0 3 3/4'], ['evacuated', '0 3 3/4'], ['handed_over', '0 3 3/4'], ['closed', '0 2 2/4'], ['self_evacuated', '0 2 2/4'], ['deceased', '0 2 2/4'], ['stabilizing', '1 2 2/4'], ['observing', '1 2 2/4']]) {
       await page.evaluate((v) => { patients.find((p) => p.id === 'aar-1').patientStatus = v; }, st);
       c = await counts();
