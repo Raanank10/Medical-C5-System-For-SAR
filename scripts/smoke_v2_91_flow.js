@@ -38,7 +38,8 @@ function checkFile(file) {
     'screen-dashboard',
     'screen-aar',
     'field-mode-toggle',
-    '+ פצוע | אותו אזור', // the sweep's one add-casualty button since 2026-10-23
+    'סמן פצוע באזור', // the sweep's in-page add-casualty button (owner 2026-12-24; the floating one was removed)
+    'שמור ועבור לפצוע הבא באזור',
     'מה המחברת הייתה מפספסת?',
     'supply-used-banner',
     'resupply-modal',

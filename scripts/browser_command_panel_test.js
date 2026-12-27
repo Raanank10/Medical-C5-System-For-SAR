@@ -125,16 +125,16 @@ async function checkFile(browser, file) {
     return {
       summary: text.includes('בזירה 3 · בנאפ״ל 1 (עד 7 דק׳) · פונו 1'),
       evacPoint: cut('בנאפ״ל (נקודת איסוף פלוגתית) — ממתינים לפינוי מד״א', 'פונו — לפי יעד'),
-      evacuated: cut('פונו — לפי יעד', 'משפך פינוי מחלקתי'),
-      funnel: text.includes('משפך פינוי מחלקתי') && text.includes('תעדוף פינוי מחלקתי'),
+      evacuated: cut('פונו — לפי יעד', 'משפך פינוי פלוגתי'),
+      funnel: text.includes('משפך פינוי פלוגתי') && text.includes('תעדוף פינוי פלוגתי'),
       truck: cut('בנאפ״ל (נקודת איסוף פלוגתית) — ממתינים לפינוי מד״א', 'פונו — לפי יעד').includes('רכב חוג״ד בנאפ״ל'),
-      priority: cut('תעדוף פינוי מחלקתי', 'פונו לפני הגעת כוח רפואי'),
+      priority: cut('תעדוף פינוי פלוגתי', 'פונו לפני הגעת כוח רפואי'),
     };
   });
   assert(board.summary, `${rel}: the site card must count on scene / at the evacuation point / evacuated separately`);
   assert(board.evacPoint.includes('P004') && !board.evacuated.includes('P004'), `${rel}: a patient at the evacuation point must not be counted as evacuated`);
   assert(board.evacuated.includes('P006') && board.evacuated.includes('שיבא'), `${rel}: a handed-over patient is listed as evacuated with its destination`);
-  assert(board.funnel && board.truck, `${rel}: PC overview must show the platoon funnel, evacuation priority and the truck at the evacuation point`);
+  assert(board.funnel && board.truck, `${rel}: PC overview must show the company funnel, evacuation priority and the truck at the evacuation point`);
   // Owner 2026-10-23: patients at the evacuation point still wait for MDA, so they stay on the
   // evacuation-to-hospital list (green P004 too), marked as at the evacuation point; a handed-over
   // patient is not on it.
@@ -303,7 +303,7 @@ async function checkFile(browser, file) {
         { id: 'pa2', incident_id: 'inc-a', visual_id: 'P002-AA', current_triage: 'red', current_status: 'handed_over', access_status: 'free', last_vitals_at: ago(50), created_at: ago(60) },
         // red, sent to the evacuation point, waiting for a vehicle: still the platoon's, one alert (WP-33)
         { id: 'pc1', incident_id: 'inc-c', visual_id: 'P001-CC', current_triage: 'red', current_status: 'evacuating', access_status: 'free', last_vitals_at: ago(4), created_at: ago(30) },
-        // WP-40: sent to the נאפ״ל 65 minutes ago (status_recorded_at), still waiting: critical
+        // WP-32: at the נאפ״ל 65 minutes (get_patient_transit below), still waiting: critical
         { id: 'pc2', incident_id: 'inc-c', visual_id: 'P002-CC', current_triage: 'green', current_status: 'evacuating', status_recorded_at: ago(65), access_status: 'free', last_vitals_at: ago(4), created_at: ago(60) },
       ],
       tourniquets: [{ id: 't1', incident_id: 'inc-b', patient_id: 'pb2', limb: 'right_leg', applied_at: ago(125), is_active: true, tourniquet_status: null }],
@@ -329,7 +329,11 @@ async function checkFile(browser, file) {
         then: (res) => res(failing.has(table) ? { error: { message: 'offline' }, data: null } : { error: null, data: (tables[table] || []).filter((r) => !ids || ids.includes(r.incident_id)) }) };
       return q;
     };
-    const fakeClient = { from: chain, rpc: async (fn, args) => ({ error: null, data: fn === 'get_supply_request_queue' ? supply[args.p_incident_id] || [] : [] }) };
+    const fakeClient = { from: chain, rpc: async (fn, args) => {
+      if (fn === 'get_patient_transit') return failing.has(fn) ? { error: { message: 'no function' }, data: null }
+        : { error: null, data: args.p_incident_id === 'inc-c' ? [{ id: 'pc2', destination: 'evac_point', sent_at: ago(70), arrived_at: ago(65), arrived_role: 'medic', medic_at: ago(65) }] : [] };
+      return { error: null, data: fn === 'get_supply_request_queue' ? supply[args.p_incident_id] || [] : [] };
+    } };
     currentUser = { id: 'stub-cc', email: 'cc@test', role: 'cc' };
     _openIncidents = [{ id: 'inc-a', visual_id: 'INC-1', location_name: 'אתר א' }, { id: 'inc-b', visual_id: 'INC-2', location_name: 'אתר ב' }, { id: 'inc-c', visual_id: 'INC-3', location_name: 'אתר ג' }];
     goTo('demo'); startRoleDashboard('cc');
@@ -350,7 +354,11 @@ async function checkFile(browser, file) {
     await pullAllIncidentTriage(fakeClient);
     renderRoleDashboard('cc');
     const afterFailedTq = ccOverviewAlertGroups().map((g) => g.patient ? g.patient.visualId : 'מוקד');
-    const out = { strip, more, groups, source, selected, afterFailedTq, patientsLeft: patients.length, mode: isCcOverviewMode() };
+    // Trips unreadable (before database/109) and nothing kept: no claim that "no arrival was marked".
+    failing.add('get_patient_transit'); _allIncidentAlertData = {};
+    await pullAllIncidentTriage(fakeClient);
+    const noTrip = ccOverviewAlertGroups().flatMap((g) => g.alerts.map((a) => a.type)).filter((t) => t.startsWith('EVAC_'));
+    const out = { strip, more, groups, source, selected, afterFailedTq, noTrip, patientsLeft: patients.length, mode: isCcOverviewMode() };
     commandStripExpanded = false;
     currentUser = null; activeIncident = null; _openIncidents = []; _allIncidentTriage = {}; _allIncidentAlertData = {}; _allIncidentAlertsAt = null;
     return out;
@@ -363,8 +371,9 @@ async function checkFile(browser, file) {
   assert(lb.title.includes('אתר ב') && lb.title.includes('4 התראות') && lb.sub.includes('חסם עורקים') && lb.sub.includes('(+3)') && lb.onclick === "enterIncidentFromPicker('inc-b')",
     `${rel}: INC-2 line: location, 4 alerts, the critical tourniquet first, (+3), opens the incident (got ${JSON.stringify(lb)})`);
   assert(la.title.includes('2 התראות') && la.onclick === "enterIncidentFromPicker('inc-a')", `${rel}: INC-1 line: the red patient and the reinforcement request (got ${JSON.stringify(la)})`);
-  assert(lc.title.includes('2 התראות') && lc.sub.includes('ממתין לפינוי 65') && lc.sub.includes('P002-CC') && lc.sub.includes('(+1)'),
-    `${rel}: INC-3: the 65-minute wait from the server's send time is its worst alert (WP-40); the red patient at the evacuation point is the +1 (got ${JSON.stringify(lc)})`);
+  assert(lc.title.includes('2 התראות') && lc.sub.includes('ממתין לפינוי מהנאפ״ל 65') && lc.sub.includes('P002-CC') && lc.sub.includes('(+1)'),
+    `${rel}: INC-3: the 65-minute wait since the arrival is its worst alert (WP-32); the red patient at the evacuation point is the +1 (got ${JSON.stringify(lc)})`);
+  assert(lines.noTrip.length === 0, `${rel}: without trip data the overview raises no trip alert (got ${lines.noTrip})`);
   assert(lines.strip.every((l) => !l.ack), `${rel}: no line in the all-incidents view offers "בטיפול"`);
   // Behind the lines, the same per-patient alerts as inside an incident.
   const ids = lines.groups.map((g) => g.id);
@@ -383,21 +392,24 @@ async function checkFile(browser, file) {
   assert(lines.afterFailedTq.includes('P002-BB') && lines.afterFailedTq.length === 8, `${rel}: a failed tourniquet read keeps the last tourniquets, the alert stays (got ${lines.afterFailedTq})`);
   assert(lines.source.includes('לפי נתוני השרת') && lines.source.includes('טרם נשלח'), `${rel}: the strip says the lines come from the server and miss what the field has not sent (got ${lines.source})`);
 
-  // 14. WP-40 (owner 2026-11-19): a patient still waiting for a vehicle 30 / 60 minutes after leaving
-  // for the נאפ״ל alerts PC and CC, counted from the send (not the arrival), every colour except black.
+  // 14. WP-32 (owner 2026-12-25; WP-40 before): on the way 10 / 20 minutes without an arrival, or waiting
+  // at the נאפ״ל 30 / 60 minutes from the arrival, alerts medics, PC, CC and the rescue chain; not black.
   const wait = await page.evaluate(() => {
     const now = Date.now(), min = (m) => now - m * 60000;
     const base = { events: [], location: 'בניין 3', siteId: 'SITE_A', assignedPlatoonId: 'PLT-A', trapStatus: 'not_trapped', vitals: {}, lastVitalsAt: now - 60000, patientStatus: 'evacuating' };
     const added = [
-      { ...base, id: 'w-29', visualId: 'W029', triage: 'yellow', evacSentAt: min(29) },
-      { ...base, id: 'w-35', visualId: 'W035', triage: 'green', evacSentAt: min(35), evacPointArrivedAt: min(20) },
-      { ...base, id: 'w-65', visualId: 'W065', triage: 'yellow', evacSentAt: min(65) },
-      { ...base, id: 'w-blk', visualId: 'W099', triage: 'black', evacSentAt: min(90) },
+      { ...base, id: 'w-29', visualId: 'W029', triage: 'yellow', evacSentAt: min(40), evacPointArrivedAt: min(29) },
+      { ...base, id: 'w-35', visualId: 'W035', triage: 'green', evacSentAt: min(44), evacPointArrivedAt: min(35) },
+      { ...base, id: 'w-65', visualId: 'W065', triage: 'yellow', evacSentAt: min(70), evacPointArrivedAt: min(65) },
+      { ...base, id: 'w-t9', visualId: 'W109', triage: 'red', evacSentAt: min(9) },
+      { ...base, id: 'w-t12', visualId: 'W112', triage: 'red', evacSentAt: min(12), transitSentByRole: 'medic', transitSentByName: 'חובש בדיקה' },
+      { ...base, id: 'w-t25', visualId: 'W125', triage: 'green', evacSentAt: min(25), transitDestination: 'ambulance' },
+      { ...base, id: 'w-blk', visualId: 'W099', triage: 'black', evacSentAt: min(90), evacPointArrivedAt: min(80) },
       { ...base, id: 'w-done', visualId: 'W100', triage: 'green', evacSentAt: min(90), patientStatus: 'handed_over' },
     ];
     patients.push(...added);
-    const pick = (role) => roleAlertRows(role).filter((a) => a.type === 'EVAC_POINT_WAIT_LONG').map((a) => ({ id: a.patientId, severity: a.severity, title: a.title, detail: a.detail }));
-    const out = { pc: pick('pc'), cc: pick('cc'), medic: pick('medic') };
+    const pick = (role, type = 'EVAC_POINT_WAIT_LONG') => roleAlertRows(role).filter((a) => a.type === type).map((a) => ({ id: a.patientId, severity: a.severity, title: a.title, detail: a.detail }));
+    const out = { pc: pick('pc'), cc: pick('cc'), medic: pick('medic'), rcc: pick('rcc'), transit: pick('pc', 'EVAC_TRANSIT_LONG') };
     // Sending a patient records the time; the server's status_recorded_at gives other phones the same.
     patients.push({ ...base, id: 'w-send', visualId: 'W200', triage: 'red', patientStatus: 'stabilizing' });
     markPatientAtCollectionPoint('w-send');
@@ -410,11 +422,14 @@ async function checkFile(browser, file) {
   });
   const waitIds = (list) => list.map((a) => a.id).sort().join();
   assert(waitIds(wait.pc) === 'w-35,w-65' && waitIds(wait.cc) === 'w-35,w-65', `${rel}: PC and CC get the wait alert from 30 minutes, not at 29, not for black or a patient a vehicle took (pc ${JSON.stringify(wait.pc)}, cc ${waitIds(wait.cc)})`);
-  assert(!wait.medic.length, `${rel}: the wait alert is for PC and CC, not the medic`);
+  assert(waitIds(wait.medic) === 'w-35,w-65' && waitIds(wait.rcc) === 'w-35,w-65', `${rel}: medics and the RCC get it too (medic ${waitIds(wait.medic)}, rcc ${waitIds(wait.rcc)})`);
+  assert(waitIds(wait.transit) === 'w-t12,w-t25', `${rel}: on the way from 10 minutes, not at 9 (got ${JSON.stringify(wait.transit)})`);
+  const t12 = wait.transit.find((a) => a.id === 'w-t12'), t25 = wait.transit.find((a) => a.id === 'w-t25');
+  assert(t12.severity === 'high' && t25.severity === 'critical' && t12.title.includes('לנאפ״ל') && t25.title.includes('לאמבולנס'), `${rel}: 10 warns, 20 is critical, the destination is named (${JSON.stringify([t12, t25])})`);
+  assert(t12.detail.includes('חובש בדיקה'), `${rel}: the alert names who sent the patient (got ${t12.detail})`);
   const w35 = wait.pc.find((a) => a.id === 'w-35'), w65 = wait.pc.find((a) => a.id === 'w-65');
   assert(w35.severity === 'high' && w65.severity === 'critical', `${rel}: 30 minutes warns, 60 is critical (got ${w35.severity} / ${w65.severity})`);
-  assert(w35.title.includes('35') && w35.detail.includes('בנאפ״ל') && w35.detail.includes('20 דק׳ מההגעה'), `${rel}: counted from the send (35), arrival shown beside it (got ${JSON.stringify(w35)})`);
-  assert(w65.detail.includes('לא סומנה הגעה'), `${rel}: a patient never marked as arrived is caught too (got ${JSON.stringify(w65)})`);
+  assert(w35.title.includes('35') && w35.detail.includes('35 דק׳ מההגעה') && w35.detail.includes('44 דק׳ מהיציאה'), `${rel}: counted from the arrival (35), the time since leaving beside it (got ${JSON.stringify(w35)})`);
   assert(wait.localSent && wait.remoteSent && wait.remoteNotEvac, `${rel}: the send time comes from this phone and, for other phones, from the server's status_recorded_at (${JSON.stringify(wait)})`);
 
   assert(!errors.length, `${rel}: page errors: ${errors.join(' | ')}`);
