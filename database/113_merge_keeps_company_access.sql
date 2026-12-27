@@ -10,16 +10,26 @@
 --  * its people already on the site stay full members: they are still working there, so nobody is
 --    asked for a relief. incident_unit_links.merged_from marks such a link, so that a later merge
 --    does not read it as "this company left";
---  * a target with no company takes the duplicate's company and platoon (only the CC, chamal or
---    admin can merge, the same people who may assign one: 112);
---  * companies that reinforced, or had left, the duplicate keep the same standing on the target.
+--  * a target with no company takes the duplicate's company and platoon, if still active (only the
+--    CC, chamal or admin can merge, the same people who may assign one: 112);
+--  * companies that reinforced, or had left, the duplicate keep the same standing on the target;
+--  * the CC's "end access" ends all of a company's read-only links there (it could be several now);
+--  * a merge is not announced to the target's PC / RCC as "a site was handed over to you", and
+--    get_incident_unit_links() returns merged_from so that the CC panel can tell the two apart.
 -- Merges already made are not changed.
 --
--- One new nullable column and one function body. Test: scripts/rls_test_112_113_company_scope.sql.
+-- One new nullable column, one unique index replaced by two narrower ones, four function bodies.
+-- To undo: run the four functions from 096 / 098 again; the column and indexes can stay. Test: scripts/rls_test_112_113_company_scope.sql.
 
-alter table incident_unit_links add column if not exists merged_from uuid references incidents(id) on delete set null;
+alter table incident_unit_links add column if not exists merged_from uuid;
 comment on column incident_unit_links.merged_from is
-  'Set on a former link made by a merge (database/113): the duplicate site. Its company did not leave.';
+  'Set on a former link made by a merge (database/113): the duplicate site. Its company did not leave. No foreign key: the mark must outlive the duplicate.';
+-- 096 allowed one open link per company and site. A merge adds its own beside it.
+create unique index if not exists uq_incident_unit_links_open_own
+  on incident_unit_links(incident_id, company_id) where ended_at is null and merged_from is null;
+create unique index if not exists uq_incident_unit_links_open_merged
+  on incident_unit_links(incident_id, company_id, merged_from) where ended_at is null and merged_from is not null;
+drop index if exists uq_incident_unit_links_open;
 
 CREATE OR REPLACE FUNCTION public.merge_incident(p_source_id uuid, p_target_id uuid, p_reason text, p_device_id text DEFAULT NULL::text, p_local_event_id text DEFAULT NULL::text)
  RETURNS jsonb
@@ -243,28 +253,42 @@ begin
   -- Companies (113, owner 2026-12-27). The duplicate's company, when it is not the target's, keeps
   -- reading the merged site as after a handover, and its records from before the merge are still
   -- accepted late (096). Its people already on the site stay full members and are not asked for a
-  -- relief. A target with no company takes the duplicate's.
+  -- relief. One link per merge, beside any other link the company has here (it may be reinforcing).
   if v_src.company_id is not null and v_tgt.company_id is null then
-    v_gives_company := true;
-    update incident_unit_links set ended_at = now(), ended_by = auth.uid(),
-           end_reason = case when link_kind = 'reinforcing' then 'took_over' else 'returned' end
-    where incident_id = p_target_id and company_id = v_src.company_id and ended_at is null;
-    update incidents set company_id = v_src.company_id, platoon_id = v_src.platoon_id, updated_at = now(), version = version + 1
-    where id = p_target_id;
-    v_tgt.company_id := v_src.company_id;
+    -- A target with no company takes the duplicate's, unless that company is no longer active.
+    if exists (select 1 from companies where id = v_src.company_id and is_active) then
+      v_gives_company := true;
+      update incident_unit_links set ended_at = now(), ended_by = auth.uid(),
+             end_reason = case when link_kind = 'reinforcing' then 'took_over' else 'returned' end
+      where incident_id = p_target_id and company_id = v_src.company_id and ended_at is null;
+      update incidents set company_id = v_src.company_id,
+             platoon_id = (select id from platoons where id = v_src.platoon_id and is_active),
+             updated_at = now(), version = version + 1
+      where id = p_target_id;
+      v_tgt.company_id := v_src.company_id;
+    end if;
   elsif v_src.company_id is distinct from v_tgt.company_id and v_src.company_id is not null then
     insert into incident_unit_links (incident_id, link_kind, company_id, platoon_id, to_company_id, started_at,
                                      read_only_since, reason, created_by, merged_from)
-    values (p_target_id, 'former', v_src.company_id, v_src.platoon_id, v_tgt.company_id, now(), now(), v_reason, auth.uid(), p_source_id)
-    on conflict (incident_id, company_id) where ended_at is null do nothing;
+    values (p_target_id, 'former', v_src.company_id, v_src.platoon_id, v_tgt.company_id, now(), now(), v_reason, auth.uid(), p_source_id);
+    perform app.write_unit_audit('incident_unit_changed', v_src.company_id, v_src.platoon_id, null, p_target_id,
+      v_src.company_id, v_tgt.company_id, v_src.platoon_id, null,
+      jsonb_build_object('kind', 'merged_read_only', 'source_id', p_source_id, 'reason', v_reason, 'by_role', v_role));
   end if;
-  -- A company that reinforced or had left the duplicate keeps the same standing on the merged site.
-  insert into incident_unit_links (incident_id, link_kind, company_id, platoon_id, to_company_id, started_at,
-                                   read_only_since, reason, created_by, merged_from)
-  select p_target_id, l.link_kind, l.company_id, l.platoon_id, l.to_company_id, l.started_at, l.read_only_since, l.reason, l.created_by, l.merged_from
+  -- Other companies of the duplicate keep their standing there on the merged site: reinforcing, left,
+  -- or access ended (an ended link reads nothing but still lets earlier records in late). When the
+  -- company has its own open link on the target, that one stands and a read-only one is added beside it.
+  insert into incident_unit_links (incident_id, link_kind, company_id, platoon_id, to_company_id, started_at, read_only_since,
+                                   ended_at, end_reason, reason, created_by, ended_by, merged_from)
+  select p_target_id, l.link_kind, l.company_id, l.platoon_id, l.to_company_id, l.started_at, l.read_only_since,
+         l.ended_at, l.end_reason, l.reason, l.created_by, l.ended_by,
+         case when l.ended_at is null and l.merged_from is null and x.taken then p_source_id else l.merged_from end
   from incident_unit_links l
-  where l.incident_id = p_source_id and l.ended_at is null and l.company_id is distinct from v_tgt.company_id
-  on conflict (incident_id, company_id) where ended_at is null do nothing;
+  cross join lateral (select exists (select 1 from incident_unit_links t where t.incident_id = p_target_id
+    and t.company_id = l.company_id and t.ended_at is null and t.merged_from is null) as taken) x
+  where l.incident_id = p_source_id and l.company_id is distinct from v_tgt.company_id
+    and not (l.ended_at is null and l.read_only_since is null and x.taken)
+  on conflict do nothing;
   v_moved := v_moved || jsonb_build_object('source_company_id', v_src.company_id, 'target_company_id', v_tgt.company_id,
     'target_took_company', v_gives_company);
   update device_presence s set incident_id = p_target_id
@@ -337,3 +361,153 @@ end;
 $function$;
 revoke all on function public.merge_incident(uuid, uuid, text, text, text) from public, anon;
 grant execute on function public.merge_incident(uuid, uuid, text, text, text) to authenticated;
+
+CREATE OR REPLACE FUNCTION public.end_incident_unit_access(p_incident_id uuid, p_company_id uuid, p_device_id text DEFAULT NULL::text, p_local_event_id text DEFAULT NULL::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_now timestamptz := now();
+  v_link uuid;
+  v_members integer;
+begin
+  perform app.require_unit_change_caller();
+  if not exists (select 1 from incidents where id = p_incident_id) then
+    raise exception 'incident % not found', p_incident_id using errcode = 'P0002';
+  end if;
+  -- 113: a company can have several read-only links here (one per merge); all of them end.
+  with ended as (
+    update incident_unit_links set ended_at = v_now, ended_by = auth.uid(), end_reason = 'access_ended'
+    where incident_id = p_incident_id and company_id = p_company_id and ended_at is null and read_only_since is not null
+    returning id, started_at
+  )
+  select id into v_link from ended order by started_at, id limit 1;
+  if v_link is null then
+    raise exception 'that company has no read-only access to the site' using errcode = '22023';
+  end if;
+  -- Whoever still waits for relief is relieved now (by the CC) and ends with the rest.
+  perform set_config('app.membership_relief_via_rpc', 'on', true);
+  update incident_memberships set read_only_since = coalesce(read_only_since, v_now),
+         relieved_by = case when read_only_since is null then auth.uid() else relieved_by end,
+         access_ended_at = v_now
+  where incident_id = p_incident_id and access_ended_at is null
+    and (read_only_since is not null or relief_pending_since is not null)
+    and profile_id in (select app.company_profile_ids(p_company_id));
+  get diagnostics v_members = row_count;
+  perform set_config('app.membership_relief_via_rpc', '', true);
+  perform app.write_unit_audit('incident_unit_changed', p_company_id, null, null, p_incident_id,
+    null, null, null, null, jsonb_build_object('kind', 'access_ended', 'company_id', p_company_id, 'members_ended', v_members, 'link_id', v_link));
+  perform app.append_incident_lifecycle_event(p_incident_id, 'INCIDENT_UNIT_ACCESS_ENDED',
+    jsonb_build_object('company_id', p_company_id, 'members_ended', v_members, 'link_id', v_link),
+    p_device_id, p_local_event_id);
+  return jsonb_build_object('incident_id', p_incident_id, 'company_id', p_company_id, 'members_ended', v_members);
+end;
+$function$
+;
+revoke all on function public.end_incident_unit_access(uuid, uuid, text, text) from public, anon;
+grant execute on function public.end_incident_unit_access(uuid, uuid, text, text) to authenticated;
+
+CREATE OR REPLACE FUNCTION public.list_incident_unit_notices()
+ RETURNS TABLE(link_id uuid, incident_id uuid, visual_id text, location_name text, kind text, from_company_name text, site_company_name text, at timestamp with time zone, reason text, relief_pending integer)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_role text := app.current_user_role()::text;
+  v_company uuid := app.my_company_id();
+begin
+  if v_role is null or v_role not in ('pc','rcc','rpc') or v_company is null then
+    return;
+  end if;
+  return query
+  select l.id, i.id, i.visual_id, i.location_name,
+         case when l.link_kind = 'former' then 'handover' else 'reinforce' end,
+         (select name from companies where id = l.company_id),
+         (select name from companies where id = i.company_id),
+         l.started_at, l.reason,
+         (select count(*)::int from incident_memberships im
+          where im.incident_id = i.id and im.relief_pending_since is not null and im.read_only_since is null
+            and im.profile_id in (select app.company_profile_ids(l.company_id)))
+  from incident_unit_links l
+  join incidents i on i.id = l.incident_id
+  where i.status in ('active','staging')
+    and l.started_at > now() - interval '12 hours'
+    and l.merged_from is null  -- 113: a merge is not a handover
+    and not exists (select 1 from incident_unit_notice_acknowledgments a where a.link_id = l.id and a.profile_id = auth.uid())
+    and (
+      (l.link_kind = 'former' and l.to_company_id = v_company and i.company_id = v_company
+        and (v_role in ('pc','rcc') or (v_role = 'rpc' and (i.platoon_id is null or i.platoon_id = app.my_platoon_id()))))
+      or (l.link_kind = 'reinforcing' and l.company_id = v_company and v_role = 'pc'
+          and l.ended_at is null and l.read_only_since is null)
+    )
+  order by l.started_at desc;
+end;
+$function$
+;
+revoke all on function public.list_incident_unit_notices() from public, anon;
+grant execute on function public.list_incident_unit_notices() to authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_incident_unit_links(p_incident_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_inc incidents;
+  v_full boolean := app.can_access_incident(p_incident_id);
+  v_since timestamptz;
+  v_role text := app.current_user_role()::text;
+  v_pending timestamptz;
+begin
+  if not app.can_view_incident(p_incident_id) then
+    raise exception 'access denied to incident %', p_incident_id using errcode = '42501';
+  end if;
+  select * into v_inc from incidents where id = p_incident_id;
+  select im.relief_pending_since into v_pending from incident_memberships im
+  where im.incident_id = p_incident_id and im.profile_id = auth.uid()
+    and im.relief_pending_since is not null and im.read_only_since is null;
+  if not v_full then
+    select min(x) into v_since from (
+      select im.read_only_since as x from incident_memberships im
+      where im.incident_id = p_incident_id and im.profile_id = auth.uid() and im.read_only_since is not null
+      union all
+      select l.read_only_since from incident_unit_links l
+      where l.incident_id = p_incident_id and l.ended_at is null and l.read_only_since is not null
+        and (l.company_id = app.my_company_id() or (l.link_kind = 'former' and l.platoon_id = app.my_platoon_id()))
+    ) s;
+  end if;
+  return jsonb_build_object(
+    'incident_id', p_incident_id,
+    'company_id', v_inc.company_id,
+    'company_name', (select name from companies where id = v_inc.company_id),
+    'platoon_id', v_inc.platoon_id,
+    'my_access', case when not v_full then 'read_only' when v_pending is not null then 'relief_pending' else 'full' end,
+    'my_read_only_since', v_since,
+    'my_relief_pending_since', v_pending,
+    -- Who still waits for relief: all for cc / chamal / admin / physician, the caller's company for a pc.
+    'relief_pending', coalesce((
+      select jsonb_agg(jsonb_build_object('profile_id', im.profile_id, 'display_name', p.display_name,
+               'role', im.role_at_incident, 'company_id', coalesce(p.company_id, pl.company_id),
+               'since', im.relief_pending_since) order by im.relief_pending_since, p.display_name)
+      from incident_memberships im join profiles p on p.id = im.profile_id left join platoons pl on pl.id = p.platoon_id
+      where im.incident_id = p_incident_id and im.relief_pending_since is not null and im.read_only_since is null
+        and (v_role in ('cc','chamal','admin','physician')
+             or (v_role = 'pc' and coalesce(p.company_id, pl.company_id) = app.my_company_id())
+             or im.profile_id = auth.uid())), '[]'::jsonb),
+    'links', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', l.id, 'kind', l.link_kind, 'company_id', l.company_id, 'company_name', c.name,
+        'to_company_id', l.to_company_id, 'started_at', l.started_at, 'read_only_since', l.read_only_since,
+        'ended_at', l.ended_at, 'end_reason', l.end_reason, 'reason', l.reason,
+        'merged_from', l.merged_from) order by l.started_at)
+      from incident_unit_links l join companies c on c.id = l.company_id
+      where l.incident_id = p_incident_id), '[]'::jsonb));
+end;
+$function$
+;
+revoke all on function public.get_incident_unit_links(uuid) from public, anon;
+grant execute on function public.get_incident_unit_links(uuid) to authenticated;

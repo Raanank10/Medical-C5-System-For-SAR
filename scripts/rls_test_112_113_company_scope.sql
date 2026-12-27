@@ -14,6 +14,7 @@ declare
   CA uuid; CB uuid; CZ uuid; PA1 uuid; PA2 uuid;
   N1 uuid := gen_random_uuid(); N2 uuid := gen_random_uuid(); N3 uuid := gen_random_uuid();  -- no company: open, closed, open
   A1 uuid := gen_random_uuid(); B1 uuid := gen_random_uuid(); A2 uuid := gen_random_uuid(); T0 uuid := gen_random_uuid();
+  R1 uuid := gen_random_uuid(); R2 uuid := gen_random_uuid(); I1 uuid := gen_random_uuid(); I2 uuid := gen_random_uuid(); I3 uuid := gen_random_uuid(); D1 uuid := gen_random_uuid();
   PT uuid := gen_random_uuid(); u uuid; s uuid; how text;
   t timestamptz := now() - interval '20 minutes';
   r text := ''; fails int := 0; n bigint; j jsonb; c record;
@@ -79,6 +80,15 @@ begin
     execute 'reset role'; insert into _c values ('112: an RCC opens only in his own company', 'allowed', 'refused');
   exception when insufficient_privilege then execute 'reset role'; insert into _c values ('112: an RCC opens only in his own company', 'refused', 'refused'); end;
 
+  -- 112: an old draft with no company: a PC who is a member cannot give it his company by confirming it.
+  perform set_config('request.jwt.claims', '{}', true);
+  insert into incidents (id, visual_id, t_zero, t_injury_default, location_name, status) values (D1, 'TEST112-D1', t, t, 'D1', 'draft');
+  insert into incident_memberships (incident_id, profile_id, role_at_incident, assigned_by) values (D1, PCX, 'pc', CC);
+  perform set_config('request.jwt.claims', json_build_object('sub', PCX, 'role', 'authenticated')::text, true);
+  begin execute 'set local role authenticated'; perform public.confirm_draft(D1); exception when insufficient_privilege then null; end;
+  execute 'reset role';
+  insert into _c values ('112: a PC cannot take a draft with no company', coalesce((select company_id::text from incidents where id = D1), 'none'), 'none');
+
   -- 113: company A's duplicate A1 goes into company B's B1; company Z had left A1.
   insert into incident_unit_links (incident_id, link_kind, company_id, to_company_id, started_at, read_only_since, reason) values (A1, 'former', CZ, CA, t, t, 'earlier');
   insert into patients (id, incident_id, visual_id, t_injury, created_by) values (PT, A1, 'T112-P1', t, MA);
@@ -111,7 +121,7 @@ begin
   insert into incident_memberships (incident_id, profile_id, role_at_incident, assigned_by) values (A2, MA, 'medic', CC);
   perform set_config('request.jwt.claims', json_build_object('sub', CC, 'role', 'authenticated')::text, true);
   execute 'set local role authenticated'; perform public.merge_incident(A2, B1, 'same building'); perform public.merge_incident(A2, B1, 'repeat'); execute 'reset role';
-  insert into _c values ('113: second merge, still one link for A', (select count(*)::text from incident_unit_links where incident_id = B1 and company_id = CA and ended_at is null), '1');
+  insert into _c values ('113: second merge, one link per merge, a repeat adds none', (select count(*)::text from incident_unit_links where incident_id = B1 and company_id = CA and ended_at is null), '2');
   insert into _c values ('113: second merge, no relief asked', (select (relief_pending_since is null and read_only_since is null)::text from incident_memberships where incident_id = B1 and profile_id = MA), 'true');
   begin execute 'set local role authenticated'; perform public.end_incident_unit_access(B1, CA); exception when others then insert into _c values ('113: ending A''s access', sqlerrm, 'ends'); end;
   execute 'reset role';
@@ -119,6 +129,54 @@ begin
   insert into _c values ('113: the CC can end A''s access', pg_temp.acc(B1), 'none');
   perform set_config('request.jwt.claims', json_build_object('sub', MA, 'role', 'authenticated')::text, true);
   insert into _c values ('113: which leaves his medic working', pg_temp.acc(B1), 'full');
+
+  -- A was already reinforcing the target, with another platoon on the duplicate; Z's access there had ended.
+  perform set_config('request.jwt.claims', '{}', true);
+  insert into incidents (id, visual_id, t_zero, t_injury_default, location_name, status, opened_at, company_id, platoon_id) values
+    (R1, 'TEST112-R1', t, t, 'R1', 'active', t, CA, PA1), (R2, 'TEST112-R2', t, t, 'R2', 'active', t, CB, null);
+  insert into incident_unit_links (incident_id, link_kind, company_id, started_at, reason) values (R2, 'reinforcing', CA, t, 'help');
+  insert into incident_unit_links (incident_id, link_kind, company_id, to_company_id, started_at, read_only_since, ended_at, end_reason, reason) values (R1, 'former', CZ, CA, t, t, t, 'access_ended', 'earlier');
+  perform set_config('request.jwt.claims', json_build_object('sub', CC, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated'; perform public.merge_incident(R1, R2, 'same building'); execute 'reset role';
+  foreach u in array array[PCX, RCCA, RPCA] loop
+    perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+    insert into _c values (format('113: %s of a reinforcing company reads', (select role from profiles where id = u)), pg_temp.acc(R2), 'read');
+    insert into _c values ('113: and late records are accepted', pg_temp.late(R2, t)::text, 'true');
+  end loop;
+  perform set_config('request.jwt.claims', '{}', true);
+  update profiles set company_id = CZ where id = PCX;
+  perform set_config('request.jwt.claims', json_build_object('sub', PCX, 'role', 'authenticated')::text, true);
+  insert into _c values ('113: a company whose access had ended reads nothing', pg_temp.acc(R2), 'none');
+  perform set_config('request.jwt.claims', json_build_object('sub', PCX, 'role', 'authenticated')::text, true);
+  insert into _c values ('113: but its earlier records still come in', concat_ws(' ', pg_temp.acc(R2), pg_temp.late(R2, t - interval '1 minute')), 'none t');
+  perform set_config('request.jwt.claims', '{}', true);
+  update profiles set company_id = CB where id = PCX;
+  perform set_config('request.jwt.claims', json_build_object('sub', PCX, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated'; select count(*) into n from public.list_incident_unit_notices(); execute 'reset role';
+  insert into _c values ('113: B''s PC gets no "handed over to you" notice for a merge', n::text, '0');
+  perform set_config('request.jwt.claims', json_build_object('sub', CC, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  select count(*) into n from jsonb_array_elements(public.get_incident_unit_links(R2)->'links') l where l->>'merged_from' = R1::text;
+  begin perform public.release_incident_unit(R2, CA); insert into _c values ('113: the reinforcement can still be released', 'yes', 'yes');
+  exception when others then insert into _c values ('113: the reinforcement can still be released', sqlerrm, 'yes'); end;
+  begin perform public.end_incident_unit_access(R2, CA); exception when others then insert into _c values ('113: both links end', sqlerrm, 'end'); end;
+  execute 'reset role';
+  insert into _c values ('113: the panel can tell a merge', n::text, '1');
+  insert into _c values ('113: no open link left for A', (select count(*)::text from incident_unit_links where incident_id = R2 and company_id = CA and ended_at is null), '0');
+
+  -- The duplicate's company or platoon is no longer active: the merge still works.
+  perform set_config('request.jwt.claims', '{}', true);
+  insert into incidents (id, visual_id, t_zero, t_injury_default, location_name, status, opened_at, company_id, platoon_id) values
+    (I1, 'TEST112-I1', t, t, 'I1', 'active', t, CZ, null), (I2, 'TEST112-I2', t, t, 'I2', 'active', t, CA, PA2),
+    (I3, 'TEST112-I3', t, t, 'I3', 'active', t, null, null);
+  update companies set is_active = false where id = CZ; update platoons set is_active = false where id = PA2;
+  perform set_config('request.jwt.claims', json_build_object('sub', CC, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  perform public.merge_incident(I1, I3, 'x');
+  insert into _c values ('113: an inactive company is not given', coalesce((select company_id::text from incidents where id = I3), 'none'), 'none');
+  perform public.merge_incident(I2, I3, 'x');
+  insert into _c values ('113: an inactive platoon is left out', (select (company_id = CA)::text || ' ' || coalesce(platoon_id::text, 'none') from incidents where id = I3), 'true none');
+  execute 'reset role';
 
   -- A target with no company takes the duplicate's; a duplicate with none changes nothing.
   perform set_config('request.jwt.claims', json_build_object('sub', CC, 'role', 'authenticated')::text, true);

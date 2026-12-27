@@ -1,5 +1,5 @@
 -- Only the CC, chamal or admin give a company to a site that has none (WP-49, owner 2026-12-27).
--- Apply after 111.
+-- Apply after 111 (heartbeat history, PR 159; it does not depend on it).
 --
 -- Before: an RCC could take any site with no company for his own company (set_incident_unit, or a
 -- direct update), open or closed, and so read that site's casualties and report. A physician could
@@ -7,6 +7,8 @@
 -- Now: refused for both, on open and closed sites. Unchanged: an RCC changes the platoon inside his
 -- own company; whoever opens a site opens it in his own company; the CC, chamal and admin assign
 -- any site; a physician still changes the unit of a site that already has a company (database/053).
+-- An old draft with no company (none exist live, and 064 makes no new ones) is no exception: a PC's
+-- confirm_draft() would give it his company, so the CC, chamal or admin confirm it.
 -- The guard is the trigger on incidents, so it also covers a direct update that skips the RPC.
 --
 -- One function body is replaced; no table, policy or grant changes. To undo: run
@@ -40,8 +42,7 @@ begin
   end if;
   -- 112: a site with no company is given one by the CC, chamal or admin only (closed sites too).
   if tg_op = 'UPDATE' and v_old_company is null and auth.uid() is not null
-     and coalesce(app.current_user_role()::text, '') not in ('cc', 'chamal', 'admin')
-     and coalesce(current_setting('app.incident_unit_via_rpc', true), '') <> 'on' then
+     and coalesce(app.current_user_role()::text, '') not in ('cc', 'chamal', 'admin') then
     raise exception 'only the CC, chamal or admin may assign a company to a site that has none' using errcode = '42501';
   end if;
   if auth.uid() is not null
