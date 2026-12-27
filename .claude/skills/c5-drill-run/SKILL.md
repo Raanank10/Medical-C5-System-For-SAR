@@ -30,7 +30,7 @@ The run itself is the owner's. This skill prepares it and reads the results. The
 | Quick capture, limb recorded later | WP-2b |
 | Two medics with the same initials registering offline | WP-17 |
 | Alerts at 45 / 60 with the network off, "later" once | D1 |
-| Conversion made on the other phone | WP-46 (once merged) |
+| Conversion made on the other phone | WP-46 |
 | Reopening the app in airplane mode, Android and iPhone | WP-10 |
 | Supply request, truck, "קיבלתי" | WP-6, WP-19, WP-38 |
 | Sent to and arrived at the נאפ״ל | WP-18, WP-41 |

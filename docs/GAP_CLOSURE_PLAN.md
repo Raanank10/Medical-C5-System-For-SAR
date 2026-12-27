@@ -718,6 +718,8 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 1. The AAR screen has no interaction test (`PRODUCTION_READINESS.md`): add `scripts/browser_aar_screen_test.js` for the live AAR view and the stored report list.
 2. The analytics `pytest` suite is not in CI: a third CI job that sets up Python, installs `analytics/c5_sentinel_sar_analytics_v1_1/requirements.txt` and runs `python -m pytest` there. Keep it separate from the fast `repo-check`.
 
+**Done (V2.99.116).** `scripts/browser_aar_screen_test.js` (the live screen; the stored report was already covered) and the CI job `analytics-tests`.
+
 ---
 
 ### WP-35: Record what is applied live (P3)
@@ -940,12 +942,12 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 - `GUIDED_TOUR_STEPS`: PC / CC (WP-43) and RPC / RCC (WP-44).
 - Medic and paramedic land on `enroute` (`startRoleDashboard()`) and get none of these. `enroute` has its own `demo-strip` explanation instead.
 - None of them says why: who acts on what this role records. That is the line that makes people log.
-- Contradictions found 2026-11-24: the RPC demo card in `screen-demo` says "תג, מיון ואזור למחלקה שלי" (RPC never sees a triage colour, database/074); `roleConfig().physician.title` is "רופא / פראמדיק" though the paramedic has the medic's scope; `roleConfig().logistics.actor` is a hardcoded person's name.
+- Contradictions found 2026-11-24: the RPC demo card in `screen-demo` says "תג, מיון ואזור למחלקה שלי" (RPC never sees a triage colour, database/074); `roleConfig().physician.title` is "רופא / פראמדיק" though the paramedic has the medic's scope; `roleConfig().logistics.actor` was a hardcoded person's name (fixed in V2.99.116, WP-36).
 
 **Before starting, ask the owner.** (1) On `enroute`, does the intro replace the existing `demo-strip` text or take it in? Not both. (2) The 3 lines for each role (the PR drafts all 10 for review).
 
 **Steps.**
-1. One source: `ROLE_DEFS[].intro = {what, why, critical}`, at most 3 short Hebrew lines; the roles screen and the intro render from it. Fix the three contradictions above.
+1. One source: `ROLE_DEFS[].intro = {what, why, critical}`, at most 3 short Hebrew lines; the roles screen and the intro render from it. Fix the two remaining contradictions above.
 2. Numbers in the text come from `C5DomainRules` constants (vitals 10 / 20 / 30 min, tourniquet levels), not typed into the copy, so a rule change cannot leave the intro wrong.
 3. Shown once per user + role + `ROLE_INTRO_VERSION` (raised when a role's workflow changes), stored in `localStorage` as `c5_seen_role_intro` (the `c5_seen_pc_reviews` pattern). Nothing sent to the server, no new event type (UI state is not clinical history; `event-contract.json` unchanged).
 4. A strip at the top of the role's landing screen, never a modal: one tap closes it ("הבנתי", at least 48 px), the screen under it stays usable, and it waits while a tourniquet banner or a critical alert is up.
@@ -1037,7 +1039,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.102), no SQL; Hebrew text reviewed by the owner 2026-11-29 (card 3 split in two, 6 per role) | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 6 + 6 steps, same engine; `browser_guided_tour_test.js` |
 | WP-47 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
 | WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
-| WP-46 Act on another phone's tourniquet | P1 | Done in this PR (V2.99.115), no SQL; two-phone check with WP-21 | this PR | owner 2026-11-26: convert elsewhere -> alert, then cancel all its alarms |
+| WP-46 Act on another phone's tourniquet | P1 | Done in this PR (V2.99.115), no SQL; two-phone check with WP-21 | #179 | owner 2026-11-26: convert elsewhere -> alert, then cancel all its alarms |
 | WP-48 MSTART black only after airway | P1 | Done: client #172 (V2.99.106); `database/103` applied live 2026-12-11 (owner approved; verified rolled back, no new advisor finding); `database/104` applied live 2026-12-12 (same checks); `sync-log` v23 (accepts `PATIENT_AGE_RECORDED`) deployed 2026-12-24 (owner approved) | #172 | owner 2026-11-28/29 and 2026-12-10: breathing + no pulse is red; rate 0 without airway opening is red; every black path 2/2; children JumpSTART bands 15-45 (suggestion, warnings, quick buttons, rising-rate flag, evacuation order, chart), no rescue breaths, JumpSTART AVPU not used; sweep asks the age (the form's slider is an age estimated from appearance, "גיל משוער לפי מראה", owner 2026-12-12); rising breathing rate by age (PALS 2015); adult breathing below 10 at risk (was 8). |
 
 ## Revisions after #73 (2026-10-19)
