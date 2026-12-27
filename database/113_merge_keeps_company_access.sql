@@ -19,7 +19,10 @@
 -- Merges already made are not changed.
 --
 -- One new nullable column, one unique index replaced by two narrower ones, four function bodies.
--- To undo: run the four functions from 096 / 098 again; the column and indexes can stay. Test: scripts/rls_test_112_113_company_scope.sql.
+-- The old index must go: it allowed one open link per company, and a merge now adds its own.
+-- To undo: run merge_incident() from 098 and the two list functions from 096 again; keep this file's
+-- end_incident_unit_access() (096's fails on a company with two links), column and indexes, and do
+-- not run the whole of 096 again (it would create the old index). Test: scripts/rls_test_112_113_company_scope.sql.
 
 alter table incident_unit_links add column if not exists merged_from uuid;
 comment on column incident_unit_links.merged_from is

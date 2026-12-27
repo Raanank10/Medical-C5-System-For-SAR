@@ -972,7 +972,7 @@ Runs in the tour sandbox with sample data (WP-43), which needs rescue-side sampl
 
 **To apply (after the owner's approval, outside a drill).** `112`, then `113`, then the rolled-back `scripts/rls_test_112_113_company_scope.sql` and `scripts/rls_test_096_unit_handover.sql` on the live project; want 0 failures in both.
 
-**Known limits.** The CC's panel still words a merge link as a handover until the client uses `merged_from` (`get_incident_unit_links` returns it). A merge of two platoons of one company leaves the duplicate's RPC without access, as before.
+**Known limits.** The CC's panel still words a merge link as a handover until the client uses `merged_from` (`get_incident_unit_links` returns it). A merge of two platoons of one company leaves the duplicate's RPC without access, as before. So does a chain: once the site becomes his company's again under another platoon, he loses what an earlier merge gave him. A merge into a site with no company from a company that is no longer active gives that company nothing.
 
 **Owner to confirm.** The PC, RCC and RPC who are members of the duplicate (whoever opened it is) stay full members of the merged site, because they may still be working there. After a handover the RCC and RPC become read-only at once.
 
