@@ -840,8 +840,8 @@
 
   // How urgent the rescue chain's medic call is when sent (owner 2026-12-11 / 2026-12-27): immediate for
   // 60 minutes or more, and for a sorted casualty with no usable time at all (may already be past 60);
-  // a lower limit under 60 and an unsorted casualty stay high. The dead are treated last (owner
-  // 2026-12-25), so a missing time does not raise their call.
+  // a lower limit under 60 and an unsorted casualty stay high. The dead need no medic at the
+  // extraction (owner 2026-12-27), so no call is sent for them; the option only stays as a guard.
   function extractionMedicCallUrgency(requirement, { trappedMinutes = null, deceased = false } = {}) {
     if (requirement === "medic_present") return "immediate";
     return requirement === "medic_check_unknown_time" && !Number.isFinite(trappedMinutes) && !deceased ? "immediate" : "high";
@@ -855,7 +855,7 @@
   // escalated: the call's own reason does not already say long entrapment (show "הוסלם").
   // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
   // dead (black / deceased): the dead are treated last, after all the living, even days later
-  // (owner 2026-12-25); the call stays as sent, nothing is hidden.
+  // (owner 2026-12-25) and need no medic at the extraction (owner 2026-12-27; extractionCallNotNeeded).
   // Also (owner 2026-12-27): a "high" call whose casualty was sorted after it was sent, with no usable
   // entrapment time (state.noUsableTime), shows as immediate, as a new call would be sent
   // (extractionMedicCallUrgency). cause "sorted_no_time" tells it apart: a medic's check, not 60+.

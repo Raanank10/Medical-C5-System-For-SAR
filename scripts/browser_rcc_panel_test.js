@@ -418,14 +418,31 @@ async function checkSuspectedDead(browser, rel, file, user) {
   SERVER.dead = { [INC1]: [] }; SERVER.boards[INC1][1].priority = 'not_urgent';
   await refresh(); v = await view();
   assert(v[1].prio === 'not_urgent' && v[1].blocked, `${where}: corrected to not urgent (got ${JSON.stringify(v)})`);
+  // The same correction while only the marks call fails: a fresh board never keeps an old mark.
+  SERVER.dead = dead; await refresh(); v = await view();
+  assert(v[1].prio === 'suspected_dead', `${where}: marked again (got ${JSON.stringify(v)})`);
+  SERVER.dead = null; await refresh(); v = await view();
+  assert(v[1].prio === 'not_urgent' && v[1].blocked && !v[1].extract, `${where}: a failed marks call drops the mark (got ${JSON.stringify(v)})`);
+  assert(await page.evaluate((id) => _rescueSuspectedDead[id].size === 0, INC1), `${where}: the overview drops it too`);
+  // Offline (the board fails too): the last answer stays.
   SERVER.dead = dead; await refresh();
+  await page.evaluate(async (id) => { const c = { rpc: async () => ({ data: null, error: { message: 'offline' } }) }; await pullRescuePatientBoard(c, id); await fetchRescueSuspectedDead(c, id, false); }, INC1);
+  assert(await page.evaluate((a) => _rescueSuspectedDead[a[0]].has(a[1]), [INC1, pid(2)]), `${where}: offline keeps the last mark`);
+  // A black left on the phone (a role change) never beats a board row that says urgent.
+  assert(await page.evaluate((id) => { const p = patients.find((x) => x.id === id), keep = [p.triage, p.rescuePriority]; p.triage = 'black'; p.rescuePriority = 'urgent'; const r = isDeceasedForEvac(p); [p.triage, p.rescuePriority] = keep; return r === false; }, pid(2)), `${where}: the board beats a leftover black`);
+  // The triage is corrected while the confirmation is open: nothing is recorded, the destination is asked.
+  const race = await page.evaluate((id) => { const p = patients.find((x) => x.id === id), need = rescueExtractionNeedsMedic; openTransitDestinationSheet(id, 'rescue'); p.rescueSuspectedDead = false; rescueExtractionNeedsMedic = () => null;
+    document.querySelector('#transit-sheet [data-transit-choice="dead"]').click();
+    const out = { sent: getOutbox().filter((x) => x.type === 'PATIENT_EXTRACTED').length, trap: p.trapStatus, asks: !!document.querySelector('#transit-sheet [data-transit-choice="ambulance"]') };
+    closeTransitSheet(); p.rescueSuspectedDead = true; rescueExtractionNeedsMedic = need; return out; }, pid(2));
+  assert(race.sent === 0 && race.trap === 'trapped' && race.asks, `${where}: corrected under an open confirmation (got ${JSON.stringify(race)})`);
   // "חולץ": one confirmation, no destination; only the access changes, no trip or clock starts.
   await page.click(`[data-rescue-extract="${pid(2)}"]`);
   assert((await page.locator('#transit-sheet [data-transit-choice]').count()) === 2 && (await page.locator('#transit-sheet').innerText()).includes('לא נדרש חובש'), `${where}: a plain confirmation`);
   await page.click('#transit-sheet [data-transit-choice="dead"]');
   const out = await page.evaluate((id) => { const p = patients.find((x) => x.id === id), e = getOutbox().filter((x) => x.type === 'PATIENT_EXTRACTED');
     return { n: e.length, id: e[0]?.patient_id, pay: e[0]?.payload_json, trap: p.trapStatus, stage: rescueEvacStage(p), sent: p.evacSentAt ?? null, calls: getOutbox().filter((x) => x.type === 'MEDICAL_REINFORCEMENT_REQUESTED').length }; }, pid(2));
-  assert(out.n === 1 && out.id === pid(2) && out.pay.access_status === 'free' && !('next' in out.pay) && out.trap === 'not_trapped' && out.stage === 'on_site' && out.sent === null && out.calls === 0, `${where}: extraction (got ${JSON.stringify(out)})`);
+  assert(out.n === 1 && out.id === pid(2) && out.pay.access_status === 'free' && !('next' in out.pay) && out.pay.suspected_dead === true && out.trap === 'not_trapped' && out.stage === 'on_site' && out.sent === null && out.calls === 0, `${where}: extraction (got ${JSON.stringify(out)})`);
   assert(!errors.length, `${where}: page errors ${errors.join(' | ')}`);
   await context.close();
 }
