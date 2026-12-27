@@ -58,7 +58,7 @@ for (const file of files) {
   assert(blackBody.includes("p.mstart.blackContinuationOpen=true"), `${rel}: black continuation broken`);
   assert(blackBody.includes("type:'DOCTOR_CERTIFICATION_REQUESTED'"), `${rel}: doctor certification event broken`);
   assert(sweepBody.includes("continueSweepAfterBlack('next')"), `${rel}: black next-casualty action broken`);
-  assert(sweepBody.includes("continueSweepAfterBlack('finish')"), `${rel}: black finish-sweep action broken`);
+  assert(!sweepBody.includes("continueSweepAfterBlack('finish')"), `${rel}: one finish button only (owner 2026-12-24)`);
   assert(html.includes('function startNewPatient('), `${rel}: legacy patient fallback removed`);
 
   console.log(`${rel}: V2.9916 tourniquet realism static smoke passed`);

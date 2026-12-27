@@ -40,7 +40,8 @@ for (const file of files) {
   assert(blackBody.includes("p.mstart.blackContinuationOpen=true"), `${rel}: black confirmation does not open continuation panel`);
   assert(blackBody.includes("type:'DOCTOR_CERTIFICATION_REQUESTED'"), `${rel}: black confirmation audit event missing`);
   assert(sweepRender.includes("continueSweepAfterBlack('next')"), `${rel}: black continuation next-casualty handler missing`);
-  assert(sweepRender.includes("continueSweepAfterBlack('finish')"), `${rel}: black continuation finish-sweep handler missing`);
+  // owner 2026-12-24: the sweep has one finish button (the bottom bar), none after black.
+  assert(!sweepRender.includes("continueSweepAfterBlack('finish')"), `${rel}: black continuation must not carry a second finish button`);
   assert(sweepRender.includes('נפתחה בקשת רופא'), `${rel}: fast doctor-request confirmation panel missing`);
   assert(sweepRender.includes('סימון חובש אינו קביעת מוות רשמית'), `${rel}: medic-death-certification safety wording missing`);
   assert(html.includes('function initiateBlackTriage('), `${rel}: legacy black guardrail removed`);

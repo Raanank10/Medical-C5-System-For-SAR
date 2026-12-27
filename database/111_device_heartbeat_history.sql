@@ -1,4 +1,4 @@
--- Heartbeat history (owner 2026-11-23, prepares WP-29's drill measurement in WP-21). Apply after 094.
+-- Heartbeat history (owner 2026-11-23, prepares WP-29's drill measurement in WP-21). Apply after 110.
 --
 -- device_presence keeps only the newest heartbeat per (incident, actor, device): every 45-second
 -- upsert from the phone (pushDevicePresence in index.html) overwrites the previous one, so after a
@@ -30,7 +30,7 @@
 --   not history).
 -- * Volume: about 80 rows per phone per open incident per hour. Retention follows device_presence
 --   (docs/AUDIT_AND_RETENTION_POLICY.md, Class B); rows go with their incident (on delete cascade).
--- Tested on a local PostgreSQL 16 with stand-in tables: scripts/rls_test_095_heartbeat_history.sql.
+-- Tested on a local PostgreSQL 16 with stand-in tables: scripts/rls_test_111_heartbeat_history.sql.
 
 create table if not exists device_heartbeats (
   id bigint generated always as identity primary key,

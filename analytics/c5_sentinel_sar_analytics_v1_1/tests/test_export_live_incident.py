@@ -64,7 +64,7 @@ def live_rows():
 def exported_db_path(tmp_path, monkeypatch, live_rows):
     def fake_fetch_table(table, service_key, incident_id, incident_column="incident_id", op="eq", order=None):
         assert service_key == "fake-key"
-        # database/095: long enough to span pages, so fetched in a stable order
+        # database/111: long enough to span pages, so fetched in a stable order
         assert table != "device_heartbeats" or order == "id"
         # Archived by database/070 (WP-15): not reachable through the API, so never fetched.
         assert table != "device_sync_state"
@@ -168,13 +168,13 @@ class TestHeartbeatHistory:
         assert beat["device_id"] == "dev-1" and beat["device_time"] == "2026-01-01T00:00:00+00:00" and beat["received_at"]
         assert ("device_heartbeats", live_rows["incident_id"], "incident_id", "eq") in live_rows["fetches"]
 
-    def test_server_without_095_is_skipped(self, tmp_path, monkeypatch, live_rows):
+    def test_server_without_111_is_skipped(self, tmp_path, monkeypatch, live_rows):
         def fake_fetch_table(table, service_key, incident_id, incident_column="incident_id", op="eq", order=None):
             if table == "device_heartbeats":
                 raise RuntimeError('fetching device_heartbeats failed: HTTP 404 {"code":"PGRST205"}')
             return live_rows["rows"].get(table, [])
         monkeypatch.setattr(export_mod, "fetch_table", fake_fetch_table)
-        out = tmp_path / "no_095.db"
+        out = tmp_path / "no_111.db"
         export_mod.export_incident(live_rows["incident_id"], out, "fake-key")
         assert int(DB(out).query("select count(*) as n from device_heartbeats").iloc[0]["n"]) == 0
 

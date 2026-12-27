@@ -24,11 +24,15 @@ Medic alerts focus on direct action: treat, reassess, complete missing rescue-cr
 
 מ״פ רפואה alerts are aggregated operational risks: multiple red casualties, evacuation bottlenecks, logistics shortages, silent teams, cross-site report mismatch, and unresolved reinforcement requests.
 
-Chamal alerts focus on data integrity and cross-incident picture quality: sync gaps, external report conflicts, duplicate suspicion, and official incident visibility.
+Medical Chamal alerts focus on data integrity and cross-incident picture quality: sync gaps, external report conflicts, duplicate suspicion, and official incident visibility.
+
+### Trip alerts (WP-32)
+
+`EVAC_TRANSIT_LONG` (on the way, no arrival), `EVAC_POINT_NO_MEDIC` and `EVAC_POINT_WAIT_LONG`: owner `pc`, audience medic, physician, PC, CC, RPC and RCC, escalates to `cc` (at once when critical, else after 10 minutes). Actions `contact_transit_team`, `send_medic_evac_point`, `request_evac`, `complete_handover`. `EVAC_POINT_MEDIC_NEEDED` (no medic at the נאפ״ל and none sent; again after it emptied): PC, and CC after 5 minutes. `EVAC_POINT_MEDIC_UNCONFIRMED` (sent 10 minutes ago, not confirmed): PC, and CC after 15 minutes, action `contact_evac_medic`. They close when the arrival, the medic's takeover or the handover is recorded, not by "בטיפול".
 
 ## Commander UI Buckets
 
-The חוג״ד/Chamal board routes alerts into:
+The חוג״ד/Medical Chamal board routes alerts into:
 
 - `טיפול דחוף`
 - `חילוץ / לכודים`
@@ -53,4 +57,4 @@ Required fields:
 | `targetLocation` | Site/building/floor or free location. |
 | `status` | `pending`, `acknowledged`, `assigned`, `en_route`, `arrived`, `denied`, `cancelled`, or `resolved`. |
 
-The חוג״ד creates the request. מ״פ רפואה/Chamal can track, acknowledge, assign, and close it. The event export includes both alert ownership rows and reinforcement request state.
+The חוג״ד creates the request. מ״פ רפואה/Medical Chamal can track, acknowledge, assign, and close it. The event export includes both alert ownership rows and reinforcement request state.

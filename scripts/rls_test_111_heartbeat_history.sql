@@ -1,10 +1,10 @@
--- database/095 (heartbeat history): run on a THROWAWAY local PostgreSQL 16 only, never the live
+-- database/111 (heartbeat history): run on a THROWAWAY local PostgreSQL 16 only, never the live
 -- project (it creates stand-in tables). From the repo root:
---   createdb hb && psql -d hb -v ON_ERROR_STOP=1 -f scripts/rls_test_095_heartbeat_history.sql
+--   createdb hb && psql -d hb -v ON_ERROR_STOP=1 -f scripts/rls_test_111_heartbeat_history.sql
 -- Every check prints "ok: ..." or stops with "FAIL: ...".
 do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
--- Supabase's default: every new public table is granted to anon and authenticated (095 revokes the writes)
+-- Supabase's default: every new public table is granted to anon and authenticated (111 revokes the writes)
 alter default privileges in schema public grant all on tables to anon, authenticated;
 create schema app;
 create type user_role as enum ('medic','paramedic','physician','pc','cc','logistics_officer','chamal','rpc','rcc','admin');
@@ -16,8 +16,8 @@ create table device_presence (id uuid primary key default gen_random_uuid(), inc
 create function app.current_user_role() returns user_role language sql stable as $$ select nullif(current_setting('test.role', true), '')::user_role $$;
 grant usage on schema app to authenticated; grant execute on function app.current_user_role() to authenticated;
 
-\ir ../database/095_device_heartbeat_history.sql
-\ir ../database/095_device_heartbeat_history.sql
+\ir ../database/111_device_heartbeat_history.sql
+\ir ../database/111_device_heartbeat_history.sql
 
 create function t_assert(cond boolean, msg text) returns void language plpgsql as $$
 begin if not cond then raise exception 'FAIL: %', msg; end if; raise notice 'ok: %', msg; end $$;

@@ -14,7 +14,7 @@ The system should help command know the current casualty picture, the time-criti
 
 Count of patients in the incident excluding closed/read-only records.
 
-Used by: PC, CC, Chamal.
+Used by: PC, CC, Medical Chamal.
 
 ### Active Red Patients
 
@@ -49,7 +49,7 @@ Decision use: highlights who needs immediate reassessment.
 
 ### Golden Hour Compliance
 
-Elapsed time from `t_injury` to handover.
+Elapsed time from the golden-hour start (the earliest of the site's official T0, the incident's T0 and opening, an entered injury time and the registration; `database/099`) to handover. Report versions built before 099 count from `t_injury`; the analytics package still uses `t_injury` (to be aligned).
 
 Decision use: command-level patient flow and evacuation pressure.
 
@@ -104,7 +104,7 @@ Primary fields:
 - `milestone_evacuated`
 - `is_triage_breach_overdue`
 
-Decision use: high-throughput Chamal/AAR analysis without forcing routine dashboard refreshes to scan raw events.
+Decision use: high-throughput Medical Chamal/AAR analysis without forcing routine dashboard refreshes to scan raw events.
 
 ### Medic To Critical Ratio
 
