@@ -52,9 +52,9 @@ Nineteen recommendations were put to the owner; all were accepted except number 
 
 | # | Subject | Decision |
 | --- | --- | --- |
-| 1 | WP-46 (#179) | Merge after the reviewers ran again. Every phone is updated before the drill |
-| 2 | WP-34/35/36 and the drill kit (#181) | Merge |
-| 3 | Unknown entrapment time (#175) | Only a **sorted** casualty with no usable time makes the medic call immediate. "Trapped at least N minutes" under 60, and unsorted with no known time, stay high |
+| 1 | WP-46 (#179) | Merge after the reviewers ran again (merged 2026-12-27). Every phone is updated before the drill |
+| 2 | WP-34/35/36 and the drill kit (#181) | Merge (merged 2026-12-27) |
+| 3 | Unknown entrapment time (#175) | Only a **sorted** casualty with no usable time makes the medic call immediate. "Trapped at least N minutes" under 60, and unsorted with no known time, stay high (merged 2026-12-27) |
 | 4 | Stored report (#180) | Arrivals at an ambulance are counted apart from the waiting at the נאפ״ל. New SQL numbers |
 | 5 | Heartbeat history (#159) | Before the drill |
 | 6 | A site with no company (#168) | Only the CC, chamal or admin give it a company, a closed site too |
@@ -416,7 +416,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-25 | Medic incident type and mismatch report synced | P2 | - (decided 2026-10-23) |
 | WP-26 | PC deterioration review request synced | P2 | - (decided 2026-10-23, shape 2026-11-19/21) |
 | WP-27 | CC moves a site's patients to another platoon (built as: CC hands a whole site to another company or brings one in to reinforce it, with relief) | P2 | - (decided 2026-11-21 to 2026-11-23) |
-| WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | after #157 is applied and merged; 2 questions (see WP-27) |
+| WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-28 | The 27 never-sent event types | P2 | - (answered 2026-11-21) |
 | WP-29 | Dead Man's Switch on the server | P2 | recipients |
 | WP-30 | Telegram critical alerts (B1) | P2 | the 19 alert answers, a bot |
@@ -431,11 +431,11 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-39 | The evacuation point is called נאפ"ל | P2 | - (decided 2026-11-18) |
 | WP-40 | 30 minutes waiting at the נאפ"ל alerts PC and CC (since WP-32 the whole medical company and RPC / RCC) | P2 | - (decided 2026-11-19) |
 | WP-41 | Medical staff see a patient sent to / arriving at the נאפ"ל | P2 | - (decided 2026-11-19) |
-| WP-42 | Medic asks to close their site (`MEDIC_SITE_CLOSE_REQUESTED`) | P2 | who approves, what "closed" changes |
+| WP-42 | Medic asks to close their site (`MEDIC_SITE_CLOSE_REQUESTED`) | P2 | decided 2026-12-27, see "Owner decisions" |
 | WP-43 | The PC / CC guided tour points at hidden panels | P2 | - (answered 2026-11-26) |
 | WP-44 | Guided tour for RPC and RCC | P3 | Hebrew text review |
-| WP-45 | One short intro per role (what / why / don't skip) | P3 | `enroute` strip, the 10 intros |
-| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | what PC / CC / chamal keep, the open-patient override, the RPC change |
+| WP-45 | One short intro per role (what / why / don't skip) | P3 | decided 2026-12-27, see "Owner decisions"; the 10 intros to review |
+| WP-47 | RPC recommends closing an incident, RCC confirms or denies | P2 | decided 2026-12-27, see "Owner decisions" |
 
 ---
 
@@ -1069,12 +1069,12 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-39 Evacuation point = נאפ"ל | P2 | Done (V2.99.77), no SQL | this PR | owner 2026-11-18; reverses WP-18's "נקודת פינוי"; one per site |
 | WP-40 30 min at the נאפ"ל alert | P2 | Done (V2.99.78), no SQL | this PR | owner 2026-11-18/19: PC + CC, every colour but black, from the send, 30 warn / 60 critical. Since WP-32 step 4 from the arrival, to medic, physician, PC, CC, RPC, RCC |
 | WP-41 Banner: patient to / at the נאפ"ל | P2 | Done (V2.99.79), no SQL | this PR | owner 2026-11-18/19; send + arrival, medic / paramedic / physician, open or close, 15 s |
-| WP-42 Medic asks to close their site | P2 | Not started, design questions | | from WP-28; spec v1.2 Medic Site Close Rule |
+| WP-42 Medic asks to close their site | P2 | Not started, decided 2026-12-27, see "Owner decisions" | | from WP-28; spec v1.2 Medic Site Close Rule |
 | WP-38 Resupply raises the medic's bag | P2 | Done (V2.99.74): `database/082` applied live by the owner, `sync-log` v18 deployed 2026-11-18; live two-phone check pending | #132 | owner 2026-11-18: the medic confirms, by what arrived; the PC's / logistics' "delivered" = handed over, waiting for the medic |
 | WP-43 Guided tour hidden panels | P2 | Done (V2.99.94), no SQL | #165 | owner 2026-11-26: sandbox with sample data; signed in only when the server said within 2 min that no incident is open (PC picker, CC all-incidents view), 3-minute cap, ends on screen lock, sync on exit; 7 PC + 6 CC steps, tab-aware, invisible panels skipped and logged; `browser_guided_tour_test.js` |
 | WP-44 RPC / RCC tour | P3 | Done in this PR (V2.99.102), no SQL; Hebrew text reviewed by the owner 2026-11-29 (card 3 split in two, 6 per role) | this PR | owner 2026-11-28: only with no open incident (drafts included), reason "medical information is restricted to medical staff", closing left out until WP-47; 6 + 6 steps, same engine; `browser_guided_tour_test.js` |
-| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, owner questions | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
-| WP-45 Role intro | P3 | Not started, 2 owner questions | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
+| WP-47 RPC recommends closing, RCC confirms | P2 | Not started, decided 2026-12-27, see "Owner decisions" | | owner 2026-11-28; today RPC closes directly (`INCIDENT_CLOSE_ROLES`, `close_incident()` in `database/040`) |
+| WP-45 Role intro | P3 | Not started, decided 2026-12-27, see "Owner decisions" | | owner 2026-11-23; one source in `ROLE_DEFS`, medic first, no server change |
 | WP-46 Act on another phone's tourniquet | P1 | Done in this PR (V2.99.115), no SQL; two-phone check with WP-21 | #179 | owner 2026-11-26: convert elsewhere -> alert, then cancel all its alarms |
 | WP-48 MSTART black only after airway | P1 | Done: client #172 (V2.99.106); `database/103` applied live 2026-12-11 (owner approved; verified rolled back, no new advisor finding); `database/104` applied live 2026-12-12 (same checks); `sync-log` v23 (accepts `PATIENT_AGE_RECORDED`) deployed 2026-12-24 (owner approved) | #172 | owner 2026-11-28/29 and 2026-12-10: breathing + no pulse is red; rate 0 without airway opening is red; every black path 2/2; children JumpSTART bands 15-45 (suggestion, warnings, quick buttons, rising-rate flag, evacuation order, chart), no rescue breaths, JumpSTART AVPU not used; sweep asks the age (the form's slider is an age estimated from appearance, "גיל משוער לפי מראה", owner 2026-12-12); rising breathing rate by age (PALS 2015); adult breathing below 10 at risk (was 8). |
 
