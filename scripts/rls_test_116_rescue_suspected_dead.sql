@@ -1,4 +1,4 @@
--- Rolled-back test for database/116 (RPC / RCC see who is marked dead, V2.99.119). It ends with an
+-- Rolled-back test for database/116 (RPC / RCC see who is marked dead, V2.99.120). It ends with an
 -- error on purpose so nothing persists; the error text is the result. Uses the live project's
 -- synthetic accounts, looked up by role; everything else is created inside and rolled back.
 -- Run live 2026-12-27 right after 116 was applied: every item as wanted.
