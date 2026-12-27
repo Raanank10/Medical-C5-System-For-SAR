@@ -304,21 +304,22 @@
   // One limb after its tourniquets were converted to direct pressure (owner 2026-12-27): "bleeding"
   // until a check that saw it; "replaced" when a new tourniquet was put on that limb since;
   // "unchecked" until every conversion (by its own id: an earlier answer does not count for a later
-  // conversion) was answered "controlled". Never "controlled" by itself. A new tourniquet's check that
-  // closed the "no" answers it too, but only while that tourniquet is on (releasedNames: those taken off).
+  // conversion) was answered "controlled" and every "no" to it was closed by such an answer. A new
+  // tourniquet's check that closed the "no" counts too, but only while that tourniquet is on
+  // (releasedNames: those taken off): an older "yes" does not come back. Never "controlled" by itself.
   function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [] }) {
     if (openBleedingChecks(checks, names).length) return "bleeding";
     if (limbHasNewTourniquet) return "replaced";
-    const answered = new Set();
+    const list = Array.isArray(checks) ? checks : [];
     const released = new Set(releasedNames);
-    (checks || []).forEach((c) => {
-      if (!c.effective) return;
-      (c.on || []).forEach((k) => answered.add(k));
-      if ((c.on || []).some((k) => released.has(k))) return;
-      const seen = new Set(c.seen || []);
-      checks.forEach((b) => { if (!b.effective && (seen.has(b.key) || (b.ev && seen.has("ev:" + b.ev)))) (b.on || []).forEach((k) => answered.add(k)); });
-    });
-    return conversionIds.every((k) => answered.has(k)) ? "controlled" : "unchecked";
+    const isOn = (c, k) => (c.on || []).includes(k);
+    const closes = (c, b) => (c.seen || []).includes(b.key) || (!!b.ev && (c.seen || []).includes("ev:" + b.ev));
+    const answers = list.filter((c) => c.effective && !(c.on || []).some((k) => released.has(k)));
+    const answered = (k) => {
+      const nos = list.filter((b) => !b.effective && isOn(b, k));
+      return nos.length ? nos.every((b) => answers.some((c) => closes(c, b))) : answers.some((c) => isOn(c, k));
+    };
+    return conversionIds.every(answered) ? "controlled" : "unchecked";
   }
 
   // Who may cancel a resupply request, and when (WP-24, repo owner 2026-11-18; database/084 holds

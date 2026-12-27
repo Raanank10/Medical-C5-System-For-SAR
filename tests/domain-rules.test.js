@@ -956,6 +956,10 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   const closedByNew = { checks: [b('b1', [], ['v1']), ok('c2', ['b1'], ['new'])], names: ['t', 'v1'], conversionIds: ['v1'], limbHasNewTourniquet: false };
   assert.equal(rules.afterConversionStatus(closedByNew), 'controlled', 'a phone that does not list the new tourniquet: its check closed the "no"');
   assert.equal(rules.afterConversionStatus({ ...closedByNew, releasedNames: ['new'] }), 'unchecked', 'that tourniquet was taken off: ask again');
+  const cameBack = { ...closedByNew, checks: [ok('y1', [], ['v1']), b('b1', ['y1'], ['v1']), ok('c2', ['b1'], ['new'])], releasedNames: ['new'] };
+  assert.equal(rules.afterConversionStatus(cameBack), 'unchecked', 'an old "yes" does not count again after "bleeding came back"');
+  assert.equal(rules.afterConversionStatus({ ...cameBack, checks: [...cameBack.checks, ok('y2', ['b1'], ['v1'])] }), 'controlled', 'a new "yes" closes it');
+  assert.equal(st([b('b1', [], ['v1']), ok('y1', ['b1'], ['v1']), b('b2', ['y1'], ['v1']), ok('y2', ['b2'], ['v1'])]), 'controlled', 'no, yes, came back, yes');
 }
 
 console.log("Domain rule tests passed.");

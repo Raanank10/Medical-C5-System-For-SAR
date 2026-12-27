@@ -242,6 +242,37 @@ async function main() {
     for (const p of [a, b, c]) { v = await on(p, 'unknown'); is(v.eff === 'effective' && v.ask === 'bleeding', 'another unknown limb does not close it', v); }
     v = await b.evaluate((PID) => { openPatient(PID); return !!document.querySelector('[data-bleed-question^="unknown-"] [data-bleed-answer="effective"]'); }, PID); is(v, 'and it can still be answered', v);
 
+    // The new tourniquet for an unknown limb is offered once.
+    v = await b.evaluate((PID) => { const p = patients.find((x) => x.id === PID); const n = () => activeTourniquets(p).length; const k = convertedLimbs(p).find((g) => g.limb === 'unknown').key; const before = n();
+      addTourniquetAfterConversion(PID, k); addTourniquetAfterConversion(PID, k); openPatient(PID); return { added: n() - before, button: !!document.querySelector(`[data-tq-after-conversion="${k}"]`), answer: !!document.querySelector(`[data-bleed-question="${k}"] [data-bleed-answer="effective"]`) }; }, PID);
+    is(v.added === 1 && !v.button && v.answer, 'one new tourniquet for one question', v); await push(b); await pull(a, b, c);
+
+    // 6g. "Yes", "bleeding came back", a new tourniquet checked and then cancelled: the old "yes" does not return.
+    await place('left_leg', 'effective'); await push(a); await pull(a, b, c); await release(b, 'left_leg', 'convertTourniquetToDirectPressure');
+    const answer = (p, eff) => p.evaluate(({ PID, eff }) => answerConversionCheck(PID, 'left_leg', eff), { PID, eff });
+    await answer(b, 'effective'); await answer(b, 'bleeding_continues'); await b.evaluate((PID) => addTourniquetAfterConversion(PID, 'left_leg'), PID);
+    await mark(b, 'effective'); await release(b, 'left_leg', 'cancelLastTourniquetEntry');
+    await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.eff === null && v.ask === 'unchecked', 'asked again, never controlled by itself', v); }
+    await answer(c, 'effective'); await push(c); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled', 'one "yes" closes it everywhere', v); }
+
+    // 6h. "Bleeding continues" tapped on a tourniquet converted elsewhere meanwhile answers the question.
+    await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
+    v = await b.evaluate((PID) => activeTourniquets(patients.find((x) => x.id === PID)).find((t) => t.limb === 'left_leg').id, PID);
+    sent = await stale(b, `[data-tq-recheck="bleeding_continues"][onclick*="${v}"]`, async () => { await release(a, 'left_leg', 'convertTourniquetToDirectPressure'); await push(a); });
+    v = await on(b, 'left_leg'); is(sent === 1 && v.ask === 'bleeding', 'the tap is not lost', { sent, v });
+    await pull(a, c); v = await on(c, 'left_leg'); is(v.ask === 'bleeding', 'and reaches the others', v);
+    await answer(c, 'effective'); await push(c); await pull(a, b, c);
+
+    // 6i. Bleeding closed and the tourniquet converted by a phone that knew only the server row: not reopened.
+    await place('left_leg', 'bleeding_continues'); await push(a);
+    const g2 = await phone(browser, 'phone-g', errors); await rowsOnly(g2); await mark(g2, 'effective'); await release(g2, 'left_leg', 'convertTourniquetToDirectPressure'); await push(g2);
+    await pull(a, b, c, g2); await pull(a, b, c, g2);
+    for (const p of [a, b, c, g2]) { v = await on(p, 'left_leg'); is(v.ask === 'unchecked', 'closed bleeding stays closed on the recording phone', v); }
+    await answer(c, 'effective'); await push(c); await pull(a, b, c, g2);
+    for (const p of [a, b, c, g2]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled', 'and "yes" closes it everywhere', v); }
+
     // 6f. Marked bleeding by an older version (no check kept), cancelled elsewhere: the recording phone keeps it.
     v = await a.evaluate((PID) => { const p = { id: 'x', tourniquets: [], bleedChecks: [], conversions: [{ id: 'q:1', names: ['tq:phone-a:old'], limb: 'left_leg', cancelled: true, others: [] }] };
       const t = { id: 'TQ-9', limb: 'left_leg', status: 'ineffective', effectiveness: 'bleeding_continues', appliedLocalEventId: 'old', appliedDeviceId: 'phone-a', appliedAt: Date.now() };
