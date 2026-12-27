@@ -8,6 +8,7 @@
 //   queue, reinforcement panel
 // - a medic banner dismissed before the escalation comes back after it
 // - nothing new is written: one request, stored urgency still "high"
+// - a call sent while unsorted is immediate once the casualty is sorted with no usable time (owner 2026-12-27)
 // - a call already for long entrapment is not labelled; a freed casualty is not escalated
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
@@ -144,6 +145,39 @@ function assert(condition, message) {
     assert(r.post.count === 1 && r.post.stored === 'high', `nothing new is written: ${r.post.count} request(s), stored urgency ${r.post.stored}`);
     assert(r.long.esc.urgency === 'immediate' && !r.long.esc.escalated && !r.long.text.includes('הוסלם'), `a long-entrapment call is not labelled "הוסלם": ${JSON.stringify(r.long)}`);
     assert(!r.freed.escalated && r.freed.urgency === 'high', `a freed casualty's call is not escalated: ${JSON.stringify(r.freed)}`);
+    // Sorted after the call went out, with no usable entrapment time (a phone clock 2 hours ahead).
+    const n = await page.evaluate(() => {
+      const at = (m) => new Date(Date.now() + m * 60000).toISOString();
+      patients.push({ events: [], location: 'בניין 4', patientStatus: 'in_treatment', siteId: 'SITE_A', assignedPlatoonId: 'PLT-A',
+        vitals: {}, triage: 'pending', trapStatus: 'trapped', id: 'esc-2', visualId: 'P051', createdAt: at(120), lastModifiedAt: at(120) });
+      const p = patients.find((x) => x.id === 'esc-2');
+      startRoleDashboard('rcc'); rescueRequestExtractionMedic('esc-2');
+      const req = openExtractionMedicRequest(p);
+      const snap = () => ({ need: rescueExtractionRequirementOf(p), min: rescueTrappedMinutes(p), esc: extractionCallEscalation(req), text: requestReasonText(req) });
+      const banner = () => { goTo('dashboard'); renderMedicExtractionBanner(); return document.querySelector(`[data-medic-extraction-call="${req.id}"]`)?.textContent || ''; };
+      const out = { sent: [req.urgency, req.reasonCodes[0]], count: reinforcementRequests.length, before: snap() };
+      out.bannerBefore = !!banner(); dismissMedicExtractionRequest(req.id); out.bannerDismissed = !!banner();
+      startRoleDashboard('rcc'); rccOpenIncident('SITE_A');
+      checkExtractionEscalations();
+      p.triage = 'red'; checkExtractionEscalations();
+      out.card = document.querySelector('[data-rescue-medic-escalated="esc-2"]')?.textContent || '';
+      out.after = snap(); out.alert = requestAlertObjects([req])[0]; out.banner = banner();
+      out.pc = pcDrilldownHtml('requests').includes(EXTRACTION_SORTED_NO_TIME_TEXT);
+      p.triage = 'black'; out.black = snap().esc; p.triage = 'red';
+      dismissMedicExtractionRequest(req.id);
+      p.createdAt = at(-65); p.lastModifiedAt = at(-65); out.later = snap(); out.bannerLater = banner();
+      p.createdAt = at(-20); p.lastModifiedAt = at(-20); out.limit = snap().esc;
+      out.stored = req.urgency; out.countAfter = reinforcementRequests.length;
+      return out;
+    });
+    assert(n.sent.join() === 'high,unsorted_trapped' && n.before.need === 'medic_check' && n.before.min === null && !n.before.esc.escalated && n.bannerBefore && !n.bannerDismissed, `an unsorted casualty's call goes out as high: ${JSON.stringify(n)}`);
+    assert(n.after.need === 'medic_check_unknown_time' && n.after.esc.urgency === 'immediate' && n.after.esc.escalated && n.after.text.includes('מוין') && !n.after.text.includes('60+') && !n.after.text.includes('טרם מוין'), `once sorted, with no usable time, the same call is immediate: ${JSON.stringify(n.after)}`);
+    assert(n.card.includes('מוין') && n.card.includes('מיידי') && n.banner.includes('מוין') && n.pc, `the open RCC card redraws, the medic's dismissed banner comes back, the PC row says why: ${JSON.stringify([n.card, n.banner, n.pc])}`);
+    assert(n.alert.severity === 'high' && n.alert.escalateAfterMin === 3, `PC/CC alert high, CC after 3: ${JSON.stringify(n.alert)}`);
+    assert(!n.black.escalated && n.black.urgency === 'high', `sorted black: the call stays as sent: ${JSON.stringify(n.black)}`);
+    assert(n.later.esc.escalated && !n.later.esc.cause && n.later.text.includes('60+') && n.bannerLater.includes('60+'), `at 60 minutes it moves on to "a medic present", and the banner comes back again: ${JSON.stringify([n.later, n.bannerLater])}`);
+    assert(!n.limit.escalated && n.limit.urgency === 'high', `a known lower limit under 60 stays high: ${JSON.stringify(n.limit)}`);
+    assert(n.stored === 'high' && n.count === n.countAfter, 'nothing new is written');
     assert(!errors.length, `no page errors: ${errors.join(' | ')}`);
     console.log('Extraction escalation browser test passed.');
   } finally {

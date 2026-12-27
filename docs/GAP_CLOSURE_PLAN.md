@@ -74,9 +74,9 @@ Nineteen recommendations were put to the owner; all were accepted except number 
 **Answers to follow-up questions, 2026-12-27**
 - **`111` and `112`:** approved, and applied live the same day. `113`, `114` and `115` are not approved yet.
 - **WP-46:** a new tourniquet that was never marked as bleeding, cancelled as a typing mistake after "yes, controlled", brings the limb back to "controlled". Clinically right, no change.
-- **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately; the physician deals with the dead casualty last, after all the living. The call is built. Not built: on the physician's screen, alerts and requests about a dead casualty come after those about the living.
+- **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately; the physician deals with the dead casualty last, after all the living. Built: the call in #175; on the physician's screen (V2.99.118), death certifications and medic calls for the dead come after everything about the living.
 - **#168:** after a merge of two companies' sites, the PC, RCC and RPC who are members of the duplicate keep full access.
-- **#175, a call sent before sorting:** a medic call sent as "high" for an unsorted casualty shows as immediate once the casualty is sorted and no entrapment time is usable, as it already does at 60 minutes (owner accepted the recommendation). Built in its own PR.
+- **#175, a call sent before sorting:** a medic call sent as "high" for an unsorted casualty shows as immediate once the casualty is sorted and no entrapment time is usable, as it already does at 60 minutes (owner accepted the recommendation). Built in V2.99.118.
 
 **Order:** 1, 2, 3, 5, 6, then the drill, then 4 and 7, then 9-12, 15-17 and 19.
 
