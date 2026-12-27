@@ -835,6 +835,15 @@
     return null;
   }
 
+  // How urgent the rescue chain's medic call is when sent (owner 2026-12-11 / 2026-12-27): immediate for
+  // 60 minutes or more, and for a sorted casualty with no usable time at all (may already be past 60);
+  // a lower limit under 60 and an unsorted casualty stay high. The dead are treated last (owner
+  // 2026-12-25), so a missing time does not raise their call.
+  function extractionMedicCallUrgency(requirement, { trappedMinutes = null, deceased = false } = {}) {
+    if (requirement === "medic_present") return "immediate";
+    return requirement === "medic_check_unknown_time" && !Number.isFinite(trappedMinutes) && !deceased ? "immediate" : "high";
+  }
+
   // Automatic escalation of a call for an extraction medic (owner 2026-12-25, "2b automatic"). A
   // call sent while the casualty needed only a medic's check (unsorted, or an unknown / lower-limit
   // entrapment time) becomes, once the same casualty reaches "medic_present" (60 minutes trapped or
@@ -1033,6 +1042,7 @@
     afterConversionStatus,
     marchSeenFrom,
     rescueExtractionRequirement,
+    extractionMedicCallUrgency,
     extractionMedicCallEscalation,
     suggestedSweepColor,
     suggestMstartTriage,

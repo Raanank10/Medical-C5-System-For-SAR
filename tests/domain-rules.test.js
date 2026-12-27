@@ -926,6 +926,18 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.evacPointWithoutMedic(way(5, { evacPointArrivedAt: m(1), evacPointArrivedRole: 'pc' })), true, 'a PC who says no medic');
 }
 
+{
+  // Owner 2026-12-27: only a sorted casualty with no usable time is raised to immediate.
+  const u = rules.extractionMedicCallUrgency;
+  assert.equal(u('medic_present', { trappedMinutes: 60 }), 'immediate');
+  assert.equal(u('medic_check_unknown_time', { trappedMinutes: null }), 'immediate');
+  assert.equal(u('medic_check_unknown_time', { trappedMinutes: 20 }), 'high', 'a lower limit under 60');
+  assert.equal(u('medic_check_unknown_time', { trappedMinutes: 0 }), 'high', 'a lower limit of zero');
+  assert.equal(u('medic_check_unknown_time', { trappedMinutes: NaN }), 'immediate');
+  assert.equal(u('medic_check', { trappedMinutes: null }), 'high', 'unsorted, no time');
+  assert.equal(u('medic_check_unknown_time', { trappedMinutes: null, deceased: true }), 'high', 'the dead are treated last');
+}
+
 // Bleeding checks from several phones (WP-46, owner 2026-12-27): by what each phone saw, never by clocks.
 {
   const b = (key, seen = [], on = ['t'], ev) => ({ key, ev, effective: false, seen, on });
