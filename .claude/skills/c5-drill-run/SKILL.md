@@ -19,7 +19,7 @@ The run itself is the owner's. This skill prepares it and reads the results. The
 
 1. Run `baseline.sql` with that number.
 2. Explain **every** row in `rejections`: event type, device, cause in the code or the policy, and whether the record was lost or resent. "Unknown" is a valid answer; a guess is not.
-3. Compare with the paper: casualties per phone against `patients`, alert times against the tourniquet rows, the locked-screen times against the gaps between that device's events (this is what WP-29 waits for).
+3. Compare with the paper: casualties per phone against `patients`, alert times against the tourniquet rows, the locked-screen times against the gaps in that person's `device_heartbeats` (`database/111`, by `actor_id`, all incidents) and between the device's events (this is what WP-29 waits for).
 4. In `docs/GAP_CLOSURE_PLAN.md` write the numbers under "Baseline results", and mark each WP the run touched **confirmed**, **changed** or **not needed**. Every red item gets a WP. What the drill did not reach stays "not verified live".
 
 ## What each step proves
