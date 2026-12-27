@@ -307,8 +307,9 @@
   // conversion) was answered "controlled" and every report of bleeding on that limb was closed by such
   // an answer: an older "yes" does not come back. When a report was closed only by the check of a
   // tourniquet still on, the limb is "replaced", also on a phone that does not list it yet
-  // (releasedNames: tourniquets taken off, whose checks say nothing any more). Never "controlled" by itself.
-  function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [] }) {
+  // (releasedNames: tourniquets taken off, whose checks say nothing any more). Never "controlled" by itself,
+  // nor beside another tourniquet on that limb (tourniquetNames) reported bleeding since: that one speaks.
+  function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [], tourniquetNames = [] }) {
     if (openBleedingChecks(checks, names).length) return "bleeding";
     if (limbHasNewTourniquet) return "replaced";
     const list = Array.isArray(checks) ? checks : [];
@@ -319,7 +320,10 @@
     const worn = list.filter((c) => c.effective && !answers.includes(c) && !isOn(c, released));
     const reports = list.filter((b) => !b.effective && isOn(b, limb));
     const open = reports.filter((b) => !answers.some((c) => closes(c, b)));
-    if (!open.length && conversionIds.every((k) => answers.some((c) => (c.on || []).includes(k)))) return "controlled";
+    if (!open.length && conversionIds.every((k) => answers.some((c) => (c.on || []).includes(k)))) {
+      const still = new Set(tourniquetNames);
+      return list.some((b) => !b.effective && isOn(b, still) && !answers.some((c) => closes(c, b))) ? "replaced" : "controlled";
+    }
     return open.length && open.every((b) => worn.some((c) => closes(c, b))) ? "replaced" : "unchecked";
   }
 

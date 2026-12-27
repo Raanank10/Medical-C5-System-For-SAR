@@ -963,6 +963,9 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   const onNew = { checks: [ok('y1', [], ['v1']), b('b1', [], ['new']), ok('c2', ['b1'], ['new'])], names: ['t', 'v1', 'new', 'x1'], conversionIds: ['v1'], limbHasNewTourniquet: false, releasedNames: ['new'] };
   assert.equal(rules.afterConversionStatus(onNew), 'unchecked', 'bleeding under the new tourniquet itself also ends the old "yes"');
   assert.equal(rules.afterConversionStatus({ ...onNew, checks: [...onNew.checks, ok('y2', ['b1'], ['v1'])] }), 'controlled');
+  const beside = { checks: [ok('y1', [], ['v1']), b('b1', [], ['other'])], names: ['t', 'v1'], conversionIds: ['v1'], limbHasNewTourniquet: false, tourniquetNames: ['other'] };
+  assert.equal(rules.afterConversionStatus(beside), 'replaced', 'not "controlled" beside another tourniquet on the limb that bleeds');
+  assert.equal(rules.afterConversionStatus({ ...beside, checks: beside.checks.slice(0, 1) }), 'controlled');
 }
 
 console.log("Domain rule tests passed.");
