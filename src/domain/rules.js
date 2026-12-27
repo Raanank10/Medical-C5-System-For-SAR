@@ -269,6 +269,64 @@
     return { allowed: true, limitMs, reason: null };
   }
 
+  // Cancelling a tourniquet recorded by mistake (owner 2026-11-29; database/100-101 holds the same
+  // rule on the server): only within 10 minutes of recording it, by the cancelling phone's clock. A
+  // clock more than 5 minutes behind the recording time cannot show it is within the window. After
+  // that the way out is a conversion within the role's limit. { allowed, reason }: reason is null,
+  // 'time', 'clock' or 'time_unknown'.
+  const TOURNIQUET_CANCEL_WINDOW_MS = 10 * 60 * 1000;
+  const TOURNIQUET_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+  function tourniquetCancelAllowed(recordedAtMs, nowMs = Date.now()) {
+    if (!(Number.isFinite(recordedAtMs) && recordedAtMs > 0)) return { allowed: false, reason: "time_unknown" };
+    const elapsed = nowMs - recordedAtMs;
+    if (elapsed < -TOURNIQUET_CLOCK_TOLERANCE_MS) return { allowed: false, reason: "clock" };
+    if (elapsed > TOURNIQUET_CANCEL_WINDOW_MS) return { allowed: false, reason: "time" };
+    return { allowed: true, reason: null };
+  }
+
+  // Bleeding checks from several phones (WP-46, owner 2026-12-27). Phone clocks are never compared:
+  // each check names the checks its phone was showing (`seen`). A "bleeding continues" stays open
+  // until a "controlled" check that saw it. check: { key, ev, effective, seen: [..], on: [..] }; `on`
+  // names what was checked (a tourniquet, its server row, or the conversions it answers for), `ev` is
+  // the check's server event id, which a phone may know (as "ev:<id>") before it knows the key.
+  function openBleedingChecks(checks, names) {
+    const list = Array.isArray(checks) ? checks : [];
+    const wanted = new Set(names);
+    const closed = new Set();
+    list.forEach((c) => { if (c.effective) (c.seen || []).forEach((k) => closed.add(k)); });
+    return list.filter((c) => !c.effective && !closed.has(c.key) && !(c.ev && closed.has("ev:" + c.ev)) && (c.on || []).some((k) => wanted.has(k)));
+  }
+  // A real disagreement: a "controlled" check that did not see the open bleeding, and that the phone
+  // which recorded the bleeding had not seen either. Otherwise the bleeding is simply the newer word.
+  function bleedingChecksConflict(open, controlledKey) {
+    return open.length > 0 && !open.some((c) => (c.seen || []).includes(controlledKey));
+  }
+  // One limb after its tourniquets were converted to direct pressure (owner 2026-12-27): "bleeding"
+  // until a check that saw it; "replaced" when a new tourniquet was put on that limb since;
+  // "unchecked" until every conversion (by its own id: an earlier answer does not count for a later
+  // conversion) was answered "controlled" and every report of bleeding on that limb was closed by such
+  // an answer: an older "yes" does not come back. When a report was closed only by the check of a
+  // tourniquet still on, the limb is "replaced", also on a phone that does not list it yet
+  // (releasedNames: tourniquets taken off, whose checks say nothing any more). Never "controlled" by itself,
+  // nor beside another tourniquet on that limb (tourniquetNames) reported bleeding: that one speaks.
+  function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [], tourniquetNames = [] }) {
+    if (openBleedingChecks(checks, names).length) return "bleeding";
+    if (limbHasNewTourniquet) return "replaced";
+    const list = Array.isArray(checks) ? checks : [];
+    const released = new Set(releasedNames), limb = new Set([...names, ...conversionIds]);
+    const isOn = (c, wanted) => (c.on || []).some((k) => wanted.has(k));
+    const closes = (c, b) => (c.seen || []).includes(b.key) || (!!b.ev && (c.seen || []).includes("ev:" + b.ev));
+    const answers = list.filter((c) => c.effective && isOn(c, new Set(conversionIds)));
+    const worn = list.filter((c) => c.effective && !answers.includes(c) && !isOn(c, released));
+    const reports = list.filter((b) => !b.effective && isOn(b, limb));
+    const open = reports.filter((b) => !answers.some((c) => closes(c, b)));
+    if (!open.length && conversionIds.every((k) => answers.some((c) => (c.on || []).includes(k)))) {
+      const still = new Set(tourniquetNames);
+      return list.some((b) => !b.effective && isOn(b, still) && !answers.some((c) => closes(c, b))) ? "replaced" : "controlled";
+    }
+    return open.length && open.every((b) => worn.some((c) => closes(c, b))) ? "replaced" : "unchecked";
+  }
+
   // Who may cancel a resupply request, and when (WP-24, repo owner 2026-11-18; database/084 holds
   // the same rule on the server). cc, chamal and admin: any open request (requested, dispatched,
   // in transit). pc: only while the request still waits at its own level (medic_to_pc, requested).
@@ -970,6 +1028,9 @@
     MARCH_LETTERS,
     marchStatus,
     mergeMarchReviews,
+    openBleedingChecks,
+    bleedingChecksConflict,
+    afterConversionStatus,
     marchSeenFrom,
     rescueExtractionRequirement,
     extractionMedicCallEscalation,
@@ -989,6 +1050,7 @@
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
     tourniquetAlertRank,
+    tourniquetCancelAllowed,
     tourniquetConversionAllowed,
     tourniquetAlertToRaise,
     tourniquetSnoozeOption,
