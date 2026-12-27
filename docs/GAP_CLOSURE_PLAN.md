@@ -71,6 +71,13 @@ Nineteen recommendations were put to the owner; all were accepted except number 
 | 18 | WP-28, the 13 unused event types | Decided after the drill |
 | 19 | Track T7 | One line in the app says that command can see the medic's location |
 
+**Answers to follow-up questions, 2026-12-27**
+- **`111` and `112`:** approved, and applied live the same day. `113`, `114` and `115` are not approved yet.
+- **WP-46:** a new tourniquet that was never marked as bleeding, cancelled as a typing mistake after "yes, controlled", brings the limb back to "controlled". Clinically right, no change.
+- **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately; the physician deals with the dead casualty last, after all the living. The call is built. Not built: on the physician's screen, alerts and requests about a dead casualty come after those about the living.
+- **#168:** after a merge of two companies' sites, the PC, RCC and RPC who are members of the duplicate keep full access.
+- **Open:** a medic call sent for an unsorted casualty stays "high" after the casualty is sorted, until the 60-minute mark (only when no entrapment time is usable). Explained to the owner, not decided.
+
 **Order:** 1, 2, 3, 5, 6, then the drill, then 4 and 7, then 9-12, 15-17 and 19.
 
 **Still needed from the owner:** the drill's date, people and phones (two medics and a PC who is not an admin, at least one Android and one iPhone); who the qualified clinical reviewer is; Supabase Pro (D6); how long each kind of data is kept and who decides, `device_heartbeats` included; branch protection on `main` that requires the `validate` workflow.
