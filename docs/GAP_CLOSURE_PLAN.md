@@ -382,7 +382,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-27 | CC moves a site's patients to another platoon (built as: CC hands a whole site to another company or brings one in to reinforce it, with relief) | P2 | - (decided 2026-11-21 to 2026-11-23) |
 | WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | after #157 is applied and merged; 2 questions (see WP-27) |
 | WP-28 | The 27 never-sent event types | P2 | - (answered 2026-11-21) |
-| WP-29 | Dead Man's Switch on the server | P2 | recipients |
+| WP-29 | Dead Man's Switch on the server | P2 | recipients; false-alarm rate from the drill |
 | WP-30 | Telegram critical alerts (B1) | P2 | the 19 alert answers, a bot |
 | WP-31 | MARCH completion rule and hands-on PC | P2 | - (answered 2026-11-23) |
 | WP-32 | Evacuation point leftovers (WP-18) | P2 | - |
