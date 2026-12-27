@@ -202,6 +202,51 @@ async function main() {
       const asked = convertedLimbs(q).filter((g) => g.status === 'unchecked').length; const html = conversionCheckHtml(q); q.patientStatus = 'handed_over'; return { asked, open: /data-bleed-answer/.test(html), done: /data-bleed-answer/.test(conversionCheckHtml(q)), final: !C5Rules.canChangePatientStatus(q) }; }, PID);
     is(kept.asked === 1 && kept.open && kept.final && !kept.done, 'survives a reload, no buttons after handover', kept);
 
+    // 6. Review of 2026-12-27 (second round). "Saw it" means it was on the screen, not in the phone's memory.
+    const open = (p) => p.evaluate((PID) => { openPatient(PID); goTo('patient'); }, PID);
+    await mark(a, 'effective'); await push(a); await pull(a, b, c);
+    // 6a. The patient screen stays open during a pull: it follows by itself.
+    await open(b); await mark(a, 'bleeding_continues'); await push(a); await pull(b);
+    const shows = () => b.evaluate(() => [...document.querySelectorAll('#detail-bleeding .sweep-tq-card')].filter((x) => x.innerText.includes('רגל שמאל')).map((x) => x.querySelector('.sweep-tq-sub').innerText).join('|'));
+    v = await shows(); is(v.includes('דימום ממשיך'), 'the open screen shows the new bleeding', v);
+    await mark(a, 'effective'); await push(a); await pull(a, b, c);
+    // 6b. A tap that lands on a button drawn before the bleeding arrived records nothing and shows it.
+    const stale = async (p, sel, change) => { await open(p); await p.evaluate((sel) => { window.OLD = document.querySelector(sel).cloneNode(true); }, sel); await change(); await pull(p);
+      const before = srv.events.length; await p.evaluate(() => { document.body.appendChild(OLD); OLD.click(); OLD.remove(); }); await push(p); return srv.events.length - before; };
+    v = await b.evaluate((PID) => activeTourniquets(patients.find((x) => x.id === PID)).find((t) => t.limb === 'left_leg').id, PID);
+    let sent = await stale(b, `[data-tq-recheck="effective"][onclick*="${v}"]`, async () => { await mark(a, 'bleeding_continues'); await push(a); });
+    is(sent === 0, 'a stale "controlled" is not recorded', sent);
+    v = await on(b, 'left_leg'); is(v.eff === 'bleeding_continues', 'B still shows the bleeding', v);
+    await mark(b, 'effective'); await push(b); await pull(a, b, c); v = await on(a, 'left_leg'); is(v.eff === 'effective' && !v.conflict, 'the next tap, on what is shown, closes it', v);
+    await release(a, 'left_leg', 'convertTourniquetToDirectPressure'); await push(a); await pull(a, b, c);
+    sent = await stale(b, '[data-bleed-question="left_leg"] [data-bleed-answer="effective"]', async () => { await a.evaluate((PID) => answerConversionCheck(PID, 'left_leg', 'bleeding_continues'), PID); await push(a); });
+    v = await on(b, 'left_leg'); is(sent === 0 && v.ask === 'bleeding', 'the same for the question after a conversion', { sent, v });
+    await b.evaluate((PID) => answerConversionCheck(PID, 'left_leg', 'effective'), PID); await push(b); await pull(a, b, c);
+
+    // 6c. "No" after a refused conversion of a tourniquet nobody had checked stays on the recording phone.
+    await place('left_arm'); await push(a); await pull(a, b, c);
+    await release(b, 'left_arm', 'convertTourniquetToDirectPressure'); await b.evaluate((PID) => answerConversionCheck(PID, 'left_arm', 'bleeding_continues'), PID);
+    await refuse(b); await pull(a, b, c); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_arm'); is(v.eff === 'bleeding_continues' && v.status === 'bleeding_continues', '"no" is kept, never-checked tourniquet', v); }
+
+    // 6d. Bleeding named only by the server row survives a release named only by the event.
+    const f = await phone(browser, 'phone-f', errors); await place('right_leg'); await push(a); await rowsOnly(f);
+    await f.evaluate((PID) => { const p = patients.find((x) => x.id === PID); recheckTourniquet(PID, activeTourniquets(p).find((t) => t.limb === 'right_leg').id, 'bleeding_continues'); }, PID); await push(f);
+    await release(a, 'right_leg', 'cancelLastTourniquetEntry'); await push(a); await pull(a, b, c, f); await pull(a, b, c, f);
+    for (const p of [a, b, c, f]) { v = await on(p, 'right_leg'); is(v.ask === 'bleeding' && v.status === 'bleeding_continues', 'a check known by its row outlives the release', v); }
+
+    // 6e. Limb unknown twice is not the same limb: a check on one does not close the other.
+    await place('unknown'); await push(a); await pull(a, b, c);
+    await release(b, 'unknown', 'convertTourniquetToDirectPressure'); await b.evaluate((PID) => answerConversionCheck(PID, 'unknown', 'bleeding_continues'), PID); await push(b); await pull(a, b, c);
+    await place('unknown', 'effective'); await push(a); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'unknown'); is(v.eff === 'effective' && v.ask === 'bleeding', 'another unknown limb does not close it', v); }
+    v = await b.evaluate((PID) => { openPatient(PID); return !!document.querySelector('[data-bleed-question^="unknown-"] [data-bleed-answer="effective"]'); }, PID); is(v, 'and it can still be answered', v);
+
+    // 6f. Marked bleeding by an older version (no check kept), cancelled elsewhere: the recording phone keeps it.
+    v = await a.evaluate((PID) => { const p = { id: 'x', tourniquets: [], bleedChecks: [], conversions: [{ id: 'q:1', names: ['tq:phone-a:old'], limb: 'left_leg', cancelled: true, others: [] }] };
+      const t = { id: 'TQ-9', limb: 'left_leg', status: 'ineffective', effectiveness: 'bleeding_continues', appliedLocalEventId: 'old', appliedDeviceId: 'phone-a', appliedAt: Date.now() };
+      noteConversion(p, t, 'q:1', true); return convertedLimbs(p).map((g) => g.status); }, PID); is(v[0] === 'bleeding', 'old bleeding is kept', v);
+
     assert(errors.length === 0, `uncaught page error(s): ${errors.join(' | ')}`);
     console.log('index.html: two phones, bleeding checks and conversion browser test passed');
   } finally { await browser.close(); }

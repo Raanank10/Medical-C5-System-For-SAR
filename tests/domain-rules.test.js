@@ -953,6 +953,9 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(st([b('b1', [], ['v1'])], ['v1'], true), 'bleeding', 'a new tourniquet alone does not close it');
   assert.equal(st([b('b1', [], ['v1']), ok('c2', ['b1'], ['new'])], ['v1'], true), 'replaced');
   assert.equal(st([], ['v1'], true), 'replaced');
+  const closedByNew = { checks: [b('b1', [], ['v1']), ok('c2', ['b1'], ['new'])], names: ['t', 'v1'], conversionIds: ['v1'], limbHasNewTourniquet: false };
+  assert.equal(rules.afterConversionStatus(closedByNew), 'controlled', 'a phone that does not list the new tourniquet: its check closed the "no"');
+  assert.equal(rules.afterConversionStatus({ ...closedByNew, releasedNames: ['new'] }), 'unchecked', 'that tourniquet was taken off: ask again');
 }
 
 console.log("Domain rule tests passed.");
