@@ -304,12 +304,20 @@
   // One limb after its tourniquets were converted to direct pressure (owner 2026-12-27): "bleeding"
   // until a check that saw it; "replaced" when a new tourniquet was put on that limb since;
   // "unchecked" until every conversion (by its own id: an earlier answer does not count for a later
-  // conversion) was answered. Never "controlled" by itself.
-  function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet }) {
+  // conversion) was answered "controlled". Never "controlled" by itself. A new tourniquet's check that
+  // closed the "no" answers it too, but only while that tourniquet is on (releasedNames: those taken off).
+  function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [] }) {
     if (openBleedingChecks(checks, names).length) return "bleeding";
     if (limbHasNewTourniquet) return "replaced";
     const answered = new Set();
-    (checks || []).forEach((c) => (c.on || []).forEach((k) => answered.add(k)));
+    const released = new Set(releasedNames);
+    (checks || []).forEach((c) => {
+      if (!c.effective) return;
+      (c.on || []).forEach((k) => answered.add(k));
+      if ((c.on || []).some((k) => released.has(k))) return;
+      const seen = new Set(c.seen || []);
+      checks.forEach((b) => { if (!b.effective && (seen.has(b.key) || (b.ev && seen.has("ev:" + b.ev)))) (b.on || []).forEach((k) => answered.add(k)); });
+    });
     return conversionIds.every((k) => answered.has(k)) ? "controlled" : "unchecked";
   }
 
