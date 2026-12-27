@@ -862,6 +862,18 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.deepEqual(rules.marchSeenFrom(null), {});
 }
 
+// Typo-cancel window (owner 2026-11-29; the server's rule in database/100-101).
+{
+  const M = 60 * 1000, now = 1_800_000_000_000;
+  const c = (min) => rules.tourniquetCancelAllowed(now - min * M, now);
+  assert.deepEqual(c(0), { allowed: true, reason: null });
+  assert.equal(c(10).allowed, true, "exactly 10 minutes");
+  assert.deepEqual(rules.tourniquetCancelAllowed(now - 10 * M - 1, now), { allowed: false, reason: "time" });
+  assert.equal(c(-5).allowed, true, "a clock exactly 5 minutes behind");
+  assert.deepEqual(c(-6), { allowed: false, reason: "clock" });
+  for (const bad of [NaN, null, undefined, 0]) assert.equal(rules.tourniquetCancelAllowed(bad, now).reason, "time_unknown");
+}
+
 // A medic for the נאפ״ל (owner 2026-12-25): the PC is asked when the first patient leaves for it.
 {
   const T = 1_800_000_000_000, m = (x) => T - x * 60000;
@@ -922,6 +934,48 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(u('medic_check_unknown_time', { trappedMinutes: 20 }), 'high', 'a lower limit under 60');
   assert.equal(u('medic_check', { trappedMinutes: null }), 'high', 'unsorted, no time');
   assert.equal(u('medic_check_unknown_time', { trappedMinutes: null, deceased: true }), 'high', 'the dead are treated last');
+}
+
+// Bleeding checks from several phones (WP-46, owner 2026-12-27): by what each phone saw, never by clocks.
+{
+  const b = (key, seen = [], on = ['t'], ev) => ({ key, ev, effective: false, seen, on });
+  const ok = (key, seen = [], on = ['t']) => ({ key, effective: true, seen, on });
+  const open = (list, names = ['t']) => rules.openBleedingChecks(list, names).map((c) => c.key).join();
+  assert.equal(open([b('b1')]), 'b1');
+  assert.equal(open([b('b1'), ok('c1', ['b1'])]), '', 'a check that saw it closes it');
+  assert.equal(open([ok('c1', ['b1']), b('b1')]), '', 'order does not matter');
+  assert.equal(open([b('b1'), ok('c1')]), 'b1', 'one that did not see it does not');
+  assert.equal(open([b('b1'), ok('c1', ['b1']), b('b2')]), 'b2', 'new bleeding opens again');
+  assert.equal(open([b('b1'), b('b2', ['b1'])]), 'b1,b2', 'only "controlled" closes');
+  assert.equal(open([b('b1', [], ['other'])]), '');
+  assert.equal(open([b('b1', [], ['row:1'])], ['t', 'row:1']), 'b1', 'known only by its server row');
+  assert.equal(open([b('b1', [], ['t'], 'e9'), ok('c1', ['ev:e9'])]), '', 'seen from the server row, before the event was read');
+  assert.equal(rules.bleedingChecksConflict([b('b1')], 'c1'), true);
+  assert.equal(rules.bleedingChecksConflict([b('b1', ['c1'])], 'c1'), false, 'the bleeding phone knew that check: newer word, no conflict');
+  assert.equal(rules.bleedingChecksConflict([], 'c1'), false);
+  const st = (checks, conversionIds = ['v1'], limbHasNewTourniquet = false) => rules.afterConversionStatus({ checks, names: ['t', ...conversionIds], conversionIds, limbHasNewTourniquet });
+  assert.equal(st([]), 'unchecked');
+  assert.equal(st([ok('c0')]), 'unchecked', 'a check from before the conversion does not count');
+  assert.equal(st([ok('c1', [], ['v1'])]), 'controlled');
+  assert.equal(st([ok('c1', [], ['v1'])], ['v1', 'v2']), 'unchecked', 'a later conversion asks again, also of the same tourniquet');
+  assert.equal(st([b('b1', [], ['v1'])]), 'bleeding');
+  assert.equal(st([ok('c1', [], ['v1']), b('b1', ['c1'], ['v1'])]), 'bleeding', 'it can come back after "controlled"');
+  assert.equal(st([b('b1', [], ['v1'])], ['v1'], true), 'bleeding', 'a new tourniquet alone does not close it');
+  assert.equal(st([b('b1', [], ['v1']), ok('c2', ['b1'], ['new'])], ['v1'], true), 'replaced');
+  assert.equal(st([], ['v1'], true), 'replaced');
+  const closedByNew = { checks: [b('b1', [], ['v1']), ok('c2', ['b1'], ['new'])], names: ['t', 'v1'], conversionIds: ['v1'], limbHasNewTourniquet: false };
+  assert.equal(rules.afterConversionStatus(closedByNew), 'replaced', 'closed by a new tourniquet, also one this phone does not list: never "controlled by pressure"');
+  assert.equal(rules.afterConversionStatus({ ...closedByNew, releasedNames: ['new'] }), 'unchecked', 'that tourniquet was taken off: ask again');
+  const cameBack = { ...closedByNew, checks: [ok('y1', [], ['v1']), b('b1', ['y1'], ['v1']), ok('c2', ['b1'], ['new'])], releasedNames: ['new'] };
+  assert.equal(rules.afterConversionStatus(cameBack), 'unchecked', 'an old "yes" does not count again after "bleeding came back"');
+  assert.equal(rules.afterConversionStatus({ ...cameBack, checks: [...cameBack.checks, ok('y2', ['b1'], ['v1'])] }), 'controlled', 'a new "yes" closes it');
+  assert.equal(st([b('b1', [], ['v1']), ok('y1', ['b1'], ['v1']), b('b2', ['y1'], ['v1']), ok('y2', ['b2'], ['v1'])]), 'controlled', 'no, yes, came back, yes');
+  const onNew = { checks: [ok('y1', [], ['v1']), b('b1', [], ['new']), ok('c2', ['b1'], ['new'])], names: ['t', 'v1', 'new', 'x1'], conversionIds: ['v1'], limbHasNewTourniquet: false, releasedNames: ['new'] };
+  assert.equal(rules.afterConversionStatus(onNew), 'unchecked', 'bleeding under the new tourniquet itself also ends the old "yes"');
+  assert.equal(rules.afterConversionStatus({ ...onNew, checks: [...onNew.checks, ok('y2', ['b1'], ['v1'])] }), 'controlled');
+  const beside = { checks: [ok('y1', [], ['v1']), b('b1', [], ['other'])], names: ['t', 'v1'], conversionIds: ['v1'], limbHasNewTourniquet: false, tourniquetNames: ['other'] };
+  assert.equal(rules.afterConversionStatus(beside), 'replaced', 'not "controlled" beside another tourniquet on the limb that bleeds');
+  assert.equal(rules.afterConversionStatus({ ...beside, checks: beside.checks.slice(0, 1) }), 'controlled');
 }
 
 console.log("Domain rule tests passed.");

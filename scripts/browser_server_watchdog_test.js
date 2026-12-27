@@ -241,7 +241,7 @@ async function checkFile(browser, file) {
   await cc.page.waitForTimeout(500);
   // The per-incident pull (eq); since V2.99.68 the CC's all-incidents view also reads every open incident's alerts (in).
   const read = SERVER.alertReads.find((r) => r.userId === CC && r.eq.incident_id);
-  assert(read && read.eq.incident_id === INC1 && read.is && read.is.resolved_at === null && JSON.stringify(read.in.alert_type) === JSON.stringify(['TOURNIQUET_TIME_NOTICE', 'TOURNIQUET_TIME_WARNING', 'TOURNIQUET_TIME_DECISION', 'TOURNIQUET_TIME_CRITICAL', 'VITALS_OVERDUE']),
+  assert(read && read.eq.incident_id === INC1 && read.is && read.is.resolved_at === null && JSON.stringify(read.in.alert_type) === JSON.stringify(['TOURNIQUET_RELEASE_REFUSED', 'TOURNIQUET_TIME_NOTICE', 'TOURNIQUET_TIME_WARNING', 'TOURNIQUET_TIME_DECISION', 'TOURNIQUET_TIME_CRITICAL', 'VITALS_OVERDUE']),
     `${rel}: the pull must ask for this incident's open watchdog alerts (got ${JSON.stringify(read)})`);
 
   // 2. CC: only what this phone does not raise itself, marked as from the server.
