@@ -54,7 +54,7 @@ async function phone(browser, name, errors) {
     window.pullNow = async (db) => { DB = window.DB = { ...db, watchdog_alerts: [] };
       await pullRemoteMarchReviews(INC); await new Promise((r) => setTimeout(r, 60));
       const act = DB.tourniquets.filter((r) => r.is_active);
-      if (patients.find((x) => x.id === PID).sourcedFromRemote) applyServerTourniquets(act, INC, act, Date.now() + 1); };
+      applyServerTourniquets(act, INC, act, Date.now() + 1); };
     window.view = () => { const p = patients.find((x) => x.id === PID); const t = activeTourniquets(p);
       openPatient(PID); const scr = document.getElementById('screen-patient');
       return { tq: t.map((x) => x.effectiveness), conflict: t.some((x) => !!x.checkConflict), box: scr.querySelectorAll('[data-tq-conflict]').length, status: hemorrhageControlStatus(p), flag: !!p.activeBleeding,
@@ -257,6 +257,17 @@ async function main() {
     await answer(c, 'effective'); await push(c); await pull(a, b, c);
     for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled', 'one "yes" closes it everywhere', v); }
 
+    // The same with the new tourniquet added and marked bleeding in the sweep (its own check, not an answer).
+    await place('left_leg', 'effective'); await push(a); await pull(a, b, c); await release(b, 'left_leg', 'convertTourniquetToDirectPressure'); await answer(b, 'effective');
+    await b.evaluate((PID) => { const p = patients.find((x) => x.id === PID); const t = { id: 'TQ-SW', limb: 'left_leg', limbLabel: 'רגל שמאל', appliedAt: Date.now(), timeSource: 'phone', status: 'active', effectiveness: 'unknown' }; p.tourniquets.push(t); queueTourniquetAppliedEvent(p, t); }, PID);
+    await mark(b, 'bleeding_continues'); await mark(b, 'effective'); await push(b); await pull(a, b, c);
+    // The phone that opened the casualty lists it, with its timer, and never says pressure holds.
+    v = await a.evaluate((PID) => { openPatient(PID); const p = patients.find((x) => x.id === PID); const t = activeTourniquets(p).find((x) => x.limb === 'left_leg'); return { listed: !!t, server: t?.source, own: p.tourniquets.filter((x) => x.source !== 'server').length > 0, pressure: !!document.querySelector('[data-bleed-controlled="left_leg"]'), card: document.getElementById('detail-bleeding').innerText.includes('רגל שמאל') }; }, PID);
+    is(v.listed && v.server === 'server' && v.own && !v.pressure && v.card, 'the opening phone lists another phone\'s tourniquet', v);
+    await release(b, 'left_leg', 'cancelLastTourniquetEntry'); await push(b); await pull(a, b, c);
+    for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.eff === null && v.ask === 'unchecked', 'asked again after it was cancelled', v); }
+    await answer(c, 'effective'); await push(c); await pull(a, b, c); for (const p of [a, b, c]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled', 'one "yes" closes it everywhere (2)', v); }
+
     // 6h. "Bleeding continues" tapped on a tourniquet converted elsewhere meanwhile answers the question.
     await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
     v = await b.evaluate((PID) => activeTourniquets(patients.find((x) => x.id === PID)).find((t) => t.limb === 'left_leg').id, PID);
@@ -272,6 +283,13 @@ async function main() {
     for (const p of [a, b, c, g2]) { v = await on(p, 'left_leg'); is(v.ask === 'unchecked', 'closed bleeding stays closed on the recording phone', v); }
     await answer(c, 'effective'); await push(c); await pull(a, b, c, g2);
     for (const p of [a, b, c, g2]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled', 'and "yes" closes it everywhere', v); }
+
+    // 6j. Converted by a phone that knew the bleeding by the row only; another phone's "yes" closes it there too.
+    await place('left_leg', 'bleeding_continues'); await push(a); await pull(c);
+    const h = await phone(browser, 'phone-h', errors); await rowsOnly(h); await h.evaluate(({ PID, rows }) => applyServerTourniquets(rows.filter((r) => r.is_active), INC, rows, Date.now() + 1), { PID, rows: srv.rows });
+    await release(h, 'left_leg', 'convertTourniquetToDirectPressure'); v = await on(h, 'left_leg'); is(v.ask === 'bleeding', 'still bleeding on the converting phone', v);
+    await push(h); await pull(a, b, c, h); await answer(c, 'effective'); await push(c); await pull(a, b, c, h);
+    for (const p of [a, b, c, h]) { v = await on(p, 'left_leg'); is(v.ask === 'controlled' && !v.conflict, 'closed everywhere, also there', v); }
 
     // 6f. Marked bleeding by an older version (no check kept), cancelled elsewhere: the recording phone keeps it.
     v = await a.evaluate((PID) => { const p = { id: 'x', tourniquets: [], bleedChecks: [], conversions: [{ id: 'q:1', names: ['tq:phone-a:old'], limb: 'left_leg', cancelled: true, others: [] }] };
