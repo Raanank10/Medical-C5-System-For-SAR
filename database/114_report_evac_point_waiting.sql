@@ -9,9 +9,13 @@
 --      handed_over_at. Counts, median and longest wait of those handed over; over 30 minutes; those
 --      still waiting at the close and the longest of them; those who left with no handover time
 --      (counted, never given an invented duration). Black / deceased casualties are counted apart and
---      never timed (owner 2026-11-19: no waiting alert for black). Patients who arrived at an
---      ambulance (109, transit_destination) never waited at the נאפ״ל: one count of their own
---      (owner 2026-12-27). Limit: one marked at the נאפ״ל and later at an ambulance counts only there.
+--      never timed (owner 2026-11-19: no waiting alert for black). Patients who went to an
+--      ambulance (109, transit_destination) are one count of their own (owner 2026-12-27): arrival
+--      marked, or handed over there with no arrival tap (a medic only completes MIST).
+--      A patient on site again whose arrival stayed on the record is not counted.
+--      Limits: the destination is the last one recorded, so one marked at the נאפ״ל and then sent to
+--      an ambulance counts only there; one marked at an ambulance and then at the נאפ״ל has a wait
+--      from the first arrival, as on the phones.
 --   2. app.build_incident_aar(): the live body (092, read live 2026-12-27, only its indentation
 --      differs) plus one key, evac_point, and the rescue part's "at the נאפ״ל at the close" leaves out
 --      patients at an ambulance.
@@ -35,7 +39,10 @@ as $$
            extract(epoch from (p.handed_over_at - p.evac_point_arrived_at)) / 60 as handover_min,
            greatest(extract(epoch from ((select v_end from inc) - p.evac_point_arrived_at)) / 60, 0) as to_close_min
     from patients p
-    where p.incident_id = p_incident_id and p.evac_point_arrived_at is not null
+    where p.incident_id = p_incident_id
+      and p.current_status::text in ('evacuating', 'handed_over', 'evacuated', 'self_evacuated', 'closed', 'deceased')
+      and (p.evac_point_arrived_at is not null
+           or (p.transit_destination = 'ambulance' and p.handed_over_at is not null))
   ), timed as (
     -- A handover stamped before the arrival (two phone clocks) has no usable duration.
     select a.*, a.status = 'evacuating' and a.handover_min is null as waiting,

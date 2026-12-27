@@ -54,8 +54,12 @@ select gen_random_uuid(), '10000000-0000-4000-8000-000000000001', s, t, a::times
 insert into patients (id, incident_id, current_status, current_triage, evac_point_arrived_at, handed_over_at, transit_destination)
 select gen_random_uuid(), '10000000-0000-4000-8000-000000000001', st, t, '2026-12-24T10:00Z', h::timestamptz, 'ambulance' from (values
  ('handed_over','red','2026-12-24T11:30Z'), ('evacuating','yellow',null), ('evacuating','black',null)) v(st,t,h);  -- at an ambulance: one count, no waiting
+insert into patients (id, incident_id, current_status, current_triage, evac_point_arrived_at, handed_over_at, transit_destination) values
+ (gen_random_uuid(), '10000000-0000-4000-8000-000000000001','handed_over','red',null,'2026-12-24T11:00Z','ambulance'),  -- MIST at the ambulance, no arrival tap
+ (gen_random_uuid(), '10000000-0000-4000-8000-000000000001','evacuating','red',null,null,'ambulance'),                  -- still on the way: not counted
+ (gen_random_uuid(), '10000000-0000-4000-8000-000000000001','observing','red','2026-12-24T11:00Z',null,null);          -- send refused, still on site: not counted
 select chk('report numbers', (app.build_incident_aar('10000000-0000-4000-8000-000000000001')->'evac_point')::text,
- jsonb_build_object('arrived',8,'left_with_time',4,'median_minutes',25.0,'longest_minutes',45,'over_30_minutes',2,'waiting_at_close',2,'longest_waiting_at_close_minutes',60,'left_time_unknown',2,'black_arrived',2,'ambulance_arrived',3)::text);
+ jsonb_build_object('arrived',8,'left_with_time',4,'median_minutes',25.0,'longest_minutes',45,'over_30_minutes',2,'waiting_at_close',2,'longest_waiting_at_close_minutes',60,'left_time_unknown',2,'black_arrived',2,'ambulance_arrived',4)::text);
 select chk('rescue part: at the evacuation point at the close, not at an ambulance', app.build_incident_aar('10000000-0000-4000-8000-000000000001')->'rescue'->>'at_evac_point_at_close', '3');
 select chk('empty incident: zeros and nulls, no error', (app.build_incident_aar('10000000-0000-4000-8000-000000000002')->'evac_point')::text,
  jsonb_build_object('arrived',0,'left_with_time',0,'median_minutes',null,'longest_minutes',null,'over_30_minutes',0,'waiting_at_close',0,'longest_waiting_at_close_minutes',null,'left_time_unknown',0,'black_arrived',0,'ambulance_arrived',0)::text);

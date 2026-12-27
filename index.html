@@ -13365,7 +13365,8 @@ function pruneExternalReportLinkOverlay(){
     // Sent, and the server still shows otherwise after a minute: a newer decision from another phone won
     // (database/115). Show the server's state, not this phone's old one as "waiting to send".
     const waiting=pid=>getOutbox().some(e=>!e.synced && e.type==='EXTERNAL_REPORT_LINKED' && e.patient_id===pid && e.payload_json?.external_reference===key);
-    Object.entries(byPatient).forEach(([pid,o])=>{ if((o.action==='unlink')!==server.has(pid) || (Date.now()-Date.parse(o.at||0)>60000 && !waiting(pid))) delete byPatient[pid]; });
+    const sentLongAgo=(pid,o)=>{ if(waiting(pid)){ delete o.sentAt; return false; } o.sentAt=o.sentAt||Date.now(); return Date.now()-o.sentAt>60000; }; // from the send, not the tap
+    Object.entries(byPatient).forEach(([pid,o])=>{ if((o.action==='unlink')!==server.has(pid) || sentLongAgo(pid,o)) delete byPatient[pid]; });
     if(!Object.keys(byPatient).length) delete overlay[key];
   });
 }

@@ -325,11 +325,11 @@ async function checkFile(browser, file) {
   // database/115: the server did not apply this phone's older decision. Unsent, or sent a moment ago, it
   // stays on top; sent over a minute ago, the server's state shows.
   const refused = await pc.page.evaluate(() => {
-    const box = getOutbox(), key = 'ref-107', pid = 'p-107', out = [];
+    const box = getOutbox(), key = 'ref-115', pid = 'p-115', out = [];
     const ev = { type: 'EXTERNAL_REPORT_LINKED', patient_id: pid, synced: false, payload_json: { external_reference: key } };
     box.push(ev);
-    const run = (ageMs, synced) => { ev.synced = synced; siteData.externalReportLinks = { [key]: { [pid]: { action: 'link', at: new Date(Date.now() - ageMs).toISOString() } } }; pruneExternalReportLinkOverlay(); out.push(!!siteData.externalReportLinks[key]); };
-    run(120000, false); run(5000, true); run(120000, true);
+    const run = (sentAgoMs, synced) => { ev.synced = synced; siteData.externalReportLinks = { [key]: { [pid]: { action: 'link', at: new Date(Date.now() - 600000).toISOString(), ...(sentAgoMs ? { sentAt: Date.now() - sentAgoMs } : {}) } } }; pruneExternalReportLinkOverlay(); out.push(!!siteData.externalReportLinks[key]); };
+    run(0, false); run(0, true); run(120000, true); // tapped ten minutes ago: unsent, just sent, sent two minutes ago
     box.splice(box.indexOf(ev), 1); siteData.externalReportLinks = {};
     return out;
   });
