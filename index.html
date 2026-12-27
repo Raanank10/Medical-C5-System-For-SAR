@@ -11035,6 +11035,13 @@ function ensureTourniquetArray(p={}){
   });
   return p.tourniquets;
 }
+// Never an id this casualty had before: other phones' tourniquets come and go in the list (WP-46
+// review), and every button and stock deduction finds its tourniquet by id.
+function newTourniquetId(p){
+  const list=ensureTourniquetArray(p);
+  p.tourniquetSeq=Math.max(Number(p.tourniquetSeq)||0, list.length, ...list.map(t=>Number(/^TQ-(\d+)$/.exec(String(t.id||''))?.[1])||0))+1;
+  return `TQ-${String(p.tourniquetSeq).padStart(3,'0')}`;
+}
 function activeTourniquets(p={}){
   return ensureTourniquetArray(p).filter(t=>!['removed','removed_error','replaced','converted'].includes(t.status));
 }
@@ -11135,9 +11142,10 @@ function noteConversion(p, tq, id, cancelled){
   // Marked bleeding by an older version, which kept no check: it must not go away with the tourniquet.
   // Before the return: the release may already be here, read with the events (ingestBleedingEvents).
   // Not when its check is here and closed. Keeps the event id, by which another phone may have closed it.
-  // Its event not read yet: named "ev:<id>", which every phone can match (ingestBleedingEvents drops it then).
-  const last=tq.lastCheckEventId, m=last && TQ_EVENT_META.get(last), own=tq.bleedEventKey||(m?`${m.device}:${m.leid}`:last?`ev:${last}`:`${id}:before`);
-  if(isBleedingTourniquet(tq) && !(p.bleedChecks||[]).some(c=>c.key===own) && !tourniquetOpenBleeding(p, tq).length) p.bleedChecks=[...(p.bleedChecks||[]), {key:own, ...(last && (!m || own===`${m.device}:${m.leid}`) ? {ev:last} : {}), effective:false, seen:[], on:names, at:tq.effectivenessUpdatedAt||null, role:null}];
+  // Named "ev:<id>", which every phone can match; ingestBleedingEvents drops it when the check itself is read.
+  const last=tq.lastCheckEventId, own=tq.bleedEventKey||`${id}:before`, standIn=last?`ev:${last}`:own;
+  if(isBleedingTourniquet(tq) && !(p.bleedChecks||[]).some(c=>c.key===own || c.key===standIn || (last && c.ev===last)) && !tourniquetOpenBleeding(p, tq).length)
+    p.bleedChecks=[...(p.bleedChecks||[]), {key:standIn, ...(last?{ev:last}:{}), effective:false, seen:[], on:names, at:tq.effectivenessUpdatedAt||null, role:null}];
   if((p.conversions||[]).some(c=>c.id===id)) return;
   p.conversions=[...(p.conversions||[]), {id, names, limb:tourniquetLimbKey(tq.limb), cancelled:!!cancelled, others:limbOthers(p, tq)}];
 }
@@ -11203,8 +11211,7 @@ function addTourniquetAfterConversion(patientId, limb){
   const p=patients.find(x=>x.id===patientId); if(!p || !C5Rules.canChangePatientStatus(p)) return;
   const g=convertedLimbs(p).find(x=>x.key===limb); if(!g || g.hasNew || g.added) return;
   const list=ensureTourniquetArray(p), meta=tourniquetLimbMeta(g.limb);
-  let n=list.length+1; while(list.some(t=>t.id===`TQ-${String(n).padStart(3,'0')}`)) n++;
-  const tq={id:`TQ-${String(n).padStart(3,'0')}`, limb:meta.key, limbLabel:meta.label, side:meta.side, bodyPart:meta.bodyPart, appliedAt:Date.now(), timeCode:nowT().replace(':',''), timeSource:'phone',
+  const tq={id:newTourniquetId(p), limb:meta.key, limbLabel:meta.label, side:meta.side, bodyPart:meta.bodyPart, appliedAt:Date.now(), timeCode:nowT().replace(':',''), timeSource:'phone',
     appliedBy:currentMedicName(), source:'after_conversion', ...(g.limb==='unknown'?{afterConversionKey:g.key}:{}), status:'active', effectiveness:'unknown', reasonForAdditional:'conversion_failed', bleedingStatusAtApplication:'bleeding_continues', note:''};
   list.push(tq);
   syncLegacyTourniquetAlias(p);
@@ -11694,7 +11701,7 @@ function recordSweepTreatment(type, meta={}){
     const limbMeta=tourniquetLimbMeta(meta.limb);
     const sequenceOnLimb=tqList.filter(x=>x.status!=='removed_error' && tourniquetLimbKey(x.limb)===limbMeta.key).length+1;
     const pre=!!meta.preExisting;
-    const tq={id:`TQ-${String(tqList.length+1).padStart(3,'0')}`,limb:limbMeta.key,limbLabel:limbMeta.label,side:limbMeta.side,bodyPart:limbMeta.bodyPart,appliedAt:Date.now(),timeCode:pre?null:nowT().replace(':',''),timeSource:pre?'unknown':'phone',timeUnknown:pre,preExisting:pre,appliedBy:pre?'(לפני הגעת הצוות)':currentMedicName(),source:'mstart_sweep',status:'active',effectiveness:'unknown',reasonForAdditional:meta.reasonForAdditional||null,sourceTourniquetId:meta.sourceTourniquetId||null,sequenceOnLimb,placementRelation:meta.placementRelation||null,bleedingStatusAtApplication:meta.bleedingStatusAtApplication||'unknown',effectiveAt:null,ineffectiveAt:null,note:meta.note||''};
+    const tq={id:newTourniquetId(p),limb:limbMeta.key,limbLabel:limbMeta.label,side:limbMeta.side,bodyPart:limbMeta.bodyPart,appliedAt:Date.now(),timeCode:pre?null:nowT().replace(':',''),timeSource:pre?'unknown':'phone',timeUnknown:pre,preExisting:pre,appliedBy:pre?'(לפני הגעת הצוות)':currentMedicName(),source:'mstart_sweep',status:'active',effectiveness:'unknown',reasonForAdditional:meta.reasonForAdditional||null,sourceTourniquetId:meta.sourceTourniquetId||null,sequenceOnLimb,placementRelation:meta.placementRelation||null,bleedingStatusAtApplication:meta.bleedingStatusAtApplication||'unknown',effectiveAt:null,ineffectiveAt:null,note:meta.note||''};
     tqList.push(tq);
     const control=ensureHemorrhageControl(p);
     if(tqList.length===1){
@@ -11759,8 +11766,8 @@ function setSweepTourniquetLimb(limb, tourniquetId=pendingTourniquetLimbId, pati
   const p=patients.find(x=>x.id===(patientId||pendingTourniquetLimbPatientId)) || activeSweepPatient();
   if(!p) return;
   const list=ensureTourniquetArray(p);
-  const tq=list.find(x=>x.id===tourniquetId) || list[list.length-1];
-  if(!tq) return;
+  const tq=tourniquetId ? list.find(x=>x.id===tourniquetId) : list[list.length-1];
+  if(!tq){ if(tourniquetId) tourniquetGone(p); return; }
   const meta=tourniquetLimbMeta(limb);
   tq.limb=meta.key;
   tq.limbLabel=meta.label;
@@ -11789,6 +11796,8 @@ function setSweepTourniquetLimb(limb, tourniquetId=pendingTourniquetLimbId, pati
   saveDemoState();
   rerenderAfterTourniquetFix(p);
 }
+// The tourniquet under the button was taken off by another phone: never act on a different one.
+function tourniquetGone(p){ rerenderAfterTourniquetFix(p); toast('החסם כבר הוסר או עודכן בטלפון אחר · לא נרשם. בדוק שוב'); }
 // After a limb fix or a cancelled entry, refresh whichever screen the medic made it from.
 function rerenderAfterTourniquetFix(p){
   if(activeScreenId()==='patient' && document.getElementById('detail-pid')?.dataset.patientId===p.id) openPatient(p.id);
@@ -11797,8 +11806,8 @@ function rerenderAfterTourniquetFix(p){
 function cancelLastTourniquetEntry(tourniquetId=null, patientId=null){
   const p=patientId ? patients.find(x=>x.id===patientId) : activeSweepPatient(); if(!p) return;
   const active=activeTourniquets(p);
-  const tq=active.find(x=>x.id===tourniquetId) || active[active.length-1];
-  if(!tq) return;
+  const tq=tourniquetId ? active.find(x=>x.id===tourniquetId) : active[active.length-1];
+  if(!tq){ if(tourniquetId) tourniquetGone(p); return; }
   const check=tourniquetCancelCheck(tq); // again at the tap: the window may have passed
   if(!check.allowed){ toast(tourniquetCancelBlockedText(check)); rerenderAfterTourniquetFix(p); return; }
   tq.status='removed_error';
@@ -15358,7 +15367,7 @@ function saveMarchUpdate(){
   if(tqEntries.length){
     const list=ensureTourniquetArray(p);
     tqEntries.forEach(tq=>{
-      tq.id=`TQ-${String(list.length+1).padStart(3,'0')}`;
+      tq.id=newTourniquetId(p);
       tq.source='march_update';
       list.push(tq);
       p.events=p.events||[];
@@ -16109,7 +16118,7 @@ function queueModalTreatmentEvents(patient, text, medicName){
   if(modalTreatments.has('tourniquet') && !activeTourniquets(patient).length){
     const list=ensureTourniquetArray(patient);
     const meta=tourniquetLimbMeta('unknown');
-    const tq={id:`TQ-${String(list.length+1).padStart(3,'0')}`, appliedAt:Date.now(), timeCode:nowT(), limb:meta.key, limbLabel:meta.label, side:meta.side, bodyPart:meta.bodyPart,
+    const tq={id:newTourniquetId(patient), appliedAt:Date.now(), timeCode:nowT(), limb:meta.key, limbLabel:meta.label, side:meta.side, bodyPart:meta.bodyPart,
       appliedBy:medicName, source:'vitals_modal', status:'active', effectiveness:'unknown', reasonForAdditional:null, note:''};
     list.push(tq);
     syncLegacyTourniquetAlias(patient);
@@ -20536,8 +20545,8 @@ function applyRescuePatientBoard(rows, incidentId){
   rccCheckEvacTransitions();
 }
 // Active tourniquets from the server (tourniquets table, RLS-scoped by app.can_access_incident).
-// Applied only to patients this device received from another device: a patient created here
-// keeps its own, richer tourniquet records (effectiveness, later limb correction, notes).
+// A patient created here keeps its own, richer tourniquet records (effectiveness, later limb
+// correction, notes); only the tourniquets of other phones are listed beside them (othersTourniquetsOf).
 const SERVER_TOURNIQUET_COLUMNS='id,patient_id,limb,applied_at,is_active,tourniquet_status';
 // How the start time was set (database/081): 'phone', 'entered' (from the body, with when it was
 // entered) or 'unknown' (already on the patient, no time yet).
@@ -20797,6 +20806,7 @@ function ingestBleedingEvents(rows, incidentId){
       touched.add(p);
       return;
     }
+    // A check by an old version says nothing here; noteConversion keeps its bleeding as "ev:<id>".
     if(!['TOURNIQUET_REASSESSMENT','NOTE_ADDED'].includes(row.type) || !Array.isArray(row.seen) || !['effective','bleeding_continues'].includes(row.status)) return;
     const after=keys(row.after), on=[...names, ...after];
     if(!on.length) return;
@@ -20844,7 +20854,7 @@ async function pullRemoteMarchReviews(incidentId){
   applyRemoteMarchReviews(res.rows, {partial:!res.complete, incidentId, newKeys});
 }
 // ── WP-46: the phone that recorded a tourniquet follows what other phones did to it ──
-// applyServerTourniquets skips casualties this phone created (their local record wins), so another
+// applyServerTourniquets keeps this phone's own tourniquets (their local record wins), so another
 // phone's check, limb correction, conversion or typo-cancel never reached it. Here each of this
 // phone's own tourniquets is matched to its server row by its TOURNIQUET_APPLIED event and follows
 // actions by OTHER devices. Owner 2026-11-26: a conversion (or a typo-cancel) elsewhere alerts here

@@ -278,6 +278,21 @@ async function main() {
     await answer(c, 'bleeding_continues'); v = await on(c, 'left_leg'); is(v.ask === 'bleeding', 'bleeding reported from it', v);
     await answer(c, 'effective'); await push(c); await pull(a, b, c); v = await on(a, 'left_leg'); is(v.ask === 'controlled', 'and closed', v);
 
+    // 6k. Another phone's tourniquet came and went in the opening phone's list: ids are never reused, and a
+    // button for a tourniquet that is gone never acts on another one.
+    const add = (p, limb) => p.evaluate(({ PID, limb }) => { activeSweepPatientId = PID; const q = patients.find((x) => x.id === PID); q.mstart = q.mstart || {}; const n = new Set(q.tourniquets); recordSweepTreatment('tourniquet', { limb }); return q.tourniquets.find((t) => !n.has(t))?.id; }, { PID, limb });
+    await add(b, 'left_arm'); await push(b); await pull(a);
+    const first = await add(a, 'right_arm'); await push(a); await pull(b); await release(b, 'left_arm', 'cancelLastTourniquetEntry'); await push(b); await pull(a);
+    const second = await add(a, 'left_leg'); await push(a);
+    is(first && second && first !== second, 'a new id each time', { first, second });
+    v = await a.evaluate(({ PID, second }) => { const p = patients.find((x) => x.id === PID); const on = () => activeTourniquets(p).map((t) => `${t.id}/${t.limb}`); const before = on();
+      convertTourniquetToDirectPressure(PID, second); const after = on(); cancelLastTourniquetEntry('SRV-gone', PID); setSweepTourniquetLimb('right_leg', 'SRV-gone', PID);
+      return { gone: before.filter((x) => !after.includes(x)), ids: new Set(before).size === before.length, same: on().join() === after.join() }; }, { PID, second });
+    is(v.gone.join() === `${second}/left_leg` && v.ids && v.same, 'converts the one that was tapped, and nothing for one that is gone', v);
+    const act = (limb) => srv.rows.filter((r) => r.is_active && r.limb === limb).length, arms = act('right_arm');
+    await push(a); await pull(b, c); is(act('left_leg') === 0 && act('right_arm') === arms, 'the server released the right one', srv.rows.filter((r) => r.is_active));
+    await answer(a, 'effective'); await a.evaluate(({ PID, first }) => cancelLastTourniquetEntry(first, PID), { PID, first }); await push(a); await pull(a, b, c);
+
     // 6h. "Bleeding continues" tapped on a tourniquet converted elsewhere meanwhile answers the question.
     await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
     v = await b.evaluate((PID) => activeTourniquets(patients.find((x) => x.id === PID)).find((t) => t.limb === 'left_leg').id, PID);
