@@ -477,6 +477,12 @@ async function checkGoldenHourClock(browser) {
     const savedCreate = createMedicalResourceRequest; let reqArgs = null;
     createMedicalResourceRequest = (a) => { reqArgs = a; };
     try { rescueRequestExtractionMedic('gh-16'); } catch (e) { /* toast / render after the request */ }
+    // The same casualty not sorted yet: high (owner 2026-12-27).
+    const urgent16 = reqArgs; reqArgs = null;
+    const was16 = { t: p16.triage, r: p16.rescuePriority }; p16.triage = 'pending'; delete p16.rescuePriority;
+    try { rescueRequestExtractionMedic('gh-16'); } catch (e) { /* as above */ }
+    const unsortedUrgency = reqArgs && reqArgs.urgency;
+    p16.triage = was16.t; if (was16.r !== undefined) p16.rescuePriority = was16.r; reqArgs = urgent16;
     createMedicalResourceRequest = savedCreate;
     const reqBlockedBy = !p16 ? 'no p16' : openExtractionMedicRequest(p16) ? 'open request' : !rescueExtractionRequirementOf(p16) ? 'no need' : null;
     const unknownReason = reqArgs && reqArgs.reasonCodes && reqArgs.reasonCodes[0];
@@ -501,7 +507,7 @@ async function checkGoldenHourClock(browser) {
     renderIncidentContext();
     const stripNew = stripLong && stripLong.style.display !== 'none' ? stripLong.textContent : '';
     currentUser = null; _openIncidents = []; activeIncident = null;
-    return { unknownUrgency, low, none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
+    return { unsortedUrgency, unknownUrgency, low, none, reqBlockedBy, persistedOnServerT0, keptT0, unknownReason, unknownLabel: REINFORCEMENT_REASON_LABELS.unknown_entrapment_time || null, stripOld, stripNew, demo, card, firstRowRed, unknownReq, unknownBoard, mistSrc, cards, board11, g15, x15, extract, est11ok: est11.ms === reg11 && est11.source === 'event_time', c14: rows.find((x) => x.patient === 'gh-14' && x.name === 'Crush Syndrome'), g10: g('gh-10'), g11: g('gh-11'), g12: g('gh-12'), g13: g('gh-13'), g7: g('gh-7'), g8: g('gh-8'), g9: g('gh-9'), g6: g('gh-6'), c6: rows.find((x) => x.patient === 'gh-6' && x.name === 'Crush Syndrome'), g5: g('gh-5'), g1: g('gh-1'), g2: g('gh-2'), g3: g('gh-3'), g4: g('gh-4'), panel };
   });
   assert(r.none.src === 'unknown' && r.none.row && r.none.row.state === 'prompt' && r.none.row.detail.includes('לא ידועה'), `no alert, opening or registration time: the start is unknown and waiting, never "ok" from now: ${JSON.stringify(r.none.row)} / ${r.none.src}`);
   assert(r.none.local.src === 'event_time' && r.none.local.gh?.state === 'red' && r.none.local.gh.detail.includes('לפחות 90') && r.none.local.crush?.state === 'red', `no createdAt but a last change 90 min ago: still a red lower limit, Golden Hour and Crush: ${JSON.stringify(r.none.local)}`);
@@ -523,6 +529,7 @@ async function checkGoldenHourClock(browser) {
   assert(r.unknownReq === 'medic_check_unknown_time' && r.unknownBoard.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: medic check first: ${r.unknownReq} / ${r.unknownBoard.slice(0, 120)}`);
   assert(r.persistedOnServerT0 >= 1 && r.keptT0, `the official T0 is saved when the server sends it and survives a re-entry: persisted ${r.persistedOnServerT0}, kept ${r.keptT0}`);
   assert(r.low.urgency === 'high', `a known lower limit under 60 min keeps urgency high: ${r.low.urgency}`);
+  assert(r.unsortedUrgency === 'high', `unsorted with no usable time stays high (owner 2026-12-27): ${r.unsortedUrgency}`);
   assert(r.unknownUrgency === 'immediate', `unknown entrapment time: the medic request is immediate, like 60 min and more (owner 2026-12-11): ${r.unknownUrgency}`);
   assert(r.unknownReason === 'unknown_entrapment_time' && r.unknownLabel && r.unknownLabel.includes('זמן הלכידה לא ידוע'), `unknown entrapment time: the medic request has its own reason: ${r.unknownReason} (${r.reqBlockedBy})`);
   assert(r.stripOld.includes('פתוח מעל 12 שעות') && r.stripNew === '', `incident strip: the 12-hour notice stays on screen while it holds, and only then: ${r.stripOld} / ${r.stripNew}`);

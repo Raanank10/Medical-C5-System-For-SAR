@@ -3642,6 +3642,15 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return null;
   }
 
+  // How urgent the rescue chain's medic call is when sent (owner 2026-12-11 / 2026-12-27): immediate for
+  // 60 minutes or more, and for a sorted casualty with no usable time at all (may already be past 60);
+  // a lower limit under 60 and an unsorted casualty stay high. The dead are treated last (owner
+  // 2026-12-25), so a missing time does not raise their call.
+  function extractionMedicCallUrgency(requirement, { trappedMinutes = null, deceased = false } = {}) {
+    if (requirement === "medic_present") return "immediate";
+    return requirement === "medic_check_unknown_time" && !Number.isFinite(trappedMinutes) && !deceased ? "immediate" : "high";
+  }
+
   // Automatic escalation of a call for an extraction medic (owner 2026-12-25, "2b automatic"). A
   // call sent while the casualty needed only a medic's check (unsorted, or an unknown / lower-limit
   // entrapment time) becomes, once the same casualty reaches "medic_present" (60 minutes trapped or
@@ -3837,6 +3846,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     mergeMarchReviews,
     marchSeenFrom,
     rescueExtractionRequirement,
+    extractionMedicCallUrgency,
     extractionMedicCallEscalation,
     suggestedSweepColor,
     suggestMstartTriage,
@@ -8640,7 +8650,7 @@ function extractionCallEscalation(r){
 // The 30-second tick redraws the open screen when a call crosses the line (offline too).
 let _extractionEscalationSig='';
 function checkExtractionEscalations(){
-  const sig=reinforcementRequests.filter(r=>r.resourceType==='extraction_medic' && extractionCallEscalation(r).urgency!==r.urgency).map(r=>r.id).sort().join(',');
+  const sig=reinforcementRequests.filter(r=>{ if(r.resourceType!=='extraction_medic') return false; const e=extractionCallEscalation(r); return e.escalated || e.urgency!==r.urgency; }).map(r=>r.id).sort().join(',');
   if(sig===_extractionEscalationSig) return;
   _extractionEscalationSig=sig;
   refreshActiveScreenData();
@@ -8667,9 +8677,7 @@ function rescueRequestExtractionMedic(patientId){
   if(!need) return;
   const role=rescueCmdRole();
   createMedicalResourceRequest({resourceType:'extraction_medic', reasonCodes:[need==='medic_present'?'long_entrapment':need==='medic_check_unknown_time'?'unknown_entrapment_time':'unsorted_trapped'],
-    // No usable time at all may already be past 60 minutes: immediate (owner 2026-12-11). A lower limit
-    // under 60 ("לפחות", owner 2026-12-12) stays high, like an unsorted casualty.
-    urgency:(need==='medic_present'||(need==='medic_check_unknown_time'&&rescueTrappedMinutes(p)===null))?'immediate':'high', siteId:p.siteId||'SITE_A', targetLocation:`${p.visualId||p.id} · ${p.location||'אזור לא תועד'}`,
+    urgency:C5Rules.extractionMedicCallUrgency(need, {trappedMinutes:rescueTrappedMinutes(p), deceased:isDeceasedForEvac(p)}), siteId:p.siteId||'SITE_A', targetLocation:`${p.visualId||p.id} · ${p.location||'אזור לא תועד'}`,
     linkedPatientIds:[p.id], requestedByRole:role, requestedByName:currentUser?.display_name||rescueReporterLabel(role)});
   saveDemoState();
   toast('בקשה לחובש נשלחה');
