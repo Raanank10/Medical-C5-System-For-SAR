@@ -382,7 +382,7 @@ The feature map was rebuilt on 2026-11-13 against `main` @ `0d79abc` (V2.99.71),
 | WP-27 | CC moves a site's patients to another platoon (built as: CC hands a whole site to another company or brings one in to reinforce it, with relief) | P2 | - (decided 2026-11-21 to 2026-11-23) |
 | WP-27b | Patient responsibility synced: a relieved medic's patients go to the new PC, who reassigns them (replaces the demo-only `PATIENT_REASSIGNED_WITHIN_PLATOON`) | P2 | after #157 is applied and merged; 2 questions (see WP-27) |
 | WP-28 | The 27 never-sent event types | P2 | - (answered 2026-11-21) |
-| WP-29 | Dead Man's Switch on the server | P2 | recipients |
+| WP-29 | Dead Man's Switch on the server | P2 | recipients; false-alarm rate from the drill |
 | WP-30 | Telegram critical alerts (B1) | P2 | the 19 alert answers, a bot |
 | WP-31 | MARCH completion rule and hands-on PC | P2 | - (answered 2026-11-23) |
 | WP-32 | Evacuation point leftovers (WP-18) | P2 | - |
@@ -650,6 +650,8 @@ The original plan follows.
 ---
 
 ### WP-29: Dead Man's Switch on the server (P2)
+
+**Parked, 2026-11-23 (owner).** Built in draft PR #156, not merged: the owner fears too many false alarms, because a locked screen stops the 45-second heartbeat, so a medic working with the phone in a pocket looks like a medic who is down. Decide from drills (WP-21) instead: every incident and patient is a drill until the owner says otherwise, treated as real. Step 1 is `database/111_device_heartbeat_history.sql` (owner 2026-11-23, its own PR): `device_presence` keeps only the newest heartbeat, so the gaps along a drill were lost; `device_heartbeats` now keeps every heartbeat the server received (server time and phone time), written by a trigger on `device_presence` (no client change), read by admin only, exported by `analytics/.../export_live_incident.py`. Step 2, after a drill: from the export, for each medic with open patients, every stretch of 10+ minutes with no heartbeat and no event stored by the server (the rule in #156), set against what was really happening (screen locked while working, real loss of contact, phone off). That rate decides #156. #156 needs a rebase on main and a new version and migration number before it can be reopened.
 
 **Why.** If a medic's phone goes silent, only phones that are open notice (`isDeviceSilent`, 10 min, `src/domain/rules.js` ~204). Heartbeats are already on the server (`device_presence`, 17 rows live), so the minute job can raise it (WP-12 "not built").
 
@@ -1021,7 +1023,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-27 CC hands a site to another company / reinforces it | P2 | Built in #157 (V2.99.91, `database/095` + `096` + `097`), applied live 2026-11-26 through the Supabase connector with `097`; the rolled-back `scripts/rls_test_096_unit_handover.sql` passed 98/98 against the live database; owner's hands-on check from real phones still open. Follow-up `database/098` (V2.99.95, merge keeps the target's decisions and audits each person) applied live 2026-11-27, rolled-back live test 121/121; nothing persisted | #157, follow-up PR | owner 2026-11-21: handover (whole company, A read-only) and reinforce (B's PC joins, A leads, CC releases); cc/chamal/admin; records from before the change accepted; RLS |
 | WP-27b Patient responsibility synced | P2 | Not started | | owner 2026-11-23: whoever registered the patient until a PC or the CC reassigns him; on relief the medic's patients go to the PC of the site's company; separate PR after #157 |
 | WP-28 27 never-sent event types | P2 | Done (V2.99.90), no SQL; `sync-log` v22 deployed 2026-11-22 | #155 | owner 2026-11-21: 12 removed, 15 in `server_accepts_unused`, 7 in `server_writes`; `MEDIC_SITE_CLOSE_REQUESTED` is WP-42 |
-| WP-29 Dead Man's Switch on the server | P2 | Not started | | builds on 081's watchdog (live) |
+| WP-29 Dead Man's Switch on the server | P2 | Parked (owner 2026-11-23): draft #156; heartbeat history (`database/111`) first, then measure in WP-21 drills | #156 (draft) | false alarms from locked screens to be measured before deciding |
 | WP-30 Telegram alerts (B1) | P2 | Waiting on owner's 19 answers | | |
 | WP-31 MARCH completion + hands-on PC | P2 | Done V2.99.98 (owner criteria 2026-11-23, follow-ups 2026-11-25 / 2026-11-26), merged 2026-12-11 | #163 | B2 |
 | WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Steps 4-5 (trip clocks, medic for the נאפ״ל) done V2.99.113: `database/109` + `sync-log` v24 live, verified rolled back 2026-12-25; real two-phone check pending. Step 6 (CC at 15 minutes, ask again when the point emptied) done V2.99.114, `database/110` live. Open: waiting time in the stored report (#180) | #141 | WP-18 remainder |
