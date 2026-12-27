@@ -11147,8 +11147,10 @@ function noteConversion(p, tq, id, cancelled){
   // Before the return: the release may already be here, read with the events (ingestBleedingEvents).
   // Not when its check is here and closed. Keeps the event id, by which another phone may have closed it.
   // Named "ev:<id>", which every phone can match; ingestBleedingEvents drops it when the check itself is read.
-  const last=tq.lastCheckEventId, own=tq.bleedEventKey||`${id}:before`, standIn=last?`ev:${last}`:own;
-  if(isBleedingTourniquet(tq) && !(p.bleedChecks||[]).some(c=>c.key===own || c.key===standIn || (last && c.ev===last)) && !tourniquetOpenBleeding(p, tq).length)
+  // Only when the last check is the one that said bleeding, not a later "controlled" from another phone.
+  const m=tq.lastCheckEventId && TQ_EVENT_META.get(tq.lastCheckEventId), own=tq.bleedEventKey||`${id}:before`;
+  const last=tq.lastCheckEventId && (!m || !tq.bleedEventKey || `${m.device}:${m.leid}`===tq.bleedEventKey) ? tq.lastCheckEventId : null, standIn=last?`ev:${last}`:own;
+  if(isBleedingTourniquet(tq) && !(p.bleedChecks||[]).some(c=>!c.effective && (c.key===own || c.key===standIn || (last && c.ev===last))) && !tourniquetOpenBleeding(p, tq).length)
     p.bleedChecks=[...(p.bleedChecks||[]), {key:standIn, ...(last?{ev:last}:{}), effective:false, seen:[], on:names, at:tq.effectivenessUpdatedAt||null, role:null}];
   if((p.conversions||[]).some(c=>c.id===id)) return;
   p.conversions=[...(p.conversions||[]), {id, names, limb:tourniquetLimbKey(tq.limb), cancelled:!!cancelled, others:limbOthers(p, tq)}];
@@ -11801,7 +11803,7 @@ function setSweepTourniquetLimb(limb, tourniquetId=pendingTourniquetLimbId, pati
   rerenderAfterTourniquetFix(p);
 }
 // The tourniquet under the button was taken off by another phone: never act on a different one.
-function tourniquetGone(p){ rerenderAfterTourniquetFix(p); toast('החסם כבר הוסר או עודכן בטלפון אחר · לא נרשם. בדוק שוב'); }
+function tourniquetGone(p){ rerenderAfterTourniquetFix(p); toast('החסם כבר הוסר או עודכן · לא נרשם. בדוק שוב'); }
 // After a limb fix or a cancelled entry, refresh whichever screen the medic made it from.
 function rerenderAfterTourniquetFix(p){
   if(activeScreenId()==='patient' && document.getElementById('detail-pid')?.dataset.patientId===p.id) openPatient(p.id);

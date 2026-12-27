@@ -293,6 +293,15 @@ async function main() {
     await push(a); await pull(b, c); is(act('left_leg') === 0 && act('right_arm') === arms, 'the server released the right one', srv.rows.filter((r) => r.is_active));
     await answer(a, 'effective'); await a.evaluate(({ PID, first }) => cancelLastTourniquetEntry(first, PID), { PID, first }); await push(a); await pull(a, b, c);
 
+    // 6l. Bleeding marked by an old version (no check kept), "controlled" elsewhere without seeing it, then the
+    // tourniquet is taken off there: this phone keeps its bleeding.
+    v = await a.evaluate((PID) => { const p = patients.find((x) => x.id === PID); const keep = JSON.stringify([p.bleedChecks, p.conversions]);
+      TQ_EVENT_META.set('ev-late', { device: 'phone-b', leid: 'late', role: 'medic', type: 'TOURNIQUET_REASSESSMENT', at: Date.now() });
+      p.bleedChecks = [{ key: 'phone-b:late', ev: 'ev-late', effective: true, seen: [], on: ['tq:x:old'], at: 1 }]; p.conversions = [];
+      noteConversion(p, { id: 'TQ-OLD', limb: 'left_leg', status: 'ineffective', effectiveness: 'bleeding_continues', bleedEventKey: 'phone-a:old', lastCheckEventId: 'ev-late', appliedDeviceId: 'x', appliedLocalEventId: 'old' }, 'phone-b:rel', true);
+      const out = p.bleedChecks.filter((c) => !c.effective).map((c) => c.key); [p.bleedChecks, p.conversions] = JSON.parse(keep); return out; }, PID);
+    is(v.join() === 'phone-a:old', 'bleeding of an old version is not lost to a later "controlled"', v);
+
     // 6h. "Bleeding continues" tapped on a tourniquet converted elsewhere meanwhile answers the question.
     await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
     v = await b.evaluate((PID) => activeTourniquets(patients.find((x) => x.id === PID)).find((t) => t.limb === 'left_leg').id, PID);
