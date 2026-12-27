@@ -79,4 +79,4 @@ Verified live against the applied function, rolled back:
 | pc green, physician black 1 min later | black / deceased (by physician), conflict logged |
 | vitals and handover after the change | still project as before |
 
-The client needs no change: its pull merge already takes the server's triage and status for a synced patient (V2.99.27), so a medic whose black lost sees the patient return to the higher role's triage, and the triage reconciler does not re-send the losing black.
+(Since V2.99.121 a refused undo of a black is handled by `blackUndoOutcome()`: it does not raise the row's version, so an ordinary pull could skip it.) The client needs no change: its pull merge already takes the server's triage and status for a synced patient (V2.99.27), so a medic whose black lost sees the patient return to the higher role's triage, and the triage reconciler does not re-send the losing black.

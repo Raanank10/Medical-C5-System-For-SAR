@@ -601,8 +601,8 @@
   }
 
   // Who may reverse a confirmed black (owner 2026-12-27: "build the undo"): physician, paramedic, the PC
-  // (and admin). A clinically confirmed death is reversed by a physician only, and admin is no
-  // exception, as on the server (database/041). Only status "deceased": a casualty handed over or
+  // (and admin). A clinically confirmed death is reversed by a physician only. The app is stricter
+  // than the server here, which also lets admin (database/047) and does not check the undo role. Only status "deceased": a casualty handed over or
   // evacuated stays closed. role null = no one signed in (local demo).
   const BLACK_REVERSAL_ROLES = new Set(["physician", "paramedic", "pc", "admin"]);
   const BLACK_REVERSAL_REASONS = {

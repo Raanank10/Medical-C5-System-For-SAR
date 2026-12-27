@@ -74,7 +74,7 @@ function assert(condition, message) {
         return { triage: p.triage, status: p.patientStatus, dead: isDeceasedForEvac(p), confirmed: p.physicianDeathConfirmedAt, need: C5Rules.rescueExtractionRequirement('not_urgent', 90, false, isDeceasedForEvac(p)),
           certs: reinforcementRequests.filter((x) => x.resourceType === 'doctor_death_cert').map((x) => x.status), ev: t?.payload_json, pid: t?.patient_id, log: p.events[0].detail, sheet: !!document.getElementById('black-undo-sheet') }; });
       assert(r.triage === 'yellow' && r.status === 'identified' && !r.dead && !r.confirmed && r.need === 'medic_present' && !r.sheet, `${role}: living again (got ${JSON.stringify(r)})`);
-      assert(r.certs.join() === 'cancelled', `${role}: certification cancelled (got ${r.certs})`);
+      assert(r.certs.join() === 'pending', `${role}: the certification waits for the server's answer (got ${r.certs})`);
       assert(r.pid === 'p1' && r.ev.triage === 'yellow' && r.ev.previous_triage === 'black' && r.ev.black_reversed === true && r.ev.reason === 'signs_of_life', `${role}: sent with the reason (got ${JSON.stringify(r.ev)})`);
       assert(r.log.includes('נמצאו סימני חיים'), `${role}: in the timeline (got ${r.log})`);
     }
@@ -82,13 +82,45 @@ function assert(condition, message) {
     // Accepted by the server: the status it restored arrives.
     await page.evaluate(() => { markSynced(); applyProjectedPatientState([row({ current_triage: 'yellow', current_status: 'stabilizing', version: 6 })]); });
     assert(await page.evaluate(() => p1().triage === 'yellow' && p1().patientStatus === 'stabilizing' && !p1()._blackUndo), 'the pull brings the restored status');
+    assert(await page.evaluate(() => p1().needsFullAssessment && reinforcementRequests.find((r) => r.resourceType === 'doctor_death_cert').status === 'cancelled' && getOutbox().some((e) => e.type === 'MEDICAL_REINFORCEMENT_STATUS_UPDATED' && e.payload_json.reason === 'black_reversed')), 'accepted: the certification is closed, an assessment is still asked');
+    await page.evaluate(() => { markSynced(); applyProjectedPatientState([row({ current_triage: 'yellow', current_status: 'observing', last_vitals_at: new Date(Date.now() + 1000).toISOString(), version: 7 })]); });
+    assert(await page.evaluate(() => !p1().needsFullAssessment), 'vitals after the undo end the assessment debt');
 
     // Refused: the server keeps the black without a new version. One pull may be old; the second decides.
     await page.evaluate(() => { setup('pc'); reverseBlack('p1', 'red', 'wrong_patient'); reconcileTriageSync(); markSynced(); p1()._serverVersion = 4; applyProjectedPatientState([row()]); });
     assert(await page.evaluate(() => p1().triage === 'red'), 'one pull still black: not decided yet');
     await page.evaluate(() => applyProjectedPatientState([row()]));
     assert(await page.evaluate(() => p1().triage === 'black' && p1().patientStatus === 'deceased' && p1().events.some((e) => e.detail.includes('לא התקבל בשרת'))
-      && [...document.body.children].some((e) => e.textContent.includes('ביטול השחור לא התקבל'))), 'refused: the phone shows the server state and says so');
+      && document.getElementById('black-undo-refused')?.textContent.includes('נסה שוב') && reinforcementRequests.filter((r) => r.resourceType === 'doctor_death_cert' && isRequestOpen(r)).length === 1), 'refused: the phone shows the server state, says so, and the certification stays open');
+
+    // The same while the version rose (vitals recorded after the undo, or a physician confirmed meanwhile).
+    await page.evaluate(() => { document.getElementById('black-undo-refused').remove(); setup('paramedic'); reverseBlack('p1', 'red', 'reassessed'); reconcileTriageSync(); markSynced();
+      const rows = [row({ version: 7, physician_death_confirmed_at: new Date().toISOString() })]; applyProjectedPatientState(rows); window.mid = p1().triage; applyProjectedPatientState(rows); });
+    assert(await page.evaluate(() => mid === 'red' && p1().triage === 'black' && !!p1().physicianDeathConfirmedAt && document.getElementById('black-undo-refused')?.textContent.includes('רופא אישר מוות')), 'refused with a newer version: still said, with the right reason');
+    await page.click('#black-undo-refused button');
+
+    // The phone that marked the black: after an undo elsewhere, a sweep tap never brings the black back.
+    for (const how of ['confirm', 'override']) {
+      const s = await page.evaluate((h) => { setup('medic'); const p = p1(); Object.assign(p.mstart, { walking: 'no', breathing: 'no', airwayOpened: true, breathingAfterAirway: 'no', color: 'black' }, h === 'confirm' ? { blackConfirmed: true } : { overrideReason: 'x' });
+        p.suspectedNotSalvageable = true; p.vitals.rr = 0; markSynced(); applyProjectedPatientState([row({ current_triage: 'yellow', current_status: 'identified', version: 9, status_recorded_at: new Date().toISOString() })]);
+        const n = getOutbox().length, out = {}; p.mstart.trapped = 'trapped'; syncPatientFromSweep(p); out.tap = p.triage; p.mstart.breathing = 'yes'; syncPatientFromSweep(p); out.breathing = p.triage;
+        p.mstart.breathing = 'no'; syncPatientFromSweep(p); out.apnea = p.triage; p.mstart.airwayOpened = true; p.mstart.breathingAfterAirway = 'no'; syncPatientFromSweep(p); out.after = p.triage; out.pending = p.mstart.blackPending;
+        reconcileTriageSync(); out.black = getOutbox().slice(n).some((e) => e.type === 'PATIENT_TRIAGED_EXPECTANT'); out.needs = p.needsFullAssessment; out.flag = p.suspectedNotSalvageable; return out; }, how);
+      assert(s.tap === 'yellow' && s.breathing === 'yellow' && s.apnea === 'red' && s.after === 'red' && s.pending && !s.black && s.needs && !s.flag, `${how}: no black without a new 2/2 (got ${JSON.stringify(s)})`);
+    }
+
+    // A paramedic's undo of a medic's black: the PC's phone closes the certification the server would not let the paramedic close.
+    await page.evaluate(() => { setup('pc'); markSynced(); applyProjectedPatientState([row({ current_triage: 'red', current_status: 'identified', version: 9, status_recorded_at: new Date(Date.now() + 1000).toISOString() })]); });
+    assert(await page.evaluate(() => !reinforcementRequests.some((r) => r.resourceType === 'doctor_death_cert' && isRequestOpen(r))), "the PC's phone closes it");
+
+    // Marked on the way to the נאפ״ל: the undo keeps the trip and its clock.
+    await page.evaluate(() => { setup('pc', { evacSentAt: 12345 }); reverseBlack('p1', 'red', 'wrong_patient'); reconcileTriageSync(); markSynced(); window.st = p1().patientStatus; applyProjectedPatientState([row({ current_triage: 'red', current_status: 'evacuating', version: 9, status_recorded_at: new Date().toISOString() })]); });
+    assert(await page.evaluate(() => st === 'evacuating' && p1().evacSentAt === 12345), 'the trip goes on');
+
+    // "בטל סימון" in the sweep: not after a physician's confirmation.
+    const sweep = await page.evaluate(() => { const real = activeSweepPatient; activeSweepPatient = () => p1(); const run = (x) => { setup('medic', { suspectedNotSalvageable: true, ...x }); cancelSuspectedNotSalvageable(); return p1().triage; };
+      const out = [run({ physicianDeathConfirmedAt: 5 }), run({})]; activeSweepPatient = real; return out; });
+    assert(sweep.join() === 'black,red', `sweep cancel (got ${sweep})`);
 
     // Another phone: the physician reversed a confirmed death.
     await page.evaluate(() => { setup('medic', { physicianDeathConfirmedAt: 5, physicianDeathConfirmedBy: 'x' }); markSynced(); applyProjectedPatientState([row({ current_triage: 'red', current_status: 'identified', version: 9 })]); });
