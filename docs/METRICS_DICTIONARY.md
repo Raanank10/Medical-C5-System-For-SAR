@@ -20,7 +20,13 @@ Used by: PC, CC, Medical Chamal.
 
 Count of active patients currently triaged red.
 
+Not counted: `evacuating`, `handed_over`, `closed`, `self_evacuated`, `deceased` (`database/037`), and the phone-only `evacuated`.
+
 Decision use: critical load, medic allocation, evacuation priority.
+
+### Transferred Patients ("הועברו")
+
+Count of patients `evacuating` or `handed_over` (`handed_over_patients`, `database/037`), and the phone-only `evacuated`. A patient on the way to the evacuation point or waiting there is included.
 
 ### Time To First Vitals
 

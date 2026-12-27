@@ -760,7 +760,7 @@ Known limits: the server projects tourniquet checks last-pushed-wins and onto ev
 
 **Done (V2.99.116).** `scripts/browser_aar_screen_test.js` (the live screen; the stored report was already covered) and the CI job `analytics-tests`.
 
-**Follow-up (V2.99.119).** The live screen missed `handed_over`, the status a real handover writes: a red casualty handed over stayed in "אדומים פעילים" and was not in "הועברו". Both counts now follow the server's rule (`database/037`), and so does "הועברו" in the status line of the demo and command screens (`updateDemoStatus()`); step 2b of the test runs a real `handoverPatient()` and every closing status.
+**Follow-up (V2.99.119).** The live screen missed `handed_over`, the status a real handover writes: a red casualty handed over stayed in "אדומים פעילים" and was not in "הועברו". Both counts now follow the server's rule (`database/037`), and so does "הועברו" in the status line of the medic's board and the command screen (`updateDemoStatus()`) and "מחולץ" in the command screen's evacuation box; step 2b of the test runs a real `handoverPatient()` and every closing status.
 
 ---
 
@@ -1098,7 +1098,7 @@ These need a decision, people or money rather than a code change in this repo. L
 | WP-31 MARCH completion + hands-on PC | P2 | Done V2.99.98 (owner criteria 2026-11-23, follow-ups 2026-11-25 / 2026-11-26), merged 2026-12-11 | #163 | B2 |
 | WP-32 Evacuation point leftovers | P2 | Step 1 done by `085` (RCC panel, #141): the rescue board tells moving from arrived (`evac_point_arrived_at`). Steps 4-5 (trip clocks, medic for the נאפ״ל) done V2.99.113: `database/109` + `sync-log` v24 live, verified rolled back 2026-12-25; real two-phone check pending. Step 6 (CC at 15 minutes, ask again when the point emptied) done V2.99.114, `database/110` live. Open: waiting time in the stored report (#180) | #141 | WP-18 remainder |
 | WP-33 CC all-incidents alert rule | P3 | Done (V2.99.76), no SQL | this PR | owner 2026-11-18: one line per incident; a red patient counts until a vehicle takes them; "פצוע אדום" no longer fires after a vehicle took the patient |
-| WP-34 Test gaps | P3 | Done in this PR: `scripts/browser_aar_screen_test.js`, CI job `analytics-tests` (98 tests) | this PR | |
+| WP-34 Test gaps | P3 | Done: `scripts/browser_aar_screen_test.js`, CI job `analytics-tests` (98 tests); handed-over counts fixed in V2.99.119 | #181 | open: does a red at the נאפ״ל count as an active red? (`database/037` no, WP-33 yes) |
 | WP-35 Record what is applied live | P3 | Done 2026-12-24, read-only: `004`-`105` all applied, every live function equals its newest repo definition | this PR | [LIVE_SCHEMA_STATUS.md](LIVE_SCHEMA_STATUS.md) |
 | WP-36 Demo constants | P3 | Done in this PR (V2.99.116), no SQL | this PR | `SITE_A` is the active incident's local key, not a leak; demo people and platoons were: see the section |
 | WP-37 Unlink tombstone | P3 | Not started | | `database/069` known limit |

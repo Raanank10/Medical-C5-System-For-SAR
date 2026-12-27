@@ -77,7 +77,9 @@ function assert(ok, message) { if (!ok) throw new Error(message); }
     let c = await counts();
     assert(status === 'handed_over' && c === '1 2 2/4', `a red casualty handed over is transferred, not an active red (status ${status}; active red / transferred / note: ${c})`);
     const lines = () => page.evaluate(() => ['demo-status-line', 'cmd-demo-line'].map((id) => document.getElementById(id).textContent));
-    assert((await lines()).every((l) => l.endsWith(' 2 הועברו')), `the status line on the demo and command screens counts the handover too (got ${JSON.stringify(await lines())})`);
+    assert((await lines()).every((l) => l.endsWith(' 2 הועברו')), `the status line on the medic's board and the command screen counts the handover too (got ${JSON.stringify(await lines())})`);
+    const box = await page.evaluate(() => { goTo('commander'); return document.getElementById('cmd-evac-summary').textContent.replace(/\s+/g, ' '); });
+    assert(box.includes('מחולץ: 2') && box.includes('50%'), `the command screen's evacuation box agrees with its status line (got ${box})`);
     for (const [st, want2b] of [['evacuating', '0 3 3/4'], ['evacuated', '0 3 3/4'], ['handed_over', '0 3 3/4'], ['closed', '0 2 2/4'], ['self_evacuated', '0 2 2/4'], ['deceased', '0 2 2/4'], ['stabilizing', '1 2 2/4'], ['observing', '1 2 2/4']]) {
       await page.evaluate((v) => { patients.find((p) => p.id === 'aar-1').patientStatus = v; }, st);
       c = await counts();

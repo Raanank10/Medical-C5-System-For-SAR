@@ -17984,7 +17984,7 @@ function renderCmdContent(){
   }
   document.getElementById('cmd-alerts').innerHTML=ah;
   renderCmdPatients();
-  const total=pts.length,evac=pts.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  const total=pts.length,evac=pts.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const inTx=pts.filter(p=>['stabilizing','in_treatment'].includes(p.patientStatus)).length,mon=pts.filter(p=>['observing','monitoring'].includes(p.patientStatus)).length;
   const pct=total?Math.round(evac/total*100):0;
   document.getElementById('cmd-evac-summary').innerHTML=`<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px">
