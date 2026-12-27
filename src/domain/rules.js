@@ -600,6 +600,24 @@
     return !isFinalPatientStatus(patient?.patientStatus);
   }
 
+  // Who may reverse a confirmed black (owner 2026-12-27: "build the undo"): physician, paramedic, the PC
+  // (and admin). A clinically confirmed death is reversed by a physician only, and admin is no
+  // exception, as on the server (database/041). Only status "deceased": a casualty handed over or
+  // evacuated stays closed. role null = no one signed in (local demo).
+  const BLACK_REVERSAL_ROLES = new Set(["physician", "paramedic", "pc", "admin"]);
+  const BLACK_REVERSAL_REASONS = {
+    signs_of_life: "נמצאו סימני חיים",
+    wrong_patient: "סומן בטעות / פצוע אחר",
+    reassessed: "הערכה מחדש",
+  };
+  function blackReversalAllowed(patient, role) {
+    const p = patient || {};
+    if (p.patientStatus !== "deceased") return { allowed: false, reason: "not_black" };
+    if (p.physicianDeathConfirmedAt && role !== "physician") return { allowed: false, reason: "physician_confirmed" };
+    if (role && !BLACK_REVERSAL_ROLES.has(role)) return { allowed: false, reason: "role" };
+    return { allowed: true, reason: null };
+  }
+
   // Magen David Adom's own casualty scale, as it reports hospital-bound patients. Recorded next to
   // field triage, never in place of it: our triage is a field decision, MDA's is a separate
   // organization's classification at handover. A difference is shown to command as information
@@ -1050,6 +1068,8 @@
     bleedingChecksConflict,
     afterConversionStatus,
     marchSeenFrom,
+    BLACK_REVERSAL_REASONS,
+    blackReversalAllowed,
     rescueExtractionRequirement,
     extractionMedicCallUrgency,
     extractionMedicCallEscalation,
