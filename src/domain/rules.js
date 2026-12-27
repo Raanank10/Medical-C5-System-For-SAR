@@ -828,7 +828,10 @@
   // time; counted from the registration or the site's opening, "לפחות"): the real entrapment may
   // already be past 60 minutes. trappedIsLowerLimit is optional; a lower limit of 60 or more is
   // already "medic_present".
-  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit) {
+  // Owner 2026-12-27: a casualty a medic marked dead (black / deceased) needs no medic at the
+  // extraction, whatever the entrapment time; rescue extracts them after all the living.
+  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit, deceased) {
+    if (deceased === true) return null;
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
     if (!Number.isFinite(trappedMinutes) || trappedIsLowerLimit === true) return "medic_check_unknown_time";

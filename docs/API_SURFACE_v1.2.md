@@ -719,6 +719,10 @@ Recommended dashboard behavior:
 
 `get_rescue_entrapment_starts(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`. For every casualty of the incident whose `access_status` is `trapped`, `partial` or `blocked` it returns `id`, `entrapment_start` and `start_source` (`alert` / `opened` / `entered` / `registration`), computed as in `database/099`: the earliest of the site's official T0, the incident's `t_zero` and `opened_at`, a real injury time (`t_injury_source` `entered` or `incident_open`) and `created_at`, leaving out times more than a minute in the future. No clinical fields. The RCC phone (`pullRescueEntrapmentStarts` after the board, and each incident's starts for the overview) takes the earlier of its own clock and this start; a `registration` start is a lower limit ("לפחות"). Without the function the phone keeps its own clock. Status: applied live 2026-12-25 with the connector (`apply_migration`, migration `108_rescue_entrapment_starts`), owner approved in chat; rolled-back role check with real profiles passed (see `docs/RLS_AUDIT_v1.md`).
 
+### Who is marked dead, for the rescue chain (`database/116`, owner 2026-12-27)
+
+`get_rescue_suspected_dead(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`. It returns `id` only, for every casualty of the incident whose status is `deceased` or triage black. The phone shows them as "חשד לנפטר", last and counted apart; without the function it shows them as "לא דחוף", as before.
+
 ### The patient's trip to the destination (`database/109`, WP-32)
 
 109 applied live 2026-12-25, `sync-log` v24 deployed the same day.

@@ -2,9 +2,10 @@
 // those about the living (owner 2026-12-27). Local demo mode. Checks:
 // - a death certification comes after the requests about the living, whatever its urgency; closed ones last
 // - a paramedic or doctor request is never moved, even if its linked casualties died (the app links them)
-// - a medic call for a dead casualty goes last in the alerts; a corrected triage moves it back up
-// - nothing is dropped: the line below the first eight says how many more, and how many about the dead
-// - the medic call itself keeps its urgency; the CC's order does not change
+// - a medic call for a dead casualty raises no alert (the dead need no medic at the extraction, owner
+//   2026-12-27); a corrected triage brings it back, among the living
+// - nothing else is dropped: the line below the first eight says how many more, and how many about the dead
+// - the medic call stays in the list and says no medic is needed; the CC's order does not change
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
 // Run: npm install && node scripts/browser_physician_dead_last_test.js
@@ -53,7 +54,8 @@ function assert(condition, message) {
       const ids = ['CERT', 'CLOSED', 'DEADPARA', 'MIXED', 'UNKNOWN', 'LIVE'];
       const show = () => { startRoleDashboard('physician'); return { reqs: order('בקשות / הקצאות', ids), alerts: order('התראות', ['CERT', 'DEADPARA', 'MEDICCALL', 'MIXED', 'UNKNOWN', 'LIVE']) }; };
       const out = { first: show() };
-      out.call = requestUrgencyOf(reinforcementRequests.find((x) => x.id === 'MEDICCALL'));
+      const mc = reinforcementRequests.find((x) => x.id === 'MEDICCALL');
+      out.call = [requestUrgencyOf(mc), requestReasonText(mc), isRequestOpen(mc), mc.urgency];
       out.pts = roleScopedPatients('physician').map((p) => p.id);
       out.ccRaw = roleAlertRows('cc').map((a) => a.id); startRoleDashboard('cc'); out.ccAfter = roleAlertRows('cc').map((a) => a.id);
       const d = patients.find((p) => p.id === 'dead1'); d.triage = 'red'; d.patientStatus = 'in_treatment';
@@ -67,11 +69,11 @@ function assert(condition, message) {
     });
     const living = ['DEADPARA', 'MIXED', 'UNKNOWN', 'LIVE'];
     assert(r.first.reqs.join() === [...living, 'CERT', 'CLOSED'].join(), `requests: living, dead, closed: ${r.first.reqs}`);
-    assert(r.first.alerts.slice(0, 4).sort().join() === [...living].sort().join() && r.first.alerts.length === 6, `alerts: the living first, the dead still shown: ${r.first.alerts}`);
-    assert(r.call === 'immediate', `the medic call for the dead casualty stays immediate: ${r.call}`);
+    assert(r.first.alerts.slice(0, 4).sort().join() === [...living].sort().join() && r.first.alerts.length === 5 && !r.first.alerts.includes('MEDICCALL'), `alerts: the living first, the certification still shown, no medic call for the dead: ${r.first.alerts}`);
+    assert(r.call[0] === 'routine' && r.call[1].includes('לא נדרש חובש') && r.call[2] && r.call[3] === 'immediate', `the medic call for the dead says no medic is needed and stays open as sent: ${r.call}`);
     assert(r.pts.indexOf('dead1') > r.pts.indexOf('live2') && r.pts.indexOf('dead2') > r.pts.indexOf('live1'), `patients: the dead after the red: ${r.pts}`);
     assert(r.ccRaw.join() === r.ccAfter.join() && r.ccRaw[0] !== undefined, `the CC's alerts are not reordered`);
-    assert(r.corrected.alerts.indexOf('MEDICCALL') < r.corrected.alerts.indexOf('LIVE') && r.corrected.alerts.at(-1) === 'CERT' && r.first.alerts.indexOf('MEDICCALL') > r.first.alerts.indexOf('LIVE'), `a corrected triage moves the medic call back up, not the certification: ${JSON.stringify([r.first.alerts, r.corrected.alerts])}`);
+    assert(r.corrected.alerts.indexOf('MEDICCALL') < r.corrected.alerts.indexOf('LIVE') && r.corrected.alerts.at(-1) === 'CERT', `a corrected triage moves the medic call back up, not the certification: ${JSON.stringify([r.first.alerts, r.corrected.alerts])}`);
     assert(r.hidden.length === 2 && r.hidden.every((x) => /מהם \d+ על נפטרים/.test(x)), `both lists say what is below the cut: ${JSON.stringify(r.hidden)}`);
     assert(r.hidden[1].includes(`ועוד ${r.total.reqs - 8}`) && r.hidden[0].includes(`ועוד ${r.total.alerts - 8}`), `the counts are right: ${JSON.stringify([r.hidden, r.total])}`);
     assert(!errors.length, `no page errors: ${errors.join(' | ')}`);
