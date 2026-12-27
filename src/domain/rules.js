@@ -308,7 +308,7 @@
   // an answer: an older "yes" does not come back. When a report was closed only by the check of a
   // tourniquet still on, the limb is "replaced", also on a phone that does not list it yet
   // (releasedNames: tourniquets taken off, whose checks say nothing any more). Never "controlled" by itself,
-  // nor beside another tourniquet on that limb (tourniquetNames) reported bleeding since: that one speaks.
+  // nor beside another tourniquet on that limb (tourniquetNames) reported bleeding: that one speaks.
   function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [], tourniquetNames = [] }) {
     if (openBleedingChecks(checks, names).length) return "bleeding";
     if (limbHasNewTourniquet) return "replaced";

@@ -3173,7 +3173,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // an answer: an older "yes" does not come back. When a report was closed only by the check of a
   // tourniquet still on, the limb is "replaced", also on a phone that does not list it yet
   // (releasedNames: tourniquets taken off, whose checks say nothing any more). Never "controlled" by itself,
-  // nor beside another tourniquet on that limb (tourniquetNames) reported bleeding since: that one speaks.
+  // nor beside another tourniquet on that limb (tourniquetNames) reported bleeding: that one speaks.
   function afterConversionStatus({ checks, names, conversionIds, limbHasNewTourniquet, releasedNames = [], tourniquetNames = [] }) {
     if (openBleedingChecks(checks, names).length) return "bleeding";
     if (limbHasNewTourniquet) return "replaced";
@@ -20822,7 +20822,8 @@ function ingestBleedingEvents(rows, incidentId){
       if(have.ev!==row.id || all.length!==have.on.length){ have.ev=row.id; have.on=all; touched.add(p); }
       return;
     }
-    p.bleedChecks=(p.bleedChecks||[]).filter(c=>c.key!==`ev:${row.id}`); // the stand-in kept by noteConversion
+    // The stand-in kept by noteConversion gives way to the bleeding check itself, never to a "controlled".
+    if(row.status==='bleeding_continues') p.bleedChecks=(p.bleedChecks||[]).filter(c=>c.key!==`ev:${row.id}`);
     const at=Date.parse(row.local_timestamp||'');
     const mine=!p.sourcedFromRemote || (p.bleedChecks||[]).some(c=>c.key.startsWith(`${me}:`)) || (p.conversions||[]).some(c=>c.id.startsWith(`${me}:`));
     p.bleedChecks=[...(p.bleedChecks||[]), {key:id, ev:row.id, effective:row.status==='effective', seen:keys(row.seen), on, at:Number.isFinite(at)?at:null, role:row.actor_role||null}];

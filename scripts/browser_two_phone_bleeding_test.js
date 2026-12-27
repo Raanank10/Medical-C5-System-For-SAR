@@ -301,6 +301,14 @@ async function main() {
       noteConversion(p, { id: 'TQ-OLD', limb: 'left_leg', status: 'ineffective', effectiveness: 'bleeding_continues', bleedEventKey: 'phone-a:old', lastCheckEventId: 'ev-late', appliedDeviceId: 'x', appliedLocalEventId: 'old' }, 'phone-b:rel', true);
       const out = p.bleedChecks.filter((c) => !c.effective).map((c) => c.key); [p.bleedChecks, p.conversions] = JSON.parse(keep); return out; }, PID);
     is(v.join() === 'phone-a:old', 'bleeding of an old version is not lost to a later "controlled"', v);
+    // The same when that "controlled" is read only after the conversion was noted.
+    v = await a.evaluate((PID) => { const p = patients.find((x) => x.id === PID); const keep = JSON.stringify([p.bleedChecks, p.conversions]);
+      p.bleedChecks = []; p.conversions = []; TQ_EVENT_META.delete('ev-unread');
+      noteConversion(p, { id: 'TQ-OLD', limb: 'left_leg', status: 'ineffective', effectiveness: 'bleeding_continues', bleedEventKey: 'phone-a:old', lastCheckEventId: 'ev-unread', appliedDeviceId: 'x', appliedLocalEventId: 'old' }, 'phone-b:rel2', true);
+      const row = { id: 'ev-unread', patient_id: PID, device_id: 'phone-b', local_event_id: 'late2', actor_role: 'medic', type: 'TOURNIQUET_REASSESSMENT', status: 'effective', seen: [], tq_key: 'tq:x:old', local_timestamp: new Date().toISOString() };
+      ingestBleedingEvents([row], null);
+      const out = { bleeding: p.bleedChecks.filter((c) => !c.effective).length, read: p.bleedChecks.some((c) => c.key === 'phone-b:late2') }; [p.bleedChecks, p.conversions] = JSON.parse(keep); saveDemoState(); return out; }, PID);
+    is(v.bleeding === 1 && v.read, 'nor to one that is read later', v);
 
     // 6h. "Bleeding continues" tapped on a tourniquet converted elsewhere meanwhile answers the question.
     await place('left_leg', 'effective'); await push(a); await pull(a, b, c);
