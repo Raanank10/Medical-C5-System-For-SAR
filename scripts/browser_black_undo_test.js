@@ -66,6 +66,7 @@ function assert(condition, message) {
       if (role === 'pc') await page.click('#triage-override-card .triage-yellow'); // the card's colour leads to the same sheet
       else await page.click('[data-black-undo="p1"]');
       assert(await page.locator('[data-black-undo-color]:disabled').count() === 3 && await page.evaluate(() => p1().triage === 'black'), `${role}: a reason first`);
+      assert(await page.locator('[data-black-undo-reason]').evaluateAll((b) => b.map((x) => x.dataset.blackUndoReason).join()) === 'signs_of_life,wrong_patient', `${role}: two reasons, both for a wrong mark`);
       await page.click('[data-black-undo-reason="signs_of_life"]');
       if (role === 'pc' && process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-undo.png` });
       assert(await page.evaluate(() => p1().triage === 'black'), `${role}: a reason alone changes nothing`);
@@ -94,7 +95,7 @@ function assert(condition, message) {
       && document.getElementById('black-undo-refused')?.textContent.includes('נסה שוב') && reinforcementRequests.filter((r) => r.resourceType === 'doctor_death_cert' && isRequestOpen(r)).length === 1), 'refused: the phone shows the server state, says so, and the certification stays open');
 
     // The same while the version rose (vitals recorded after the undo, or a physician confirmed meanwhile).
-    await page.evaluate(() => { document.getElementById('black-undo-refused').remove(); setup('paramedic'); reverseBlack('p1', 'red', 'reassessed'); reconcileTriageSync(); markSynced();
+    await page.evaluate(() => { document.getElementById('black-undo-refused').remove(); setup('paramedic'); reverseBlack('p1', 'red', 'signs_of_life'); reconcileTriageSync(); markSynced();
       const rows = [row({ version: 7, physician_death_confirmed_at: new Date().toISOString() })]; applyProjectedPatientState(rows); window.mid = p1().triage; applyProjectedPatientState(rows); });
     assert(await page.evaluate(() => mid === 'red' && p1().triage === 'black' && !!p1().physicianDeathConfirmedAt && document.getElementById('black-undo-refused')?.textContent.includes('רופא אישר מוות')), 'refused with a newer version: still said, with the right reason');
     await page.click('#black-undo-refused button');
