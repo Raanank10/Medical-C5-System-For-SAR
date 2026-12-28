@@ -630,6 +630,11 @@ assert.equal(rules.rescueExtractionRequirement("urgent", 60, true), "medic_prese
 assert.equal(rules.rescueExtractionRequirement("urgent", 61, true), "medic_present");
 assert.equal(rules.rescueExtractionRequirement("pending", 20, true), "medic_check");
 assert.equal(rules.rescueExtractionRequirement("urgent", 20, false), null);
+// Owner 2026-12-27: the dead need no medic at the extraction, whatever the time; the living still do.
+for (const args of [["not_urgent", 60], ["not_urgent", null], ["not_urgent", 20, true], ["pending", 90]]) {
+  assert.equal(rules.rescueExtractionRequirement(args[0], args[1], args[2], true), null);
+  assert.notEqual(rules.rescueExtractionRequirement(args[0], args[1], args[2], false), null);
+}
 // Owner 2026-12-25: a call becomes immediate by itself once the casualty needs a medic present.
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unknown_entrapment_time"], "medic_present"), { urgency: "immediate", escalated: true });
 assert.deepEqual(rules.extractionMedicCallEscalation("high", ["unsorted_trapped"], "medic_present"), { urgency: "immediate", escalated: true });
@@ -991,6 +996,19 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   const beside = { checks: [ok('y1', [], ['v1']), b('b1', [], ['other'])], names: ['t', 'v1'], conversionIds: ['v1'], limbHasNewTourniquet: false, tourniquetNames: ['other'] };
   assert.equal(rules.afterConversionStatus(beside), 'replaced', 'not "controlled" beside another tourniquet on the limb that bleeds');
   assert.equal(rules.afterConversionStatus({ ...beside, checks: beside.checks.slice(0, 1) }), 'controlled');
+}
+
+// Undo of a confirmed black (owner 2026-12-27): physician, paramedic, PC, admin; a clinically
+// confirmed death only by a physician; never for a casualty who is not "deceased".
+{
+  const dead = { triage: "black", patientStatus: "deceased" };
+  assert.deepEqual(Object.keys(rules.BLACK_REVERSAL_REASONS), ["signs_of_life", "wrong_patient"], "a wrong mark only, no \"reassessed\" (owner 2026-12-28)");
+  for (const r of ["physician", "paramedic", "pc", "admin", null]) assert.equal(rules.blackReversalAllowed(dead, r).allowed, true, `undo black: ${r}`);
+  for (const r of ["medic", "cc", "chamal", "logistics_officer", "rpc", "rcc"]) assert.deepEqual(rules.blackReversalAllowed(dead, r), { allowed: false, reason: "role" }, `undo black: ${r}`);
+  const confirmed = { ...dead, physicianDeathConfirmedAt: 1 };
+  assert.equal(rules.blackReversalAllowed(confirmed, "physician").allowed, true);
+  for (const r of ["paramedic", "pc", "admin", null]) assert.equal(rules.blackReversalAllowed(confirmed, r).reason, "physician_confirmed");
+  for (const st of ["identified", "handed_over", "evacuated", undefined]) assert.equal(rules.blackReversalAllowed({ triage: "black", patientStatus: st }, "physician").reason, "not_black");
 }
 
 console.log("Domain rule tests passed.");

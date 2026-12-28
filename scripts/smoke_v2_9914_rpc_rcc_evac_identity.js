@@ -46,7 +46,8 @@ for (const rel of files) {
   // command never disagree about evacuation sequence. Since database/074 (owner, 2026-10-23) the
   // rescue chain sees no clinical data: only urgent / not urgent, no colour, no tourniquet reason.
   assert(evacPanelFn.includes('rescueSortedForEvac('), `${rel}: renderRescueEvacOrderPanel must use the shared rescue evac order`);
-  assert(html.includes('return [...ranked, ...sortedPatientsByEvacPriority(pts.filter(p=>!Number.isFinite(p.rescueEvacOrder)))];'), `${rel}: patients the server has not ranked must fall back to the shared evac-priority sort`);
+  assert(html.includes('const all=[...ranked, ...sortedPatientsByEvacPriority(pts.filter(p=>!Number.isFinite(p.rescueEvacOrder)))];'), `${rel}: patients the server has not ranked must fall back to the shared evac-priority sort`);
+  assert(html.includes('return [...all.filter(p=>!isDeceasedForEvac(p)), ...all.filter(isDeceasedForEvac)];'), `${rel}: the dead come after all the living, ranked or not (owner 2026-12-27)`);
   assert(!html.includes('function rescueEvacReason('), `${rel}: no evacuation reason text for rpc/rcc (it names the tourniquet or the vitals)`);
   assert(evacPanelFn.includes('RESCUE_PRIORITY_LABELS[prio]') && !evacPanelFn.includes('TRIAGE_LABELS'), `${rel}: evac-order panel shows priority, never the triage colour`);
   assert(!tacticalFn.includes('TRIAGE_LABELS'), `${rel}: tacticalPatientRow must not show the triage colour`);

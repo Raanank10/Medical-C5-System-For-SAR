@@ -416,7 +416,7 @@ Tourniquet follow-ups (`database/056`-`058`, V2.99.42, WP-2b). `TOURNIQUET_LIMB_
 
 `medical_resource_requests` is readable (decision D3) by pc/cc/chamal/physician/admin with access to the incident, and by whoever made the request; it has no write policy.
 
-Every branch above except the black-triage fast path refuses to run once a patient is already in a terminal status (`deceased`, `handed_over`, `closed`, `self_evacuated`) - a stray or replayed event cannot reopen or overwrite a closed patient record.
+Every branch above except the black-triage fast path refuses to run once a patient is already in a terminal status (`deceased`, `handed_over`, `closed`, `self_evacuated`) - a stray or replayed event cannot reopen or overwrite a closed patient record. Exception (`database/041`): a winning red / yellow / green `PATIENT_TRIAGE_UPDATED` over a black restores the status from before it; after a physician's confirmation only from a physician or admin (`database/047`). An undo in the app sends `black_reversed: true` and `reason` (`signs_of_life` / `wrong_patient` / `medic_sweep_cancel`; V2.99.121 phones may also send `reassessed`).
 
 ---
 
@@ -723,12 +723,16 @@ Recommended dashboard behavior:
 
 `get_rescue_entrapment_starts(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`. For every casualty of the incident whose `access_status` is `trapped`, `partial` or `blocked` it returns `id`, `entrapment_start` and `start_source` (`alert` / `opened` / `entered` / `registration`), computed as in `database/099`: the earliest of the site's official T0, the incident's `t_zero` and `opened_at`, a real injury time (`t_injury_source` `entered` or `incident_open`) and `created_at`, leaving out times more than a minute in the future. No clinical fields. The RCC phone (`pullRescueEntrapmentStarts` after the board, and each incident's starts for the overview) takes the earlier of its own clock and this start; a `registration` start is a lower limit ("לפחות"). Without the function the phone keeps its own clock. Status: applied live 2026-12-25 with the connector (`apply_migration`, migration `108_rescue_entrapment_starts`), owner approved in chat; rolled-back role check with real profiles passed (see `docs/RLS_AUDIT_v1.md`).
 
+### Who is marked dead, for the rescue chain (`database/116`, owner 2026-12-27)
+
+`get_rescue_suspected_dead(p_incident_id uuid)`, `SECURITY DEFINER`, called with `client.rpc` by rpc / rcc (and admin) with the same gate as `get_rescue_patient_board()`. It returns `id` only, for every casualty of the incident whose status is `deceased` or triage black. The phone shows them as "חשד לנפטר", last and counted apart; when the board refreshes but this call fails, the marks are dropped and they show as "לא דחוף", as before.
+
 ### The patient's trip to the destination (`database/109`, WP-32)
 
 109 applied live 2026-12-25, `sync-log` v24 deployed the same day.
 
 `patients.transit_destination` (`evac_point` / `ambulance`), `transit_sent_at`, `transit_sent_by`, `evac_point_medic_at`, filled by the trigger `app.project_patient_transit()`:
-- `PATIENT_STATUS_UPDATED` `evacuating`: payload `destination` `ambulance`, anything else (`company_collection_point`) is the נאפ״ל. `PATIENT_EXTRACTED`: payload `next` `evac_point` / `ambulance`. Only when that event set the status. A second send keeps the earliest time and its sender, whichever syncs first; the newest destination counts. An arrival older than the trip's first send is dropped.
+- `PATIENT_STATUS_UPDATED` `evacuating`: payload `destination` `ambulance`, anything else (`company_collection_point`) is the נאפ״ל. `PATIENT_EXTRACTED`: payload `next` `evac_point` / `ambulance`, absent for a casualty marked dead (no trip; `suspected_dead: true` instead). Only when that event set the status. A second send keeps the earliest time and its sender, whichever syncs first; the newest destination counts. An arrival older than the trip's first send is dropped.
 - `PATIENT_EVAC_POINT_ARRIVED`: payload `place`, `medic_present`. A medical role means a medic is there; rpc / rcc say so. The arrival time itself stays with `database/077` (earliest wins), which 109 also limits to a patient of the event's own incident.
 - An on-scene status ends the trip.
 

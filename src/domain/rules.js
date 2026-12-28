@@ -600,6 +600,24 @@
     return !isFinalPatientStatus(patient?.patientStatus);
   }
 
+  // Who may reverse a confirmed black (owner 2026-12-27: "build the undo"): physician, paramedic, the PC
+  // (and admin). A clinically confirmed death is reversed by a physician only. The app is stricter
+  // than the server here, which also lets admin (database/047) and does not check the undo role. Only status "deceased": a casualty handed over or
+  // evacuated stays closed. role null = no one signed in (local demo).
+  const BLACK_REVERSAL_ROLES = new Set(["physician", "paramedic", "pc", "admin"]);
+  // A wrong mark, not a recovery: "reassessed" was dropped (owner 2026-12-28), it read as if the casualty improved.
+  const BLACK_REVERSAL_REASONS = {
+    signs_of_life: "נמצאו סימני חיים",
+    wrong_patient: "סומן בטעות / פצוע אחר",
+  };
+  function blackReversalAllowed(patient, role) {
+    const p = patient || {};
+    if (p.patientStatus !== "deceased") return { allowed: false, reason: "not_black" };
+    if (p.physicianDeathConfirmedAt && role !== "physician") return { allowed: false, reason: "physician_confirmed" };
+    if (role && !BLACK_REVERSAL_ROLES.has(role)) return { allowed: false, reason: "role" };
+    return { allowed: true, reason: null };
+  }
+
   // Magen David Adom's own casualty scale, as it reports hospital-bound patients. Recorded next to
   // field triage, never in place of it: our triage is a field decision, MDA's is a separate
   // organization's classification at handover. A difference is shown to command as information
@@ -828,7 +846,10 @@
   // time; counted from the registration or the site's opening, "לפחות"): the real entrapment may
   // already be past 60 minutes. trappedIsLowerLimit is optional; a lower limit of 60 or more is
   // already "medic_present".
-  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit) {
+  // Owner 2026-12-27: a casualty a medic marked dead (black / deceased) needs no medic at the
+  // extraction, whatever the entrapment time; rescue extracts them after all the living.
+  function rescueExtractionRequirement(priority, trappedMinutes, trappedIsLowerLimit, deceased) {
+    if (deceased === true) return null;
     if (Number.isFinite(trappedMinutes) && trappedMinutes >= LONG_ENTRAPMENT_MINUTES) return "medic_present";
     if (priority !== "urgent" && priority !== "not_urgent") return "medic_check";
     if (!Number.isFinite(trappedMinutes) || trappedIsLowerLimit === true) return "medic_check_unknown_time";
@@ -837,8 +858,8 @@
 
   // How urgent the rescue chain's medic call is when sent (owner 2026-12-11 / 2026-12-27): immediate for
   // 60 minutes or more, and for a sorted casualty with no usable time at all (may already be past 60);
-  // a lower limit under 60 and an unsorted casualty stay high. The dead are treated last (owner
-  // 2026-12-25), so a missing time does not raise their call.
+  // a lower limit under 60 and an unsorted casualty stay high. The dead need no medic at the
+  // extraction (owner 2026-12-27), so no call is sent for them; the option only stays as a guard.
   function extractionMedicCallUrgency(requirement, { trappedMinutes = null, deceased = false } = {}) {
     if (requirement === "medic_present") return "immediate";
     return requirement === "medic_check_unknown_time" && !Number.isFinite(trappedMinutes) && !deceased ? "immediate" : "high";
@@ -852,7 +873,7 @@
   // escalated: the call's own reason does not already say long entrapment (show "הוסלם").
   // Only an open call for a casualty still trapped (or with no access). Not for a casualty confirmed
   // dead (black / deceased): the dead are treated last, after all the living, even days later
-  // (owner 2026-12-25); the call stays as sent, nothing is hidden.
+  // (owner 2026-12-25) and need no medic at the extraction (owner 2026-12-27; extractionCallNotNeeded).
   // Also (owner 2026-12-27): a "high" call whose casualty was sorted after it was sent, with no usable
   // entrapment time (state.noUsableTime), shows as immediate, as a new call would be sent
   // (extractionMedicCallUrgency). cause "sorted_no_time" tells it apart: a medic's check, not 60+.
@@ -1047,6 +1068,8 @@
     bleedingChecksConflict,
     afterConversionStatus,
     marchSeenFrom,
+    BLACK_REVERSAL_REASONS,
+    blackReversalAllowed,
     rescueExtractionRequirement,
     extractionMedicCallUrgency,
     extractionMedicCallEscalation,
