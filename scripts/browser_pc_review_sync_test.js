@@ -556,4 +556,5 @@ async function checkFile(browser, file) {
   } finally {
     await browser.close();
   }
-})().catch((e) => { console.error(e.message || e); process.exit(1); });
+// The stack, not only the message: a page.evaluate error otherwise does not say which step failed.
+})().catch((e) => { console.error(e.stack || e); process.exit(1); });
