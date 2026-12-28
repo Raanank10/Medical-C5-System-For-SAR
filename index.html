@@ -1075,7 +1075,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99121</div>
+      <div class="demo-kicker">Demo V2.99122</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1173,7 +1173,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99121</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99122</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1183,7 +1183,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99121</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99122</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -4021,7 +4021,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.121';
+const APP_VERSION = '2.99.122';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -7261,14 +7261,16 @@ function highlightTourTarget(el){
 // Sample data for the tour: platoon A, every panel the steps point at has something in it. No
 // tourniquet is near the 45-minute notice (25 minutes, and the tour ends itself well before 20 more),
 // so the sandbox itself raises no alarm or vibration.
+// Every sample carries a vitals record, empty when not measured, as real casualties do: openPatient()
+// reads its fields before goTo() answers a tap with "finish the tour first" (V2.99.122).
 function seedTourSandboxData(group='medical'){
   const now=Date.now();
   const base={events:[], location:'בניין הדגמה', locDetail:'קומה 2', patientStatus:'in_treatment', siteId:'SITE_A', assignedPlatoonId:'PLT-A', trapStatus:'not_trapped', assignedMedicId:'USR-COHEN'};
   patients.push(
     {...base, id:'tour-r1', visualId:'P001', triage:'red', injury:'קטיעה', vitals:{pulse:122,spo2:93,rr:26,avpu:'V'}, lastVitalsAt:now-6*60000,
-      tourniquet:{appliedAt:now-25*60000, limb:'רגל ימין'}, tourniquets:[{id:'TQ-D1', limb:'rl', appliedAt:now-25*60000, status:'active'}]},
+      tourniquet:{appliedAt:now-25*60000, limb:'רגל ימין'}, tourniquets:[{id:'TQ-D1', limb:'right_leg', appliedAt:now-25*60000, status:'active'}]},
     {...base, id:'tour-r2', visualId:'P002', triage:'red', injury:'חזה', vitals:{pulse:116,spo2:94,rr:28,avpu:'A'}, trapStatus:'trapped', lastVitalsAt:now-8*60000, assignedMedicId:'USR-LEVI'},
-    {...base, id:'tour-y1', visualId:'P003', triage:'yellow', injury:'אגן', vitals:null, needsFullAssessment:true, assessmentDebt:['missing_vitals'], flowMode:'quick', lastVitalsAt:null},
+    {...base, id:'tour-y1', visualId:'P003', triage:'yellow', injury:'אגן', vitals:{...VITALS_NOT_ON_DEVICE}, needsFullAssessment:true, assessmentDebt:['missing_vitals'], flowMode:'quick', lastVitalsAt:null},
     {...base, id:'tour-g1', visualId:'P004', triage:'green', injury:'חתכים', vitals:{pulse:84,spo2:99,rr:16,avpu:'A'}, lastVitalsAt:now-5*60000, assignedMedicId:'USR-LEVI'},
     {...base, id:'tour-b1', visualId:'P005', triage:'yellow', injury:'כוויות', vitals:{pulse:98,spo2:97,rr:18,avpu:'A'}, lastVitalsAt:now-9*60000, siteId:'SITE_B', assignedPlatoonId:'PLT-B', assignedMedicId:null}
   );
@@ -7291,9 +7293,9 @@ function seedRescueTourSandboxData(){
   a.buildingStatus='unstable';
   const base={events:[], location:'בניין הדגמה', locDetail:'קומה 1', siteId:'SITE_A', assignedPlatoonId:'PLT-A', createdAt:new Date(now-25*60000).toISOString()};
   patients.push(
-    {...base, id:'tour-p1', visualId:'P006', triage:'pending', patientStatus:'identified', trapStatus:'trapped', temporaryDescription:'גבר, חולצה כחולה', vitals:null, needsFullAssessment:true, flowMode:'quick'},
-    {...base, id:'tour-e1', visualId:'P007', triage:'yellow', patientStatus:'evacuating', evacPointArrivedAt:now-4*60000, trapStatus:'not_trapped', everTrapped:true, temporaryDescription:'אישה, מעיל כהה'},
-    {...base, id:'tour-e2', visualId:'P008', triage:'green', patientStatus:'handed_over', trapStatus:'not_trapped', temporaryDescription:'נער, כובע'}
+    {...base, id:'tour-p1', visualId:'P006', triage:'pending', patientStatus:'identified', trapStatus:'trapped', temporaryDescription:'גבר, חולצה כחולה', vitals:{...VITALS_NOT_ON_DEVICE}, needsFullAssessment:true, flowMode:'quick'},
+    {...base, id:'tour-e1', visualId:'P007', triage:'yellow', patientStatus:'evacuating', evacPointArrivedAt:now-4*60000, vitals:{...VITALS_NOT_ON_DEVICE}, trapStatus:'not_trapped', everTrapped:true, temporaryDescription:'אישה, מעיל כהה'},
+    {...base, id:'tour-e2', visualId:'P008', triage:'green', patientStatus:'handed_over', vitals:{...VITALS_NOT_ON_DEVICE}, trapStatus:'not_trapped', temporaryDescription:'נער, כובע'}
   );
   const line=(p, stage, minAgo)=>({key:`SITE_A:${p.id}:${stage}:tour`, at:now-minAgo*60000, where:'SITE_A', incidentName:siteShortName('SITE_A'),
     patientId:p.id, visualId:p.visualId, identity:rescueIdentityLine(p), stage, text:RCC_STAGE_MESSAGES[stage]});
