@@ -416,7 +416,7 @@ Tourniquet follow-ups (`database/056`-`058`, V2.99.42, WP-2b). `TOURNIQUET_LIMB_
 
 `medical_resource_requests` is readable (decision D3) by pc/cc/chamal/physician/admin with access to the incident, and by whoever made the request; it has no write policy.
 
-Every branch above except the black-triage fast path refuses to run once a patient is already in a terminal status (`deceased`, `handed_over`, `closed`, `self_evacuated`) - a stray or replayed event cannot reopen or overwrite a closed patient record. Exception (`database/041`): a winning red / yellow / green `PATIENT_TRIAGE_UPDATED` over a black restores the status from before it; after a physician's confirmation only from a physician or admin (`database/047`). An undo in the app sends `black_reversed: true` and `reason` (`signs_of_life` / `wrong_patient` / `reassessed` / `medic_sweep_cancel`).
+Every branch above except the black-triage fast path refuses to run once a patient is already in a terminal status (`deceased`, `handed_over`, `closed`, `self_evacuated`) - a stray or replayed event cannot reopen or overwrite a closed patient record. Exception (`database/041`): a winning red / yellow / green `PATIENT_TRIAGE_UPDATED` over a black restores the status from before it; after a physician's confirmation only from a physician or admin (`database/047`). An undo in the app sends `black_reversed: true` and `reason` (`signs_of_life` / `wrong_patient` / `medic_sweep_cancel`; V2.99.121 phones may also send `reassessed`).
 
 ---
 
