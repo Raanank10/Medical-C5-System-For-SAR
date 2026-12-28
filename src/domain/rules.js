@@ -140,6 +140,44 @@
     return { cls: "ok", minutes: Math.floor(age / 60000), remainingMinutes };
   }
 
+  // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
+  // 2026-12-28: "low" below the first, "high" above the second. Display only: MSTART never uses pulse.
+  function pulseLimits(patient) {
+    return isPediatricPatient(patient) ? { low: 70, high: 140 } : { low: 60, high: 100 };
+  }
+
+  // How one vital moved (patient screen, owner 2026-12-28): from the start of the current rise or
+  // fall to the last counted reading, so a slow climb adds up (104, 114, 122 = +18) and an older
+  // rise never hides a fall that came after it. A step back of one count (one missed beat in 15 s is
+  // 4/min, one missed breath in 30 s is 2/min, 1% SpO2) does not end the run: 104, 114, 113, 122 is
+  // still +18. Display only: it raises no alert and has no clinical limit. Null when fewer than two
+  // readings were counted, or when the last one is not the value on the screen.
+  const TREND_COUNT_STEP = { pulse: 4, rr: 2, spo2: 1 };
+  function vitalTrend(history, key, shownValue) {
+    const points = (Array.isArray(history) ? history : [])
+      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h[key]))
+      .map((h) => ({ t: h.t, v: h[key] }))
+      .sort((a, b) => a.t - b.t);
+    const last = points[points.length - 1];
+    if (points.length < 2 || last.v !== shownValue) return null;
+    const step = TREND_COUNT_STEP[key] || 0;
+    let direction = 0;
+    let start = points[0];
+    for (let i = points.length - 2; i >= 0; i -= 1) {
+      const point = points[i];
+      if (!direction) {
+        if (Math.abs(last.v - point.v) <= step) continue;
+        direction = Math.sign(last.v - point.v);
+        start = point;
+      } else if ((point.v - start.v) * direction > step) {
+        break;
+      } else if ((start.v - point.v) * direction > 0) {
+        start = point;
+      }
+    }
+    return { from: start.v, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+  }
+
   function elapsedMinutes(timestamp, nowMs = Date.now()) {
     const parsed = typeof timestamp === "string" ? Date.parse(timestamp) : timestamp;
     return Number.isFinite(parsed) ? Math.max(0, Math.floor((nowMs - parsed) / 60000)) : 0;
@@ -1019,6 +1057,7 @@
     computeMstartTriage,
     detectDeterioration,
     rrRiseFloor,
+    rrOutOfMstartBand,
     elapsedMinutes,
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,
@@ -1097,5 +1136,7 @@
     vitalsAgeMs,
     vitalsIntervalMsFor,
     vitalsTimer,
+    vitalTrend,
+    pulseLimits,
   };
 });

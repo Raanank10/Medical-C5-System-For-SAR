@@ -1075,7 +1075,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99121</div>
+      <div class="demo-kicker">Demo V2.99123</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1173,7 +1173,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99121</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99123</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1183,7 +1183,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99121</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99123</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3006,6 +3006,44 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return { cls: "ok", minutes: Math.floor(age / 60000), remainingMinutes };
   }
 
+  // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
+  // 2026-12-28: "low" below the first, "high" above the second. Display only: MSTART never uses pulse.
+  function pulseLimits(patient) {
+    return isPediatricPatient(patient) ? { low: 70, high: 140 } : { low: 60, high: 100 };
+  }
+
+  // How one vital moved (patient screen, owner 2026-12-28): from the start of the current rise or
+  // fall to the last counted reading, so a slow climb adds up (104, 114, 122 = +18) and an older
+  // rise never hides a fall that came after it. A step back of one count (one missed beat in 15 s is
+  // 4/min, one missed breath in 30 s is 2/min, 1% SpO2) does not end the run: 104, 114, 113, 122 is
+  // still +18. Display only: it raises no alert and has no clinical limit. Null when fewer than two
+  // readings were counted, or when the last one is not the value on the screen.
+  const TREND_COUNT_STEP = { pulse: 4, rr: 2, spo2: 1 };
+  function vitalTrend(history, key, shownValue) {
+    const points = (Array.isArray(history) ? history : [])
+      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h[key]))
+      .map((h) => ({ t: h.t, v: h[key] }))
+      .sort((a, b) => a.t - b.t);
+    const last = points[points.length - 1];
+    if (points.length < 2 || last.v !== shownValue) return null;
+    const step = TREND_COUNT_STEP[key] || 0;
+    let direction = 0;
+    let start = points[0];
+    for (let i = points.length - 2; i >= 0; i -= 1) {
+      const point = points[i];
+      if (!direction) {
+        if (Math.abs(last.v - point.v) <= step) continue;
+        direction = Math.sign(last.v - point.v);
+        start = point;
+      } else if ((point.v - start.v) * direction > step) {
+        break;
+      } else if ((start.v - point.v) * direction > 0) {
+        start = point;
+      }
+    }
+    return { from: start.v, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+  }
+
   function elapsedMinutes(timestamp, nowMs = Date.now()) {
     const parsed = typeof timestamp === "string" ? Date.parse(timestamp) : timestamp;
     return Number.isFinite(parsed) ? Math.max(0, Math.floor((nowMs - parsed) / 60000)) : 0;
@@ -3885,6 +3923,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     computeMstartTriage,
     detectDeterioration,
     rrRiseFloor,
+    rrOutOfMstartBand,
     elapsedMinutes,
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,
@@ -3963,6 +4002,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     vitalsAgeMs,
     vitalsIntervalMsFor,
     vitalsTimer,
+    vitalTrend,
+    pulseLimits,
   };
 });
 </script>
@@ -4021,7 +4062,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.121';
+const APP_VERSION = '2.99.123';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -13064,7 +13105,7 @@ function openTourniquetAlert(patientId, tqId){
   renderTourniquetTimeAlert();
   if(p) openPatient(p.id);
 }
-setInterval(()=>{ renderAlerts(); renderDashboard(); checkTourniquetTimeAlerts(); checkPcReviewAlerts(); checkTransitIssues(); checkEvacPointMedic(); updateDemoStatus(); renderMedicExtractionBanner(); checkExtractionEscalations(); },30000);
+setInterval(()=>{ renderAlerts(); renderDashboard(); if(activeScreenId()==='patient') refreshPatientVitalsBlock(); checkTourniquetTimeAlerts(); checkPcReviewAlerts(); checkTransitIssues(); checkEvacPointMedic(); updateDemoStatus(); renderMedicExtractionBanner(); checkExtractionEscalations(); },30000);
 
 // LEGACY_FULL_ASSESSMENT_DO_NOT_DELETE_WITHOUT_TESTS
 // ── Fix 7: block new patient if no site open ──────────────
@@ -13943,40 +13984,110 @@ async function savePatientIdentity(id){
   toast('פרטי זיהוי נשמרו');
   openPatient(id);
 }
-function openPatient(id){
-  const p=patients.find(x=>x.id===id); if(!p) return;
-  // The title shows the patient number; the internal id stays on the element for code that
-  // needs to know which patient is open (rerenderAfterTourniquetFix).
-  const pidEl=document.getElementById('detail-pid');
-  pidEl.textContent=p.visualId||p.id;
-  pidEl.dataset.patientId=p.id;
-  const sCol=s=>!s?'var(--muted)':s<94?'var(--red)':s<97?'var(--yellow)':'var(--green)';
+// The vital signs on the patient screen (owner 2026-12-28): each tile has the value, a word beside
+// the colour, how it moved, and for pulse and SpO₂ a range bar (the old dial made flat: same scale
+// and zones, a solid mark for now and a hollow one for where the current rise or fall began).
+function renderPatientVitals(p){
+  const v=p.vitals||{};
+  const R='var(--red)', Y='var(--yellow)', G='var(--green)', M='var(--muted)', T='var(--text)';
+  const {low:pLow,high:pHigh}=C5Rules.pulseLimits(p); // clinically verified by the owner 2026-12-28
+  const pulseZones=[{from:40,to:pLow,color:Y},{from:pLow,to:pHigh,color:G},{from:pHigh,to:180,color:R}];
+  const spo2Zones=[{from:80,to:94,color:R},{from:94,to:97,color:Y},{from:97,to:100,color:G}];
   // Mirrors the lowBP/weakBP/hasPerfusion categories inside computeMstartTriage
   // (src/domain/rules.js) - display-only reuse of the same triage-relevant grouping,
   // not a new clinical judgment. Keep in sync if those categories ever change.
   const bpCol=bp=>{
-    if(['absent','carotid','carotid_strong','carotid_weak'].includes(bp)) return 'var(--red)';
-    if(['weak','radial_weak'].includes(bp)) return 'var(--yellow)';
-    if(['radial','radial_strong'].includes(bp)) return 'var(--green)';
-    return 'var(--muted)';
+    if(['absent','carotid','carotid_strong','carotid_weak'].includes(bp)) return R;
+    if(['weak','radial_weak'].includes(bp)) return Y;
+    if(['radial','radial_strong'].includes(bp)) return G;
+    return M;
   };
-  // Unlike SpO2/BP above, pulse has no existing threshold anywhere in this codebase -
-  // computeMstartTriage (src/domain/rules.js) never uses pulse. These are commonly-cited
-  // prehospital reference ranges (adult resting HR ~60-100 bpm; simplified pediatric
-  // ~70-140 bpm for the <8yo band C5Rules.isPediatricPatient already uses elsewhere in this
-  // app), not sourced from a specific validated protocol in this repo. NEW clinical judgment -
-  // flag for real clinical review before relying on this coloring in the field.
-  const pulsePediatric=C5Rules.isPediatricPatient(p);
-  const pulseZones=pulsePediatric
-    ? [{from:40,to:70,color:'var(--yellow)'},{from:70,to:140,color:'var(--green)'},{from:140,to:180,color:'var(--red)'}]
-    : [{from:40,to:60,color:'var(--yellow)'},{from:60,to:100,color:'var(--green)'},{from:100,to:180,color:'var(--red)'}];
-  const pulseCol=v=>{
-    if(v==null) return 'var(--muted)';
-    return pulsePediatric ? (v<70?'var(--yellow)':v>140?'var(--red)':'var(--green)') : (v<60?'var(--yellow)':v>100?'var(--red)':'var(--green)');
+  const spo2=v.spo2||null;
+  const status={
+    pulse:v.pulse==null?null:v.pulse<pLow?['נמוך',Y]:v.pulse>pHigh?['גבוה',R]:['תקין',G],
+    spo2:spo2==null?null:spo2<94?['נמוך',R]:spo2<97?['גבולי',Y]:['תקין',G],
+    // Breathing is red only where MSTART is red (also a quick range button, which triage uses);
+    // inside the band no word, it is not called normal.
+    rr:v.rr===0?['לא נושם',R]:C5Rules.rrOutOfMstartBand(v.rr??RR_RANGE_FOR_TRIAGE[v.rr_range],p)?['חריג',R]:null,
+    avpu:{A:['ער',G],V:['מגיב לקול',Y],P:['מגיב לכאב',Y],U:['לא מגיב',R]}[v.avpu]||null,
+    bp_estimate:v.bp_estimate?['',bpCol(v.bp_estimate)]:null
   };
+  // A good reading that is overdue is not good news: grey and "היה", never green. Also a single
+  // vital kept from an older check while the others were measured again.
+  const overdue=C5Rules.vitalsTimer(p)?.cls==='overdue';
+  const old=k=>overdue || (p.vitalsObserved?.[k]?.at>0 && Date.now()-p.vitalsObserved[k].at>=C5Rules.vitalsIntervalMsFor(p.triage));
+  // The flags belong to a check saved on this phone; newer values from another phone are not marked by them.
+  const flags=p.deterioration||[], critical=p.criticalVitals||null;
+  const FLAG_WORD={pulse:'דופק',spo2:'SpO₂',rr:'נשימות',avpu:'AVPU', bp_estimate:'לחץ דם'};
+  const flagged=k=>!p.vitalsFrom && !!(critical?.[k] || flags.some(f=>f.includes(FLAG_WORD[k]) || (k==='rr' && v.rr===0 && f.includes('לא נושם'))));
+  const black=triageKey(p.triage)==='black';
+  Object.keys(status).forEach(k=>{
+    if(status[k]?.[1]!==G) return;
+    if(black) status[k]=['',M]; // a deceased casualty's readings are never called good
+    else if(old(k)) status[k]=[status[k][0]?`היה ${status[k][0]}`:'',M];
+    else if(flagged(k) && k!=='avpu') status[k]=['',T]; // inside the limits, but it just fell or jumped
+  });
+  // A vital that was not measured in the last check says how old it is, whatever its colour.
+  const kept=k=>{
+    const at=p.vitalsObserved?.[k]?.at;
+    return at>0 && p.lastVitalsAt-at>=60000 && v[k]!=null ? `<div class="vital-kept" style="font-size:12px;font-weight:700;color:${M};margin-top:4px">נמדד לפני ${Math.floor((Date.now()-at)/60000)} דק׳</div>` : '';
+  };
+  const trends={pulse:C5Rules.vitalTrend(p.vitalsHistory,'pulse',v.pulse), spo2:C5Rules.vitalTrend(p.vitalsHistory,'spo2',spo2), rr:C5Rules.vitalTrend(p.vitalsHistory,'rr',v.rr)};
+  const same=`<span style="color:${M}">ללא שינוי</span>`;
+  const trendText=k=>{
+    if(k==='avpu'){
+      const seen=(p.vitalsHistory||[]).filter(h=>h.avpu).sort((a,b)=>a.t-b.t).slice(-2);
+      if(seen.length<2 || seen[1].avpu!==v.avpu) return '';
+      return seen[0].avpu===v.avpu ? same : `<span style="color:${flagged(k)?R:T}">היה <bdi>${escAttr(seen[0].avpu)}</bdi></span>`;
+    }
+    const t=trends[k];
+    if(!t) return '';
+    if(!t.delta) return same;
+    return `<span style="color:${flagged(k)?R:T}"><bdi dir="ltr">${t.delta>0?'↑ +':'↓ −'}${Math.abs(t.delta)}</bdi> ${t.minutes?`ב־${t.minutes} דק׳`:'בפחות מדקה'}</span>`;
+  };
+  const sparkline=(t,color)=>{
+    const pts=(t?.points||[]).slice(-6);
+    if(pts.length<2) return '';
+    const W=80, H=28, vals=pts.map(x=>x.v), lo=Math.min(...vals), hi=Math.max(...vals), t0=pts[0].t, span=(pts[pts.length-1].t-t0)||1;
+    const xy=pts.map(x=>[5+(x.t-t0)/span*(W-10), hi===lo ? H/2 : H-5-(x.v-lo)/(hi-lo)*(H-10)]);
+    const end=xy[xy.length-1];
+    return `<svg class="vital-spark" aria-hidden="true" viewBox="0 0 ${W} ${H}" style="direction:ltr;flex:1 1 0;min-width:0;max-width:${W}px;height:${H}px"><polyline points="${xy.map(x=>x.map(n=>n.toFixed(1)).join()).join(' ')}" fill="none" stroke="${M}" stroke-width="2"/><circle cx="${end[0]}" cy="${end[1]}" r="4" fill="${color}"/></svg>`;
+  };
+  const rangeBar=(value,min,max,zones,trend,color,k)=>{
+    if(value==null) return '';
+    const pct=n=>Math.max(0,Math.min(100,(n-min)/(max-min)*100)).toFixed(1);
+    const from=trend?.delta && Math.abs(pct(trend.from)-pct(value))>=9 ? `<i data-range-from="${trend.from}" style="position:absolute;left:${pct(trend.from)}%;top:7px;width:10px;height:10px;margin:-5px 0 0 -5px;box-sizing:border-box;border-radius:50%;border:2px solid ${T};background:var(--surface2)"></i>` : '';
+    return `<div class="vital-range" dir="ltr" role="img" aria-label="סולם ${min} עד ${max}, עכשיו ${value}" style="position:relative;height:26px;margin:8px 7px 0">
+      <div style="position:absolute;left:0;right:0;top:4px;height:6px;border-radius:3px;overflow:hidden;display:flex;opacity:${old(k)?'.45':'1'}">${zones.map(z=>`<i style="width:${((z.to-z.from)/(max-min)*100).toFixed(2)}%;background:${z.color}"></i>`).join('')}</div>
+      ${from}<i data-range-now="${value}" style="position:absolute;left:${pct(value)}%;top:7px;width:14px;height:14px;margin:-7px 0 0 -7px;box-sizing:border-box;border-radius:50%;border:2px solid var(--bg);background:${color===M?M:T}"></i>
+      ${zones.slice(1).map(z=>`<span style="position:absolute;left:${pct(z.from)}%;top:14px;transform:translateX(-50%);font-size:11px;line-height:12px;color:${M};font-family:var(--mono)">${z.from}</span>`).join('')}
+    </div>`;
+  };
+  const tile=(k,label,shown,measured,size,extra='')=>{
+    const color=status[k]?.[1]||(measured?T:M), word=status[k]?.[0]||'', trend=trendText(k);
+    return `<div class="vital-tile" data-vital="${k}" style="background:var(--surface2);border-radius:12px;padding:8px 10px;min-width:0${flagged(k)?`;box-shadow:inset 0 0 0 2px ${R}`:''}">
+      <div style="display:flex;justify-content:space-between;gap:6px;font-size:13px;margin-bottom:4px"><span style="color:${M}">${label}</span>${word?`<b class="vital-word" style="color:${color}">${word}</b>`:''}</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">${measured
+        ? `<span class="vital-value" dir="ltr" style="font-family:var(--mono);font-size:${size}px;font-weight:800;line-height:1;color:${color}">${shown}</span>${size>30?sparkline(trends[k],color):''}`
+        : `<span class="vital-value" style="font-size:16px;font-weight:700;line-height:1.25;color:${color}">${shown}</span>`}</div>
+      ${extra}${trend?`<div class="vital-trend" style="font-size:13px;font-weight:700;margin-top:4px">${trend}</div>`:''}${kept(k)}</div>`;
+  };
+  const rrCounted=v.rr===0 || (v.rr!=null && vitalObserved(p,'rr'));
+  const flagLines=[critical?.text ? escAttr(critical.text) : '', flags.length ? `⚠ הידרדרות: ${flags.map(f=>`<bdi>${f}</bdi>`).join(' · ')}` : ''].filter(Boolean);
+  const flagBox=flagLines.length?`<div class="vital-flags" style="background:rgba(230,57,70,0.14);border:1px solid ${R};border-radius:10px;padding:8px 11px;margin-bottom:8px;font-weight:800;font-size:15px;line-height:1.4;color:${R}">${p.vitalsFrom?'<div style="font-size:12px">מבדיקה קודמת במכשיר זה:</div>':''}${flagLines.map(l=>`<div>${l}</div>`).join('')}</div>`:'';
+  return `${flagBox}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+      ${tile('pulse','דופק'+vitalSourceTag(p,'pulse'),v.pulse??pulseDisplay(p),v.pulse!=null,38,rangeBar(v.pulse,40,180,pulseZones,trends.pulse,status.pulse?.[1],'pulse'))}
+      ${tile('spo2','SpO₂'+vitalSourceTag(p,'spo2'),spo2?`${spo2}%`:v.spo2_unavailable?'אין מד סטורציה':'לא נמדד',!!spo2,38,rangeBar(spo2,80,100,spo2Zones,trends.spo2,status.spo2?.[1],'spo2'))}
+      ${tile('rr','נשימות / דקה'+(rrCounted?vitalSourceTag(p,'rr'):''),rrCounted?v.rr:rrDisplay(p),rrCounted,30)}
+      ${tile('avpu','AVPU'+vitalSourceTag(p,'avpu'),v.avpu||'לא נמדד',!!v.avpu,30)}
+    </div>
+    <div class="vital-tile" data-vital="bp_estimate" style="background:var(--surface2);border-radius:12px;padding:9px 11px;margin-bottom:8px${flagged('bp_estimate')?`;box-shadow:inset 0 0 0 2px ${R}`:''}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:13px;color:${M}">לחץ דם${vitalSourceTag(p,'bp_estimate')}</span><b class="vital-value" style="font-size:15px;color:${status.bp_estimate?.[1]||M}">${v.bp_estimate&&!black&&old('bp_estimate')?'היה: ':''}${BP_LABELS[v.bp_estimate]||'לא נמדד'}</b></div>${kept('bp_estimate')}</div>`;
+}
+// How old the vitals are, the tourniquet clock and the vital signs: drawn again while the screen is
+// open (refreshPatientVitalsBlock), so a value never stays "תקין" after it became overdue.
+function patientHeroVitalsHtml(p){
   const tq=tourniquetTimerLabel(p);
-  // Hero card (V2.99.63): vitals first, framed in the triage color, with how old they are.
-  const heroColor={red:'var(--red)',yellow:'var(--yellow)',green:'var(--green)',black:'var(--black)'}[triageKey(p.triage)]||'var(--muted)';
   const vt=C5Rules.vitalsTimer(p);
   const vAgeMin=Math.floor((vitalsAgeMs(p)||0)/60000);
   const hasVitals=p.vitals && (p.vitals.pulse!=null || p.vitals.spo2!=null || p.vitals.rr!=null || p.vitals.avpu || p.vitals.bp_estimate);
@@ -13985,35 +14096,37 @@ function openPatient(id){
     : vt ? `נמדדו לפני ${vt.minutes} דק׳ · הבא בעוד ${vt.remainingMinutes} דק׳`
     : p.lastVitalsAt ? `נמדדו לפני ${vAgeMin} דק׳` : 'מועד המדידה לא ידוע';
   const vitalsAgeColor=!hasVitals||vt?.cls==='overdue' ? 'var(--red)' : vt?.cls==='warn' ? 'var(--yellow)' : 'var(--muted)';
+  return `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+        <span class="patient-hero-vitals-age" style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:20px;border:1px solid ${vitalsAgeColor};color:${vitalsAgeColor}">${vitalsAgeText}</span>
+        ${tq?`<span class="tq-timer ${tq.cls}">${tq.label}</span>`:''}
+      </div>
+      ${remoteVitalsSourceLine(p)}
+      ${renderPatientVitals(p)}`;
+}
+function openPatient(id){
+  const p=patients.find(x=>x.id===id); if(!p) return;
+  // The title shows the patient number; the internal id stays on the element for code that
+  // needs to know which patient is open (rerenderAfterTourniquetFix).
+  const pidEl=document.getElementById('detail-pid');
+  pidEl.textContent=p.visualId||p.id;
+  pidEl.dataset.patientId=p.id;
+  // Hero card (V2.99.63): vitals first, framed in the triage color, with how old they are.
+  const heroColor={red:'var(--red)',yellow:'var(--yellow)',green:'var(--green)',black:'var(--black)'}[triageKey(p.triage)]||'var(--muted)';
   document.getElementById('detail-body').innerHTML=`
     ${patientSyncRejectionBanner(p)}
     ${alertAcknowledgmentLine(p)}
     <div class="summary-card patient-hero" style="border:2px ${triageKey(p.triage)==='pending'?'dashed':'solid'} ${heroColor};border-top-width:8px;padding:14px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${triagePill(p.triage)}<span style="font-weight:700;font-size:14px">${patientStatusLabel(p)}</span><span style="font-size:12px;color:var(--muted)">${AGE_BAND_LABELS[ageBandOf(p)]}</span>${isAtEvacPoint(p)?`<span class="evac-arrival-row" style="font-size:12px;color:var(--muted)">הגעה לנאפ״ל: ${new Date(p.evacPointArrivedAt).toTimeString().slice(0,5)}${EVAC_POINT_ROLE_NAMES[p.evacPointArrivedRole]?` · ${EVAC_POINT_ROLE_NAMES[p.evacPointArrivedRole]}`:''}</span>`:''}</div>
-        <button onclick="openQuickVitals('${p.id}')" style="background:var(--accent);border:none;color:white;border-radius:20px;padding:10px 16px;font-size:13px;font-weight:700;cursor:pointer;min-height:44px">עדכן מדדים</button>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-        <span class="patient-hero-vitals-age" style="font-size:12px;font-weight:700;padding:5px 10px;border-radius:20px;border:1px solid ${vitalsAgeColor};color:${vitalsAgeColor}">${vitalsAgeText}</span>
-        ${tq?`<span class="tq-timer ${tq.cls}">${tq.label}</span>`:''}
-      </div>
-      ${remoteVitalsSourceLine(p)}
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-        <div style="background:var(--surface2);border-radius:12px;padding:6px 8px 10px">${renderGaugeArc({value:p.vitals.pulse,min:40,max:180,needleColor:pulseCol(p.vitals.pulse),zones:pulseZones,label:'דופק bpm',size:130,valueSize:34,valueColor:pulseCol(p.vitals.pulse)})}</div>
-        <div style="background:var(--surface2);border-radius:12px;padding:6px 8px 10px">${renderGaugeArc({value:p.vitals.spo2||null,min:80,max:100,valueLabel:p.vitals.spo2?`${p.vitals.spo2}%`:null,needleColor:sCol(p.vitals.spo2),zones:[{from:80,to:94,color:'var(--red)'},{from:94,to:97,color:'var(--yellow)'},{from:97,to:100,color:'var(--green)'}],label:'SpO₂',size:130,valueSize:34,valueColor:sCol(p.vitals.spo2)})}</div>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:8px;margin-bottom:10px">
-        <div style="background:var(--surface2);border-radius:12px;padding:10px 6px;text-align:center"><div style="font-family:var(--mono);font-size:${vitalObserved(p,'rr')||p.vitals.rr===0?'30px':'15px'};font-weight:800;line-height:1.1;color:#f4a261">${rrDisplay(p)}</div><div style="font-size:11px;color:var(--muted)">נשימות / דקה</div></div>
-        <div style="background:var(--surface2);border-radius:12px;padding:10px 6px;text-align:center;display:flex;flex-direction:column;justify-content:center"><div style="font-family:var(--mono);font-size:15px;font-weight:800;line-height:1.3;color:${bpCol(p.vitals.bp_estimate)}">${BP_LABELS[p.vitals.bp_estimate]||'—'}</div><div style="font-size:11px;color:var(--muted)">לחץ דם${vitalSourceTag(p,'bp_estimate')}</div></div>
-        <div style="background:var(--surface2);border-radius:12px;padding:10px 6px;text-align:center"><div style="font-family:var(--mono);font-size:30px;font-weight:800;line-height:1.1;color:${p.vitals.avpu==='A'?'var(--green)':p.vitals.avpu==='U'?'var(--red)':'var(--yellow)'}">${p.vitals.avpu||'—'}</div><div style="font-size:11px;color:var(--muted)">AVPU${vitalSourceTag(p,'avpu')}</div></div>
-      </div>
-      ${p.deterioration&&p.deterioration.length?`<div style="background:rgba(230,57,70,0.1);border:1px solid var(--red);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:700;font-size:12px;color:var(--red);margin-bottom:3px">⚠ הידרדרות זוהתה</div><div style="font-size:12px">${p.deterioration.join(' · ')}</div></div>`:''}
+      <div id="detail-vitals">${patientHeroVitalsHtml(p)}</div>
       ${renderPriorityRecommendationCard(p)}${renderRedDeteriorationPrompt(p)}${renderYellowTrendPrompt(p)}${renderPcReviewStatusCard(p)}
     </div>
     <div id="detail-bleeding">${conversionCheckHtml(p)}${patientTourniquetFixHtml(p)}</div>
     <div class="summary-card">
       <div style="font-weight:700;font-size:14px;margin-bottom:12px">מגמת מדדים</div>
-      ${buildTrendChart(p.vitalsHistory, p)}
+      <div id="detail-trend">${buildTrendChart(p.vitalsHistory, p)}</div>
     </div>
     ${ageBandOf(p)==='elderly'?`<div class="summary-card" style="border-color:var(--orange);background:rgba(255,107,53,0.08)"><div style="font-weight:700;font-size:12px;color:var(--orange)">⚠ קשיש</div><div style="font-size:12px;margin-top:3px">מדדים תקינים לא שוללים הלם — פרפוזיה עלולה להיפגע ללא עלייה בדופק (חוסמי בטא, שינויים אוטונומיים). אל תסתמך על דופק/לחץ דם תקינים לבד.</div></div>`:''}
     <div class="summary-card">
@@ -14715,10 +14828,10 @@ function buildTrendChart(history, patient){
   const fmt=t=>{const d=new Date(t);return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');};
   if(history.length<2) return `<div style="color:var(--muted);font-size:12px;text-align:center;padding:8px 0">נדרשות לפחות 2 מדידות לגרף</div>${buildVitalsTable(history)}`;
 
-  const W=300, H=80, PT=8, PB=18, PL=32, PR=8;
+  const W=300, H=80, PT=8, PB=18, PL=32, PR=24;
   const IW=W-PL-PR, IH=H-PT-PB;
   const tMin=history[0].t, tRange=(history[history.length-1].t-tMin)||1;
-  const tx=t=>PL+((t-tMin)/tRange)*IW;
+  const tx=t=>PL+8+((t-tMin)/tRange)*(IW-14); // first and last points clear of the labels
 
   function miniChart(label, color, values, yMin, yMax, refLine, refLabel){
     const pad=(yMax-yMin)*0.08||1;
@@ -14732,13 +14845,13 @@ function buildTrendChart(history, patient){
     <div style="margin-bottom:12px">
       <div style="font-family:var(--mono);font-size:11px;color:${color};font-weight:700;margin-bottom:4px">${label}</div>
       <div style="background:var(--surface2);border-radius:8px;padding:4px 4px 2px 2px">
-        <svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block;height:${H}px">
+        <svg width="100%" viewBox="0 0 ${W} ${H}" style="direction:ltr;display:block;height:${H}px">
           <line x1="${PL}" y1="${PT}" x2="${PL}" y2="${PT+IH}" stroke="#2a2a3a" stroke-width="1"/>
           <line x1="${PL}" y1="${PT+IH}" x2="${PL+IW}" y2="${PT+IH}" stroke="#2a2a3a" stroke-width="1"/>
           ${ticks.map(v=>`<line x1="${PL}" y1="${vy(v)}" x2="${PL+IW}" y2="${vy(v)}" stroke="#2a2a3a" stroke-width="0.8" stroke-dasharray="3,3"/>
             <text x="${PL-3}" y="${vy(v)+3}" fill="${color}" font-size="8" text-anchor="end" font-family="monospace">${v}</text>`).join('')}
           ${refY!=null?`<line x1="${PL}" y1="${refY}" x2="${PL+IW}" y2="${refY}" stroke="#e63946" stroke-width="1" stroke-dasharray="4,3" opacity="0.6"/>
-            <text x="${PL-3}" y="${refY+3}" fill="#e63946" font-size="7" text-anchor="end">${refLabel}</text>`:''}
+            <text x="${PL+IW+3}" y="${refY+3}" fill="#e63946" font-size="8" text-anchor="start">${refLabel}</text>`:''}
           <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
           ${values.map(([t,v])=>`<circle cx="${tx(t)}" cy="${vy(v)}" r="3.5" fill="${color}"/>`).join('')}
           ${xLabels}
@@ -14748,10 +14861,12 @@ function buildTrendChart(history, patient){
   }
 
   // ── Graph 1: Pulse ──────────────────────────────────────
-  const pulseVals = history.map(d=>[d.t, d.pulse]);
+  // Only counted readings: a check that skipped the pulse was drawn as a pulse of 0.
+  const pulseVals = history.filter(d=>Number.isFinite(d.pulse)).map(d=>[d.t, d.pulse]);
   const pulses = pulseVals.map(([,v])=>v);
-  const g1 = miniChart('דופק (bpm)', '#4361ee', pulseVals,
-    Math.min(...pulses), Math.max(...pulses), null, null);
+  const g1 = pulseVals.length >= 2
+    ? miniChart('דופק (bpm)', '#4361ee', pulseVals, Math.min(...pulses), Math.max(...pulses), null, null)
+    : `<div style="color:var(--muted);font-size:11px;margin-bottom:12px;font-family:var(--mono)">דופק — אין נתונים מספיקים</div>`;
 
   // ── Graph 2: SpO2 ──────────────────────────────────────
   const spo2Vals = history.filter(d=>d.spo2).map(d=>[d.t, d.spo2]);
@@ -14778,7 +14893,7 @@ function buildVitalsTable(history){
     const ac={A:'var(--green)',V:'var(--yellow)',P:'#ff6b35',U:'var(--red)'}[d.avpu]||'var(--muted)';
     return `<tr>
       <td style="font-family:var(--mono);color:var(--muted);font-size:11px;padding:6px 6px;border-bottom:1px solid var(--border)">${fmt(d.t)}</td>
-      <td style="font-family:var(--mono);font-weight:700;color:var(--accent);font-size:14px;text-align:center;padding:6px;border-bottom:1px solid var(--border)">${d.pulse}</td>
+      <td style="font-family:var(--mono);font-weight:700;color:var(--accent);font-size:14px;text-align:center;padding:6px;border-bottom:1px solid var(--border)">${d.pulse ?? '—'}</td>
       <td style="font-family:var(--mono);font-weight:700;color:#f4a261;font-size:14px;text-align:center;padding:6px;border-bottom:1px solid var(--border)">${d.rr ?? '—'}</td>
       <td style="font-family:var(--mono);font-weight:700;color:${sc};font-size:14px;text-align:center;padding:6px;border-bottom:1px solid var(--border)">${d.spo2?d.spo2+'%':'—'}</td>
       <td style="font-family:var(--mono);font-weight:700;color:${ac};font-size:14px;text-align:center;padding:6px;border-bottom:1px solid var(--border)">${d.avpu||'—'}</td>
@@ -16480,6 +16595,7 @@ async function saveModalVitals(){
   // ── High-risk critical deterioration event ───
   const timeDeltaMin = p.lastVitalsAt ? (Date.now() - p.lastVitalsAt) / 60000 : null;
   let criticalEvent = null;
+  p.criticalVitals = null; // which vital the alert is about, for the patient screen
   if(timeDeltaMin && timeDeltaMin <= 30){
     // A pulse not counted this time (null, V2.99.60) is not a drop to zero (WP-26: it raised a false
     // CRITICAL on every re-check that skipped the pulse).
@@ -16490,6 +16606,7 @@ async function saveModalVitals(){
       criticalEvent = `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
         (bpWorsened ? `, לחץ דם ${BP_LABELS[prev.bp_estimate]?.split('—')[0]}→${BP_LABELS[next.bp_estimate]?.split('—')[0]}` : '') +
         ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
+      p.criticalVitals = {text:criticalEvent, pulse:pulseDrop >= 20, bp_estimate:bpWorsened};
     }
   }
 
@@ -23027,6 +23144,13 @@ function refreshPatientBleedingBlock(){
   el.innerHTML=`${conversionCheckHtml(p)}${patientTourniquetFixHtml(p)}`;
   el.querySelectorAll('[data-tq-fix]').forEach(d=>{ if(isOpen.has(d.dataset.tqFix)) d.open=isOpen.get(d.dataset.tqFix); });
 }
+function refreshPatientVitalsBlock(){
+  const el=document.getElementById('detail-vitals'), id=document.getElementById('detail-pid')?.dataset.patientId;
+  const p=el && patients.find(x=>x.id===id); if(!p) return;
+  el.innerHTML=patientHeroVitalsHtml(p);
+  const trend=document.getElementById('detail-trend');
+  if(trend) trend.innerHTML=buildTrendChart(p.vitalsHistory, p);
+}
 function refreshActiveScreenData(){
   const screen=activeScreenId();
   if(screen==='dashboard'){ renderDashboard(); renderAlerts(); }
@@ -23036,7 +23160,7 @@ function refreshActiveScreenData(){
   else if(screen==='role-dashboard') renderRoleDashboard(activeRoleDashboard);
   else if(screen==='aar') renderAar();
   else if(screen==='kit-templates') renderKitTemplates();
-  else if(screen==='patient') refreshPatientBleedingBlock();
+  else if(screen==='patient'){ refreshPatientVitalsBlock(); refreshPatientBleedingBlock(); }
   updateDemoStatus();
   renderMedicExtractionBanner();
   renderEvacMedicBanner();
