@@ -588,20 +588,25 @@ async function checkAllIncidents(browser, viewport) {
   const r = await page.evaluate(async () => {
     const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
     const row = (id, inc, v, triage, status, extra = {}) => ({ id, incident_id: inc, visual_id: v, current_triage: triage, current_status: status, access_status: 'free', last_vitals_at: ago(2), created_at: ago(10), ...extra });
+    const B3 = '33333333-3333-4333-8333-333333333333';
     const tables = {
       patients: [
         row('a1', 'inc-a', 'P001-AA', 'red', 'identified'),
         row('a2', 'inc-a', 'P002-AA', 'unknown', 'identified'),
         row('b1', 'inc-b', 'P001-BB', 'yellow', 'stabilizing', { access_status: 'trapped' }),
         row('b2', 'inc-b', 'P002-BB', 'green', 'handed_over'),
-        row('b3', 'inc-b', 'P003-BB', 'green', 'evacuating'),
+        row(B3, 'inc-b', 'P003-BB', 'green', 'evacuating'),
         row('b4', 'inc-b', 'P004-BB', 'black', 'deceased'),
       ],
-      tourniquets: [{ id: 't1', incident_id: 'inc-b', patient_id: 'b1', limb: 'right_leg', applied_at: ago(125), is_active: true, tourniquet_status: null }],
+      tourniquets: [{ id: 't1', incident_id: 'inc-b', patient_id: 'b1', limb: 'right_leg', applied_at: ago(125), is_active: true, tourniquet_status: null, time_source: 'phone' },
+        { id: 't2', incident_id: 'inc-a', patient_id: 'a2', limb: 'left_leg', applied_at: ago(5), is_active: true, tourniquet_status: null, time_source: 'unknown' }],
       watchdog_alerts: [],
-      medical_resource_requests: [{ id: '11111111-1111-4111-8111-111111111111', incident_id: 'inc-b', request_kind: 'reinforcement', resource_type: 'one_medic', urgency: 'immediate', status: 'pending', reason_codes: [], linked_patient_ids: [], target_location: 'קומה 2', requested_at: ago(3) }],
+      medical_resource_requests: [{ id: '11111111-1111-4111-8111-111111111111', incident_id: 'inc-b', request_kind: 'reinforcement', resource_type: 'one_medic', urgency: 'immediate', status: 'pending', reason_codes: [], linked_patient_ids: [], target_location: 'קומה 2', requested_at: ago(3) },
+        { id: '22222222-2222-4222-8222-222222222222', incident_id: 'inc-b', request_kind: 'pc_review', resource_type: 'pc_review', urgency: 'high', status: 'pending', reason_codes: ['red_worsening'], linked_patient_ids: [B3], requested_by_name: 'Medic Demo', requested_at: ago(9) }],
+      events: [{ incident_id: 'inc-b', patient_id: 'b1', device_id: 'OTHER', actor_role: 'medic', local_timestamp: ago(1), payload_json: { reason: 'tourniquet_snoozed', level: 'critical', snoozed_until: ago(-4), escalated: true, by_name: 'Medic Demo' } }],
       device_presence: [
         { incident_id: 'inc-a', device_id: 'D1', last_heartbeat_at: ago(1) }, { incident_id: 'inc-a', device_id: 'D2', last_heartbeat_at: ago(30) },
+        { incident_id: 'inc-a', device_id: getDeviceId(), last_heartbeat_at: ago(30) }, // this computer, from an earlier look inside
       ],
       sync_ingestion_errors: [{ id: 'e1', incident_id: 'inc-b' }, { id: 'e2', incident_id: 'inc-b' }],
       incident_site_authority: [{ incident_id: 'inc-b', official_t0: ago(50) }],
@@ -612,9 +617,9 @@ async function checkAllIncidents(browser, viewport) {
     const injury = [{ id: 'a1', incident_id: 'inc-a', t_injury: ago(70), t_injury_source: 'entered' }];
     const chain = (table) => {
       let ids = null, key = table;
-      const q = { select: (cols) => { selected.push(cols); if (table === 'patients' && cols.includes('t_injury')) key = 'injury'; return q; }, in: (col, vals) => { if (col === 'incident_id') ids = vals; return q; },
+      const q = { select: (cols) => { selected.push(cols); if (table === 'patients' && cols.includes('t_injury')) key = 'injury'; if (table === 'tourniquets' && cols.includes('time_source')) key = 'tqTimes'; return q; }, in: (col, vals) => { if (col === 'incident_id') ids = vals; return q; },
         eq: () => q, is: () => q, not: () => q, order: () => q, limit: () => q, maybeSingle: () => q,
-        then: (res) => res(failing.has(key) ? { error: { message: 'offline' }, data: null } : { error: null, data: (key === 'injury' ? injury : tables[key] || []).filter((x) => !ids || ids.includes(x.incident_id)) }) };
+        then: (res) => res(failing.has(key) ? { error: { message: 'offline' }, data: null } : { error: null, data: (key === 'injury' ? injury : tables[table] || []).filter((x) => !ids || ids.includes(x.incident_id)) }) };
       return q;
     };
     let incidents = [
@@ -636,6 +641,7 @@ async function checkAllIncidents(browser, viewport) {
         total: body.querySelector('[data-chamal-overview-total]')?.textContent || '', a: card('inc-a'), b: card('inc-b'), c: card('inc-c'),
         alerts: [...body.querySelectorAll('[data-incident-alerts]')].map((e) => ({ id: e.dataset.incidentAlerts, text: e.textContent, click: e.getAttribute('onclick') })),
         tq: body.querySelector('[data-chamal-overview-tq]')?.textContent || '', blocked: body.querySelector('[data-chamal-overview-blocked]')?.textContent || '',
+        tqUnknown: body.querySelector('[data-chamal-overview-tq-unknown]')?.textContent || '', issues: body.querySelector('[data-chamal-overview-issues]')?.textContent || '', conn: body.querySelector('#role-strip-conn').className,
         overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
     };
     const out = {};
@@ -655,6 +661,8 @@ async function checkAllIncidents(browser, viewport) {
     selected.length = 0; // opening an incident above read its full rows; only the overview's reads count here
     await enterIncidentContextAfterLogin(); await settle();
     out.active = activeIncident; out.screen = document.querySelector('.screen.active').id;
+    lastServerContactAt = Date.now() - 20 * 60000; await refreshOpenIncidents(); // only the overview's own reads
+    out.groups = ccOverviewAlertGroups().map((g) => ({ inc: g.incident.id, types: (g.alerts || [g.top || g]).map((a) => a.type) }));
     out.live = snap(); out.working = patients.length; out.selected = selected.join('|');
     // Reads that fail afterwards keep their last rows; a new incident with no patients yet is a real 0.
     ['device_presence', 'sync_ingestion_errors', 'injury', 'incident_site_authority'].forEach((k) => failing.add(k));
@@ -664,9 +672,21 @@ async function checkAllIncidents(browser, viewport) {
     // An incident whose patients were never received.
     delete _allIncidentAlertData['inc-c']; renderRoleDashboard('chamal');
     out.noData = snap();
+    // First load with the tourniquets and alerts unread and nothing kept: named, and no "no alerts".
+    const keepData = _allIncidentAlertData, keepPatients = tables.patients;
+    _allIncidentAlertData = {}; tables.patients = tables.patients.filter((p) => p.id === 'b1');
+    ['tourniquets', 'watchdog_alerts', 'medical_resource_requests'].forEach((k) => failing.add(k));
+    await refreshOpenIncidents(); out.unread = snap();
+    // The longest tourniquet itself has no known time: a lower limit, never an exact number.
+    ['tourniquets', 'watchdog_alerts', 'medical_resource_requests'].forEach((k) => failing.delete(k));
+    tables.patients = keepPatients.filter((p) => p.id === 'a2');
+    await refreshOpenIncidents(); out.unknownTq = snap();
+    tables.patients = keepPatients; _allIncidentAlertData = keepData;
     // Open one, come back.
     await enterIncidentFromPicker('inc-b'); await settle();
     out.opened = { id: activeIncident?.id, chip: !!document.querySelector('[data-chamal-all-incidents]'), cards: document.querySelectorAll('[data-chamal-site]').length };
+    listFails = true; document.querySelector('[data-chamal-all-incidents]').click(); await settle();
+    out.stayed = activeIncident?.id; listFails = false;
     document.querySelector('[data-chamal-all-incidents]').click(); await settle();
     out.back = { active: activeIncident, cards: document.querySelectorAll('[data-chamal-incident]').length };
     goHome(); await settle();
@@ -675,7 +695,11 @@ async function checkAllIncidents(browser, viewport) {
     out.fromPicker = document.querySelectorAll('[data-chamal-incident]').length;
     // Really no open incidents, said by the server.
     incidents = []; await refreshOpenIncidents(); renderRoleDashboard('chamal');
+    lastServerContactAt = Date.now() - 20 * 60000; await refreshOpenIncidents(); renderRoleDashboard('chamal');
     out.none = snap();
+    // Signed out while a refresh is on its way: nothing is written back.
+    _openIncidents = []; incidents = [{ id: 'inc-a', visual_id: 'INC-1', status: 'active' }];
+    const late = refreshOpenIncidents(); currentUser = null; await late; out.late = _openIncidents.length;
     // The CC keeps its own view and routing.
     currentUser = { id: 'stub-cc', role: 'cc', email: 'cc@example.test' }; renderIncidentPicker();
     out.ccPickerBtn = btn.style.display; out.ccMode = isCcOverviewMode() && !isChamalOverviewMode();
@@ -699,11 +723,22 @@ async function checkAllIncidents(browser, viewport) {
   assert(live.tq.includes('125') && live.tq.includes('P001-BB') && live.tq.includes('INC-2'), `${tag}: the longest tourniquet of all incidents is in the strip: ${live.tq}`);
   assert(live.alerts.map((a) => a.id).sort().join() === 'inc-a,inc-b' && live.alerts.every((a) => a.click === `enterIncidentFromPicker('${a.id}')`), `${tag}: one alert line per incident, opens it: ${j(live.alerts)}`);
   assert(live.alerts.find((a) => a.id === 'inc-a').text.includes('פצוע אדום') && !live.alerts.some((a) => a.text.includes('ללא סטטוס פינוי')), `${tag}: only alerts routed to chamal: ${j(live.alerts)}`);
+  const bGroups = r.groups.filter((g) => g.inc === 'inc-b').flatMap((g) => g.types);
+  assert(bGroups.includes('PC_REVIEW_REQUEST') && bGroups.includes('TOURNIQUET_ALERT_SNOOZE_LIMIT'), `${tag}: an unanswered PC review and a tourniquet alert out of delays are listed: ${j(r.groups)}`);
+  assert(live.alerts.find((a) => a.id === 'inc-b').text.includes('חוג'), `${tag}: the PC review is on the incident's line: ${j(live.alerts)}`);
+  assert(r.none.conn.includes('fresh') && r.late === 0, `${tag}: contact is true with no incidents too, nothing written after sign-out: ${j([r.none.conn, r.late])}`);
   assert(!/optional_name|identifying_description/.test(r.selected), `${tag}: no name or description is read for the overview`);
   assert(!live.overflow, `${tag}: the page scrolls sideways`);
   assert(r.partial.a.devices.includes('1 שקטים מתוך 2') && r.partial.b.blocked.includes('2') && r.partial.a.golden.includes('1 עברו 60') && r.partial.b.golden.includes('2 מעל 45'), `${tag}: failed reads keep the last rows: ${j(r.partial)}`);
   assert(r.partial.c.total === '0' && r.partial.c.devices.includes('לא התקבל') && r.partial.c.blocked.includes('לא התקבל') && r.partial.c.text.includes('לא התקבלו'), `${tag}: never-received reads are named: ${j(r.partial.c)}`);
   assert(r.noData.c.total === '—' && r.noData.c.text.includes('טרם התקבלו') && r.noData.total.includes('אירוע אחד ללא נתונים'), `${tag}: an incident without data is "—" and left out of the totals by name: ${j([r.noData.c, r.noData.total])}`);
+  assert(live.tqUnknown.includes('חסם אחד בשעה לא ידועה') && !live.tq.includes('לפחות'), `${tag}: a tourniquet with no known time is named beside the longest one: ${j([live.tq, live.tqUnknown])}`);
+  assert(r.unknownTq.tq.includes('לפחות 5 דק׳'), `${tag}: an unknown tourniquet time is a lower limit: ${r.unknownTq.tq}`);
+  assert(live.conn.includes('fresh'), `${tag}: a successful overview read keeps the connection label true: ${live.conn}`);
+  assert(live.issues.includes('שלבי פינוי') && !live.issues.includes('חסמי עורקים'), `${tag}: only the failed read is named: ${live.issues}`);
+  assert(r.unread.issues.includes('חסמי עורקים') && r.unread.issues.includes('התראות שרת') && r.unread.issues.includes('T0 רשמי') && r.unread.tq === '' && !r.unread.text.includes('אין התראות'), `${tag}: unread tourniquets and alerts are never "none": ${j(r.unread)}`);
+  assert(r.partial.c.text.includes('T0 הרשמי לא התקבל') && !live.a.text.includes('T0 הרשמי'), `${tag}: a never-read official T0 is named on the card`);
+  assert(r.stayed === 'inc-b', `${tag}: with no server answer "כל האירועים" stays in the incident (got ${r.stayed})`);
   assert(r.opened.id === 'inc-b' && r.opened.chip && r.opened.cards === 1, `${tag}: a card opens its incident, with a way back: ${j(r.opened)}`);
   assert(r.back.active === null && r.back.cards === 3, `${tag}: "כל האירועים" comes back: ${j(r.back)}`);
   assert(r.pickerBtn && r.fromPicker === 3 && r.ccPickerBtn === 'none', `${tag}: the incident list leads back too, for chamal only: ${j([r.pickerBtn, r.fromPicker, r.ccPickerBtn])}`);

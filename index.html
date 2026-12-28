@@ -976,7 +976,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     <div class="demo-strip-title">אירועים פתוחים</div>
     <div class="demo-strip-sub" id="incident-picker-sub" style="margin-bottom:12px">המערכת מתחילה ריקה: אירוע ופצועים נוצרים רק מהשטח. הצטרף/י לאירוע קיים או פתח/י אירוע חדש.</div>
     <div class="login-error" id="incident-picker-error"></div>
-    <button class="demo-mini-btn" id="incident-picker-overview-btn" style="display:none;width:100%;min-height:48px;margin-bottom:10px" onclick="enterAllIncidentsView('chamal')">‹ תמונת מצב כל האירועים</button>
+    <button class="demo-mini-btn" id="incident-picker-overview-btn" style="display:none;width:100%;min-height:48px;margin-bottom:10px" onclick="openChamalOverview()">‹ תמונת מצב כל האירועים</button>
     <div id="incident-picker-list"></div>
     <button class="demo-mini-btn" style="width:100%;margin-top:4px" onclick="refreshIncidentPicker()">רענן רשימה</button>
   </div>
@@ -9618,7 +9618,7 @@ function commandLongestTourniquet(pts){
     if(['handed_over','deceased'].includes(p.patientStatus)) return;
     activeTourniquets(p).forEach(tq=>{
       const timer=C5Rules.tourniquetTimer({tourniquet:tq});
-      if(timer && (!top || timer.minutes>top.minutes)) top={...timer, patient:p};
+      if(timer && (!top || timer.minutes>top.minutes)) top={...timer, patient:p, record:tq};
     });
   });
   return top;
@@ -9659,7 +9659,7 @@ function renderCommandStatusStrip(role, pts, alerts){
       ${blocked?`<button class="cmd-strip-chip blocked" onclick="openCommandBlockedEvents('${role}')">⛔ ${blocked} אירועים חסומים</button>`:''}
       ${commandPcReviewChipsHtml(role)}
       ${role==='cc'&&currentUser?`<button class="cmd-strip-chip" data-cc-all-incidents onclick="enterCcAllIncidentsView()">‹ כל האירועים</button>`:''}
-      ${role==='chamal'&&currentUser&&activeIncident?`<button class="cmd-strip-chip" data-chamal-all-incidents onclick="enterAllIncidentsView('chamal')">‹ כל האירועים</button>`:''}
+      ${role==='chamal'&&currentUser&&activeIncident?`<button class="cmd-strip-chip" data-chamal-all-incidents onclick="openChamalOverview()">‹ כל האירועים</button>`:''}
       ${more}
     </div>
     ${commandTriageStripHtml(pts)}
@@ -9781,6 +9781,12 @@ function chamalDevicesHtml(pts){
 // same checks as inside an incident), then one card per incident. Server rows only and read only.
 // What was not received is said ("—", "לא התקבל"), never shown as 0.
 function isChamalOverviewMode(){ return !!currentUser && mapServerRole(currentUser.role)==='chamal' && !activeIncident; }
+// Leaving an incident clears its casualties from the phone, and offline nothing could bring them back:
+// without a server answer the control room stays in the incident it still has.
+async function openChamalOverview(){
+  if(activeIncident && !(await refreshOpenIncidents())){ toast('אין קשר לשרת: נשארים באירוע הפתוח'); return; }
+  if(currentUser) enterAllIncidentsView('chamal');
+}
 function chamalOverviewLoaded(){ return _openIncidents.filter(inc=>_allIncidentAlertData[inc.id]); }
 function chamalOverviewStripHtml(){
   const contact=serverContactState();
@@ -9789,21 +9795,26 @@ function chamalOverviewStripHtml(){
   const evacuated=pts.filter(p=>evacuationStage(p)==='evacuated').length;
   const tq=commandLongestTourniquet(pts);
   const tqInc=tq?_openIncidents.find(i=>i.id===tq.patient.incidentId):null;
-  const tqColor=tq?.cls==='critical'?'var(--red)':tq?.cls==='warn'?'var(--orange)':tq?.cls==='notice'?'var(--yellow)':'var(--border)';
+  const tqUnknown=tq?.record?.timeUnknown===true;
+  const tqColor=tq?.cls==='critical'?'var(--red)':tq?.cls==='warn'||tqUnknown?'var(--orange)':tq?.cls==='notice'?'var(--yellow)':'var(--border)';
+  const unknownTqs=pts.filter(p=>!['handed_over','deceased'].includes(p.patientStatus)).flatMap(p=>activeTourniquets(p)).filter(t=>t.timeUnknown===true).length;
+  const issues=[..._overviewReadIssues, ..._chamalReadIssues];
   const blocked=_openIncidents.reduce((n,inc)=>n+(_chamalOverviewData[inc.id]?.blocked||0),0);
   const incidents=ccOverviewIncidentAlerts();
   const source=_allIncidentAlertsAt
-    ? `${incidents.length||!loaded.length?'':'אין התראות פתוחות באירועים · '}לפי נתוני השרת · עודכן ${escAttr(timeAgoLabel(_allIncidentAlertsAt))} · מה שטרם נשלח מהשטח אינו כאן · כפילויות ופערי דיווח חיצוני: בתוך האירוע`
+    ? `${incidents.length||!loaded.length||issues.length?'':'אין התראות המנותבות לחמ״ל רפואי · '}לפי נתוני השרת · עודכן ${escAttr(timeAgoLabel(_allIncidentAlertsAt))} · מה שטרם נשלח מהשטח אינו כאן · כפילויות ופערי דיווח חיצוני: בתוך האירוע`
     : 'טרם התקבלו נתונים מהשרת';
   return `<div class="cmd-strip" id="command-status-strip">
     <div class="cmd-strip-row">
       <span id="role-strip-conn" class="cmd-conn ${contact.level}">${escAttr(serverContactLabel(contact))}</span>
       <span class="cmd-strip-chip">כל האירועים · ${_openIncidentsAt||_openIncidents.length?`${_openIncidents.length} פתוחים`:'לא התקבל'}</span>
-      ${tq?`<button class="cmd-strip-chip" data-chamal-overview-tq style="border-color:${tqColor}" onclick="enterIncidentFromPicker('${escAttr(tq.patient.incidentId)}')">⏱ חסם ${tq.minutes} דק׳ · ${escAttr(tq.patient.visualId||tq.patient.id)}${tqInc?` · ${escAttr(tqInc.visual_id||'')}`:''}</button>`:''}
+      ${tq?`<button class="cmd-strip-chip" data-chamal-overview-tq style="border-color:${tqColor}" onclick="enterIncidentFromPicker('${escAttr(tq.patient.incidentId)}')">⏱ חסם ${tqUnknown?'לפחות ':''}${tq.minutes} דק׳ · ${escAttr(tq.patient.visualId||tq.patient.id)}${tqInc?` · ${escAttr(tqInc.visual_id||'')}`:''}</button>`:''}
+      ${unknownTqs?`<span class="cmd-strip-chip" data-chamal-overview-tq-unknown style="border-color:var(--orange)">⏱ ${unknownTqs===1?'חסם אחד':`${unknownTqs} חסמים`} בשעה לא ידועה</span>`:''}
       ${blocked?`<span class="cmd-strip-chip blocked" data-chamal-overview-blocked>⛔ ${blocked} אירועים חסומים</span>`:''}
     </div>
     ${commandTriageStripHtml(loaded.length?pts:null)}
     ${loaded.length?`<div class="cmd-strip-alert-sub" data-chamal-overview-total style="padding:4px 2px 0;white-space:normal;font-size:12px">${pts.length} פצועים בסך הכל · ${pts.length-evacuated} באתר · ${evacuated} פונו${missing?` · <span style="color:var(--orange);font-weight:800">${missing===1?'אירוע אחד':`${missing} אירועים`} ללא נתונים, לא נספרו</span>`:''}</div>`:''}
+    ${issues.length?`<div class="cmd-strip-alert-sub" data-chamal-overview-issues style="padding:4px 2px 0;white-space:normal;font-size:12px;color:var(--orange);font-weight:800">⚠ לא התקבלו בעדכון האחרון: ${issues.join(', ')} · מוצג האחרון שהתקבל, אם יש</div>`:''}
     <div class="cmd-strip-alerts expanded">${incidents.map(ccOverviewIncidentLineHtml).join('')}<div class="cmd-strip-alert-sub" data-chamal-overview-source style="padding:4px 2px 0;white-space:normal;font-size:12px">${source}</div></div>
   </div>`;
 }
@@ -9825,6 +9836,7 @@ function chamalIncidentCardHtml(inc){
     ${chamalPendingLineHtml(pts)}
     <div class="chamal-site-line" data-chamal-evac>בזירה ${stage('on_scene')} · בדרך לנאפ״ל / לאמבולנס ${stage('to_evac_point')} · בנאפ״ל ${stage('evac_point')}${wait!==null?` (עד ${wait} דק׳)`:''} · פונו ${stage('evacuated')}${unknownTrip.length?` · <span style="color:var(--orange)">בפינוי, שלב לא ידוע ${unknownTrip.length}</span>`:''}</div>
     ${chamalGoldenLineHtml(pts)}
+    ${q.authorityRead?'':warn(true,'T0 הרשמי לא התקבל: ייתכן שעבר יותר זמן ממה שמוצג','data-chamal-t0-missing')}
     ${q.injuryRead?'':warn(true,'שעות פציעה שהוזנו לא התקבלו: שעת הזהב נספרת מתחילת האירוע','data-chamal-injury-missing')}`;
   }else body=warn(true,'נתוני הפצועים טרם התקבלו מהשרת','data-chamal-no-data');
   const silent=q.devices?q.devices.filter(x=>C5Rules.isDeviceSilent(Date.parse(x.last_heartbeat_at||'')||0)).length:0;
@@ -17750,9 +17762,9 @@ function requestPcReview(pid, trigger='manual', {render=true}={}){
   return mineOpen||pcReviews[0];
 }
 // One line per casualty: the open reviews of that casualty together (several medics may ask).
-function pcReviewGroups(pts=patients, nowMs=Date.now()){
+function pcReviewGroups(pts=patients, nowMs=Date.now(), reviews=pcReviews){
   const groups=new Map();
-  pcReviews.forEach(r=>{
+  reviews.forEach(r=>{
     const state=C5Rules.pcReviewState(r, nowMs);
     if(state==='closed') return;
     const pid=(r.linkedPatientIds||[])[0];
@@ -17777,8 +17789,8 @@ function pcReviewGroups(pts=patients, nowMs=Date.now()){
     return g;
   });
 }
-function pcReviewAlertObjects(pts){
-  return pcReviewGroups(pts).map(g=>{
+function pcReviewAlertObjects(pts, reviews=pcReviews){
+  return pcReviewGroups(pts, Date.now(), reviews).map(g=>{
     const who=g.names.join(', ')||'חובש';
     const reason=g.reasons.map(x=>PC_REVIEW_REASON_LABELS[x]||x).join(' / ');
     const base={id:`pc-review-${g.p.id}`, type:'PC_REVIEW_REQUEST', patientId:g.p.id, siteId:g.p.siteId||'SITE_A', createdAt:g.createdAt,
@@ -17934,6 +17946,18 @@ async function pullPcReviews(incidentId){
   const siteId=siteIdForIncident(incidentId);
   if(!siteId) return;
   applyRemotePcReviews(result.data, siteId);
+}
+// Read only, for the חמ״ל רפואי all-incidents view: what pcReviewGroups needs from a server row.
+function overviewPcReviewFromRow(row){
+  if(!row || row.request_kind!=='pc_review' || !MEDICAL_REQUEST_ID_RE.test(String(row.id||''))) return null;
+  const linked=(Array.isArray(row.linked_patient_ids)?row.linked_patient_ids:[]).filter(x=>MEDICAL_REQUEST_ID_RE.test(String(x)));
+  if(!linked.length) return null;
+  return {id:row.id, serverId:row.id, resourceType:'pc_review', linkedPatientIds:linked, createdAt:row.requested_at,
+    requestedByName:sanitizeRemoteText(row.requested_by_name)||'—', freeText:sanitizeRemoteText(row.free_text, 300),
+    reasonCodes:(Array.isArray(row.reason_codes)?row.reason_codes:[]).filter(x=>/^[a-z_]{1,40}$/.test(String(x))),
+    status:REINFORCEMENT_STATUS_LABELS[row.status]?row.status:'pending', urgency:REINFORCEMENT_URGENCY_LABELS[row.urgency]?row.urgency:'high',
+    snoozedUntil:row.status==='acknowledged' && Number.isFinite(Date.parse(row.snoozed_until||''))?row.snoozed_until:null,
+    snoozeCount:Number.isFinite(row.snooze_count)?row.snooze_count:0, lastUpdatedByName:sanitizeRemoteText(row.status_updated_by_name)};
 }
 function applyRemotePcReviews(rows, siteId){
   const me=getDeviceId();
@@ -19135,12 +19159,17 @@ async function refreshOpenIncidents(){
   const client=getSupabaseClient();
   if(!client || !currentUser){ _incidentListError='אין חיבור לשרת'; return false; }
   let result;
+  const user=currentUser.id;
   try{ result=await client.rpc('list_open_incidents'); }
   catch(e){ _incidentListError='אין חיבור לשרת, לא ניתן לטעון אירועים'; return false; }
   if(result.error){ _incidentListError='טעינת האירועים נכשלה: '+(result.error.message||''); return false; }
+  if(currentUser?.id!==user) return false; // signed out, or another user, while the list was on its way
   _incidentListError='';
   _openIncidents=Array.isArray(result.data)?result.data:[];
   _openIncidentsAt=Date.now();
+  // With no incident open nothing else reaches the server (syncPull has no incident to pull), so this
+  // successful read is what keeps the connection label true in the all-incidents views.
+  if(!activeIncident) noteServerContact();
   applyOverviewOfficialT0();
   // A refresh already in flight when a guided tour opened lands with currentUser=null (the tour's
   // sandbox): keep the list, skip the per-role pulls; the tour's exit refreshes again (WP-44 review).
@@ -19196,42 +19225,56 @@ async function pullAllIncidentTriage(client){
   if(isCcOverviewMode()) await pullAllIncidentAlertData(client, ids, rows);
   else if(isChamalOverviewMode()){
     await Promise.all([pullAllIncidentAlertData(client, ids, rows), pullChamalOverviewData(client, ids)]);
-    applyChamalOverviewInjuryTimes();
+    applyChamalOverviewTimes();
   }
 }
 // The חמ״ל רפואי view's own reads, per open incident: devices, rejected records, the official T0 and
-// site-clear, entered injury times. Each is its own query; one that fails keeps its last rows, and one
+// site-clear, entered injury times, unknown tourniquet times, PC review requests and put-off tourniquet alerts. Each is its own query; one that fails keeps its last rows, and one
 // never received stays undefined so the card says so.
-let _chamalOverviewData={}; // incidentId -> {devices, blocked, officialT0, cleared, injury, injuryRead}
+let _chamalReadIssues=[];
+let _chamalOverviewData={}; // incidentId -> {devices, blocked, officialT0, cleared, injury, injuryRead, authorityRead, tqTimes, reviews, snoozes}
 async function pullChamalOverviewData(client, ids){
   const query=async build=>{ try{ const r=await build(); return !r.error && Array.isArray(r.data) ? r.data : null; }catch(e){ return null; } };
-  const [devices, errors, authority, injury]=await Promise.all([
+  const user=currentUser?.id;
+  const [devices, errors, authority, injury, tqTimes, reviews, snoozes]=await Promise.all([
     query(()=>client.from('device_presence').select('incident_id,device_id,last_heartbeat_at').in('incident_id', ids)),
     query(()=>client.from('sync_ingestion_errors').select('id,incident_id').in('incident_id', ids).is('resolved_at', null).limit(1000)),
     query(()=>client.from('incident_site_authority').select(SITE_AUTHORITY_COLUMNS).in('incident_id', ids)),
-    query(()=>client.from('patients').select('incident_id,'+INJURY_TIME_COLUMNS).in('incident_id', ids))
+    query(()=>client.from('patients').select('incident_id,'+INJURY_TIME_COLUMNS).in('incident_id', ids)),
+    query(()=>client.from('tourniquets').select('id,incident_id,time_source').in('incident_id', ids).eq('is_active', true)),
+    query(()=>client.from('medical_resource_requests').select(pcReviewColumns()).in('incident_id', ids).eq('request_kind','pc_review').order('requested_at',{ascending:false}).limit(500)),
+    Promise.all(ids.map(id=>query(()=>client.from('events').select('incident_id,patient_id,device_id,actor_role,local_timestamp,payload_json').eq('incident_id', id).eq('type','WATCHDOG_ALERT').order('local_timestamp',{ascending:false}).limit(500))))
   ]);
-  if(!isChamalOverviewMode()) return; // signed out or an incident opened while the reads were on their way
+  if(!isChamalOverviewMode() || currentUser?.id!==user) return; // signed out or an incident opened while the reads were on their way
   const prev=_chamalOverviewData, out={};
-  ids.forEach(id=>{
+  ids.forEach((id,i)=>{
     const of=rows=>rows.filter(r=>r.incident_id===id), d={...(prev[id]||{})};
-    if(devices) d.devices=of(devices);
+    // Not this computer: opening an incident to look at it writes a presence row, which would turn
+    // into a "silent device" ten minutes after coming back here.
+    if(devices) d.devices=of(devices).filter(r=>r.device_id!==getDeviceId());
+    if(reviews) d.reviews=of(reviews).map(overviewPcReviewFromRow).filter(Boolean);
+    if(snoozes[i]) d.snoozes=tourniquetSnoozeList(snoozes[i]);
     if(errors) d.blocked=of(errors).length;
-    if(authority){ const row=of(authority)[0]; d.officialT0=row?.official_t0||null; d.cleared=!!row?.site_cleared_at; }
+    if(authority){ const row=of(authority)[0]; d.officialT0=row?.official_t0||null; d.cleared=!!row?.site_cleared_at; d.authorityRead=true; }
     if(injury){ d.injury=of(injury); d.injuryRead=true; }
+    if(tqTimes) d.tqTimes=of(tqTimes);
     out[id]=d;
   });
   _chamalOverviewData=out;
+  _chamalReadIssues=[[devices,'מכשירים'],[errors,'אירועים חסומים'],[authority,'T0 רשמי'],[injury,'שעות פציעה'],[tqTimes,'מקור שעת החסם'],[reviews,'בקשות חוג״ד'],[snoozes.every(Boolean),'דחיות התראת חסם']].filter(([ok])=>!ok).map(([,label])=>label);
   applyOverviewOfficialT0();
 }
 // list_open_incidents() does not return the official T0; the injury timers count it (incidentAlertTimeMs).
 function applyOverviewOfficialT0(){
   _openIncidents.forEach(inc=>{ const t0=_chamalOverviewData[inc.id]?.officialT0; if(t0) inc.official_t0=t0; });
 }
-function applyChamalOverviewInjuryTimes(){
+function applyChamalOverviewTimes(){
   Object.entries(_allIncidentAlertData).forEach(([id,d])=>{
     const rows=new Map((_chamalOverviewData[id]?.injury||[]).map(r=>[r.id,r]));
+    const sources=new Map((_chamalOverviewData[id]?.tqTimes||[]).map(r=>[`SRV-${r.id}`,r.time_source]));
     d.patients.forEach(p=>{
+      // A tourniquet already on the casualty with no known time: its timer is a lower limit.
+      (p.tourniquets||[]).forEach(tq=>{ if(sources.get(tq.id)==='unknown'){ tq.timeSource='unknown'; tq.timeUnknown=true; } });
       const row=rows.get(p.id), ms=Date.parse(row?.t_injury||''), source=String(row?.t_injury_source||'');
       if(!Number.isFinite(ms) || !INJURY_TIME_SOURCE_LABELS[source]) return;
       p.tInjury=ms; p.tInjurySource=source;
@@ -19245,7 +19288,9 @@ function applyChamalOverviewInjuryTimes(){
 // incident open on this phone (external report conflict, incident type mismatch) are not shown.
 let _allIncidentAlertData={}, _allIncidentAlertsAt=null; // incidentId -> {patients, watchdog, requests, supply}
 const OVERVIEW_REQUEST_CLOSED_STATUSES=new Set(['arrived','resolved','cancelled','denied','delivered','closed','fulfilled']);
+let _overviewReadIssues=[]; // what the last all-incidents pull could not read, in Hebrew (shown by the חמ״ל רפואי strip)
 async function pullAllIncidentAlertData(client, ids, patientRows){
+  const user=currentUser?.id;
   const query=async build=>{ try{ const r=await build(); return !r.error && Array.isArray(r.data) ? r.data : null; }catch(e){ return null; } };
   const [tqRows, wdRows, reqRows, supplyLists, tripLists, evacMedics]=await Promise.all([
     query(()=>client.from('tourniquets').select(SERVER_TOURNIQUET_COLUMNS+',incident_id').in('incident_id', ids).eq('is_active', true)),
@@ -19255,6 +19300,8 @@ async function pullAllIncidentAlertData(client, ids, patientRows){
     Promise.all(ids.map(id=>query(()=>client.rpc('get_patient_transit', {p_incident_id:id})))),
     Promise.all(ids.map(id=>query(()=>client.rpc('get_evac_point_medic', {p_incident_id:id}))))
   ]);
+  if(currentUser?.id!==user) return; // signed out, or another user, while the reads were on their way
+  _overviewReadIssues=[[tqRows,'חסמי עורקים'],[wdRows,'התראות שרת'],[reqRows,'בקשות תגבור'],[supplyLists.every(Boolean),'בקשות ציוד'],[tripLists.every(Boolean),'שלבי פינוי']].filter(([ok])=>!ok).map(([,label])=>label);
   const prev=_allIncidentAlertData, out={};
   ids.forEach((id,i)=>{
     // A query that failed keeps that incident's last rows rather than dropping its alerts.
@@ -19306,9 +19353,10 @@ function supplyEscalationAlertObject(row){
 function ccOverviewAlertGroups(nowMs=Date.now()){
   const out=[], audience=isChamalOverviewMode()?'chamal':'cc';
   _openIncidents.forEach(inc=>{
-    const d=_allIncidentAlertData[inc.id]; if(!d) return;
+    const d=_allIncidentAlertData[inc.id], own=_chamalOverviewData[inc.id]||{}; if(!d) return;
     const alerts=[...patientAlertObjects(d.patients), ...serverWatchdogAlertObjects(d.patients, nowMs, d.watchdog),
-      ...requestAlertObjects(d.requests), ...evacPointMedicAlertObjects(d.patients, d.evacMedic, inc.id, d.evacMedicSeen), ...d.supply.map(supplyEscalationAlertObject)].filter(a=>a.audience.includes(audience));
+      ...requestAlertObjects(d.requests), ...evacPointMedicAlertObjects(d.patients, d.evacMedic, inc.id, d.evacMedicSeen), ...d.supply.map(supplyEscalationAlertObject),
+      ...(audience==='chamal'?[...pcReviewAlertObjects(d.patients, own.reviews||[]), ...tourniquetSnoozeAlertObjects(d.patients, nowMs, own.snoozes||[])]:[])].filter(a=>a.audience.includes(audience));
     commandAlertGroups(alerts).forEach(g=>out.push({...g, key:`${inc.id}|${g.key}`, incident:inc, patient:g.patientId?d.patients.find(p=>p.id===g.patientId)||null:null}));
   });
   return out.sort((x,y)=>x.rank-y.rank || x.oldest-y.oldest);
@@ -19502,7 +19550,7 @@ function deactivateIncidentContext(){
   _incidentOverviewState={};
   _allIncidentTriage={}; _allIncidentTriageAt=null;
   _allIncidentAlertData={}; _allIncidentAlertsAt=null;
-  _chamalOverviewData={}; _openIncidentsAt=null;
+  _chamalOverviewData={}; _chamalReadIssues=[]; _overviewReadIssues=[]; _openIncidentsAt=null;
   _rescueIncidentTransit={}; _transitIssuesSeen=new Set();
   _incidentOpenAlerts=[];
   _mergePanelFor=null;
@@ -21767,7 +21815,7 @@ async function pullTourniquetSnoozes(incidentId){
   if(r.error || !Array.isArray(r.data)) return;
   applyTourniquetSnoozes(r.data, incidentId);
 }
-function applyTourniquetSnoozes(rows, incidentId){
+function tourniquetSnoozeList(rows){
   const me=getDeviceId();
   const latest={};
   rows.forEach(row=>{
@@ -21787,14 +21835,18 @@ function applyTourniquetSnoozes(rows, incidentId){
       byName:sanitizeRemoteText(payload.by_name, 40), role:sanitizeRemoteText(row.actor_role, 20),
       limb:sanitizeRemoteText(payload.limb, 30)});
   });
+  return list;
+}
+function applyTourniquetSnoozes(rows, incidentId){
+  const list=tourniquetSnoozeList(rows);
   const before=JSON.stringify(tourniquetSnoozesByIncident[incidentId]||[]);
   tourniquetSnoozesByIncident[incidentId]=list;
   if(JSON.stringify(list)!==before){ refreshActiveScreenData(); announceTourniquetSnoozeEscalations(); }
 }
 // A put-off alert still counts only while the patient is in care, a tourniquet is still on, and
 // this phone does not see a later level already.
-function activeTourniquetSnoozes(pts=patients, nowMs=Date.now()){
-  return Object.values(tourniquetSnoozesByIncident).flat().map(s=>{
+function activeTourniquetSnoozes(pts=patients, nowMs=Date.now(), snoozes=Object.values(tourniquetSnoozesByIncident).flat()){
+  return snoozes.map(s=>{
     const p=pts.find(x=>x.id===s.patientId);
     if(!p || ['handed_over','deceased'].includes(p.patientStatus)) return null;
     const tqs=activeTourniquets(p);
@@ -21806,8 +21858,8 @@ function activeTourniquetSnoozes(pts=patients, nowMs=Date.now()){
 function tourniquetSnoozeWho(s){
   return s.byName || REMOTE_VITALS_ROLE_LABELS[s.role] || 'מכשיר אחר';
 }
-function tourniquetSnoozeAlertObjects(pts=patients, nowMs=Date.now()){
-  return activeTourniquetSnoozes(pts, nowMs).map(s=>{
+function tourniquetSnoozeAlertObjects(pts=patients, nowMs=Date.now(), snoozes=undefined){
+  return activeTourniquetSnoozes(pts, nowMs, snoozes).map(s=>{
     const at=s.until ? new Date(s.until).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'}) : '';
     return {id:`tq-snooze-${s.p.id}`, type:s.escalated?'TOURNIQUET_ALERT_SNOOZE_LIMIT':'TOURNIQUET_ALERT_SNOOZED', severity:s.escalated?'critical':'high',
       patientId:s.p.id, siteId:s.p.siteId||'SITE_A', createdAt:new Date(s.at).toISOString(), owner:'pc', audience:['pc','cc','chamal'],
