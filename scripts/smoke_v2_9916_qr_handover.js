@@ -36,7 +36,8 @@ for (const rel of files) {
   assert(qrFn.includes("handover_method:'secure_qr_token'"), `${rel}: generateQrHandover must write the secure_qr_token handover method`);
   assert(qrFn.includes('token_hash:tokenHash') && qrFn.includes('token_signature:tokenSignature') && qrFn.includes('token_expires_at:expiresAt'), `${rel}: generateQrHandover must include token fields in the PATIENT_HANDED_OVER payload`);
   assert(qrFn.includes('saveLocalEvent({...event, patient_id:p.id});'), `${rel}: generateQrHandover must go through the same offline-first saveLocalEvent path as the plain handover`);
-  assert(qrFn.includes('/functions/v1/handover-consume?h=') && qrFn.includes('&s='), `${rel}: generated link must point at the real deployed handover-consume function with hash+secret params`);
+  assert(qrFn.includes('${HANDOVER_PAGE_URL}#') && qrFn.includes('h:tokenHash, s:secret'), `${rel}: the link must open handover.html with the secret after the # (never sent to the page's server)`);
+  assert(fs.readFileSync(path.join(root, 'handover.html'), 'utf8').includes('/functions/v1/handover-consume'), 'handover.html must call the deployed handover-consume function');
 
   // Deliberate scope cut: link only, no scannable QR image rendered (no new dependency) -
   // must not silently claim to draw one.

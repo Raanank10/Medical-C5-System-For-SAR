@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- The receiving crew's page for a secure handover link (docs/API_SURFACE_v1.2.md, "Medical Handover
+     Event"). Opened from generateQrHandover() in index.html as handover.html#h=<hash>&s=<secret>; the
+     fragment never reaches this page's server. Nothing is shown or consumed until the crew taps the
+     button (link previews open links too). The casualty is shown once, kept in memory only. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; connect-src https://btvvjmuwdzirjyauyijx.supabase.co; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.svg">
+<title>מסירת פצוע</title>
+<style>
+body{font-family:'IBM Plex Sans Hebrew','Noto Sans Hebrew',Arial,sans-serif;background:#0a0a0f;color:#e8e8f0;margin:0;padding:24px 16px}
+main{max-width:480px;margin:0 auto;background:#13131a;border:2px solid #4a9eff;border-radius:16px;padding:20px}
+main.ok{border-color:#34c759}main.pending{border-color:#ffcc00}main.error{border-color:#ff3b30}
+h1{font-size:20px;margin:0 0 10px}
+p{font-size:16px;line-height:1.6;margin:0 0 14px}
+dl{margin:0}dt{font-size:13px;color:#b4b4c8;margin-top:12px}dd{margin:2px 0 0;font-size:17px;line-height:1.5;overflow-wrap:anywhere}
+button{width:100%;min-height:64px;border:0;border-radius:12px;background:#1f7a3a;color:#fff;font:inherit;font-size:18px;font-weight:800}
+button:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<main id="card" aria-live="polite">
+  <h1 id="title">מסירת פצוע</h1>
+  <p id="text"></p>
+  <dl id="details"></dl>
+  <button id="go" type="button" hidden></button>
+</main>
+<script>
+const ENDPOINT='https://btvvjmuwdzirjyauyijx.supabase.co/functions/v1/handover-consume';
+const TRIAGE={red:'אדום', yellow:'צהוב', green:'ירוק', black:'שחור', pending:'טרם מוין'};
+const $=id=>document.getElementById(id);
+const params=new URLSearchParams(location.hash.slice(1));
+const token={h:params.get('h')||'', s:params.get('s')||''};
+function show(tone, title, text, button){
+  $('card').className=tone; $('title').textContent=title; $('text').textContent=text; $('text').hidden=!text;
+  $('go').hidden=!button; $('go').disabled=false; if(button) $('go').textContent=button;
+}
+function row(label, value){
+  const dt=document.createElement('dt'), dd=document.createElement('dd');
+  dt.textContent=label; dd.textContent=value; $('details').append(dt, dd);
+}
+function clock(iso){
+  const d=new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jerusalem'});
+}
+// injury_time_source: 'event_time' is only the registration and 'site_open' only the site's opening
+// (lower limits), so the page says the injury time is unknown.
+function injuryTime(m){
+  const t=clock(m.injury_time||'');
+  if(!m.injury_time || !t) return 'לא ידועה';
+  if(m.injury_time_source==='event_time') return `לא ידועה (נרשם ${t})`;
+  if(m.injury_time_source==='site_open') return `לא ידועה (המוקד נפתח ${t}, לפחות מאז)`;
+  return t+(String(m.injury_time_estimated)==='true'?' (משוערת)':'');
+}
+function showPatient(d){
+  show('ok', `✓ הפצוע נמסר · ${clock(d.consumed_at)}`, 'הפרטים מוצגים פעם אחת בלבד. אל תסגור ואל תרענן לפני שרשמת אותם.');
+  row('פצוע', `${d.visual_id||'לא ידוע'} · ${TRIAGE[d.triage]||'סיווג לא ידוע'}`);
+  row('יעד', [d.destination_facility, d.receiving_unit_transport].filter(Boolean).join(' · ')||'לא צוין');
+  if(!d.mist){ row('MIST', 'אין סיכום MIST זמין. קבל אותו בעל פה מהצוות המוסר.'); return; }
+  row('שעת פציעה', injuryTime(d.mist));
+  [['מנגנון','mechanism'],['פציעות','injuries'],['סימנים','signs'],['טיפול','treatment']].forEach(([label,key])=>row(label, String(d.mist[key]||'לא תועד')));
+}
+const PROBLEMS={
+  not_found:['pending','הקישור טרם פעיל','ייתכן שהטלפון של הצוות המוסר עוד לא הסתנכרן. נסה שוב בעוד דקה, או קבל את הפרטים בעל פה.','נסה שוב'],
+  already_consumed:['pending','כבר נמסר','הקישור כבר נפתח ואושר. אם לא אתם אישרתם, פנו לצוות המוסר.'],
+  expired:['error','הקישור פג תוקף','הקישור תקף 15 דקות. קבל את הפרטים בעל פה מהצוות המוסר.'],
+  invalid:['error','קישור לא תקין','ייתכן שהקישור הועתק חלקית. בקש מהצוות המוסר לשלוח אותו שוב.']
+};
+async function consume(){
+  $('go').disabled=true;
+  let d=null;
+  try{
+    const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(token)});
+    d=await r.json();
+  }catch(e){}
+  if(d?.status==='consumed') return showPatient(d);
+  const p=PROBLEMS[d?.status];
+  if(!p) return show('error','לא התקבלה תשובה מהשרת','בדוק קליטה ונסה שוב. אם כתוב אחר כך "כבר נמסר", קבל את הפרטים בעל פה מהצוות המוסר.','נסה שוב');
+  const at=d.status==='already_consumed' ? clock(d.consumed_at||'') : '';
+  show(p[0], p[1]+(at?` · ${at}`:''), p[2], p[3]);
+}
+$('go').addEventListener('click', consume);
+if(token.h && token.s) show('', 'מסירת פצוע', 'לחץ רק אם אתה הצוות שמקבל את הפצוע. פרטי הפצוע יוצגו פעם אחת, והקישור ייסגר.', 'קיבלתי את הפצוע · הצג פרטים');
+else show(...PROBLEMS.invalid);
+</script>
+</body>
+</html>
