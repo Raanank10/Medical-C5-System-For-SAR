@@ -1002,6 +1002,7 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
 // confirmed death only by a physician; never for a casualty who is not "deceased".
 {
   const dead = { triage: "black", patientStatus: "deceased" };
+  assert.deepEqual(Object.keys(rules.BLACK_REVERSAL_REASONS), ["signs_of_life", "wrong_patient"], "a wrong mark only, no \"reassessed\" (owner 2026-12-28)");
   for (const r of ["physician", "paramedic", "pc", "admin", null]) assert.equal(rules.blackReversalAllowed(dead, r).allowed, true, `undo black: ${r}`);
   for (const r of ["medic", "cc", "chamal", "logistics_officer", "rpc", "rcc"]) assert.deepEqual(rules.blackReversalAllowed(dead, r), { allowed: false, reason: "role" }, `undo black: ${r}`);
   const confirmed = { ...dead, physicianDeathConfirmedAt: 1 };

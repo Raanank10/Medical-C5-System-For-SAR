@@ -3509,10 +3509,10 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // than the server here, which also lets admin (database/047) and does not check the undo role. Only status "deceased": a casualty handed over or
   // evacuated stays closed. role null = no one signed in (local demo).
   const BLACK_REVERSAL_ROLES = new Set(["physician", "paramedic", "pc", "admin"]);
+  // A wrong mark, not a recovery: "reassessed" was dropped (owner 2026-12-28), it read as if the casualty improved.
   const BLACK_REVERSAL_REASONS = {
     signs_of_life: "נמצאו סימני חיים",
     wrong_patient: "סומן בטעות / פצוע אחר",
-    reassessed: "הערכה מחדש",
   };
   function blackReversalAllowed(patient, role) {
     const p = patient || {};
