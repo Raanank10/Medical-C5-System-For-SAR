@@ -623,7 +623,7 @@ input[type=range]{width:100%;accent-color:var(--orange);}
 /* RCC panel (V2.99.80): incidents table, site management, evacuation messages */
 .rcc-evac-banner{display:none;flex-direction:column;gap:6px;position:fixed;top:0;left:0;right:0;z-index:300;background:#0f2a1a;border-bottom:2px solid var(--green);padding:10px 16px;font-size:13px;color:var(--text);box-shadow:0 4px 16px rgba(0,0,0,.5);}
 .medic-extraction-banner{background:#2a1a0a;border-bottom-color:var(--orange);}
-.rcc-evac-banner.dead-removed{background:#33200a;border-bottom-color:var(--orange);}
+.rcc-evac-banner.dead-removed{max-height:50vh;overflow-y:auto;background:#33200a;border-bottom-color:var(--orange);}
 .rcc-evac-banner-row{display:flex;align-items:center;gap:8px;}
 .rcc-evac-banner-row button{border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:8px;padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer;}
 .rcc-feed-line.evac-done{border-color:var(--green);background:rgba(52,199,89,.10);}
@@ -6969,7 +6969,7 @@ function saveDemoState(){
       }
       if(_demoSandbox) return; // queued before a sandbox opened: it would store the sample data (WP-43)
       demoRevision += 1;
-      await secureSetItem(DEMO_STORAGE_KEY, JSON.stringify({schemaVersion:6,appVersion:APP_VERSION,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt}));
+      await secureSetItem(DEMO_STORAGE_KEY, JSON.stringify({schemaVersion:6,appVersion:APP_VERSION,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt,rescueDead:rescueDeadToSave()}));
     }catch(e){}
   });
 }
@@ -6989,6 +6989,7 @@ function loadStoredDemoState(){
       reinforcementRequests=(Array.isArray(saved.reinforcementRequests)?saved.reinforcementRequests:[])
         .filter(r=>!String(r.id||'').startsWith('REQ-OMNI-') && !(r.linkedPatientIds||[r.patientId]).some(id=>REMOVED_DEMO_PATIENT_IDS.has(id)));
       pcReviews=(Array.isArray(saved.pcReviews)?saved.pcReviews:[]).filter(r=>r && typeof r==='object' && r.id);
+      _rescueDeadSaved=(saved.rescueDead && typeof saved.rescueDead==='object')?saved.rescueDead:null;
       pcTruckStock={...PC_TRUCK_BASELINE, ...(saved.pcTruckStock||{})};
       companyStock={...COMPANY_STOCK_BASELINE, ...(saved.companyStock||{})};
       medicIncidentAssignments=(saved.medicIncidentAssignments && typeof saved.medicIncidentAssignments==='object')?saved.medicIncidentAssignments:{};
@@ -9227,7 +9228,7 @@ function renderRescueEvacOrderPanel(pts, title){
       <div class="role-row-title"><span style="font-family:var(--mono);color:var(--accent);font-weight:900">#${i+1}</span> · ${p.visualId||p.id} · ${dead?RESCUE_DEAD_LABEL:RESCUE_PRIORITY_LABELS[prio]}</div>
       ${dead?`<div class="role-row-sub" data-rescue-dead="${escAttr(p.id)}" style="font-weight:800">סומן על ידי הצוות הרפואי · אחרי כל החיים · לא נדרש חובש לחילוץ</div>`:''}
       ${dead&&currentUser&&isRccViewer()?`<div class="role-row-sub" data-rescue-dead-age="${escAttr(p.id)}" style="font-weight:800;color:var(--orange)">${escAttr(rescueDeadAgeText(p))}</div>`:''}
-      ${!dead&&p.rescueDeadRemovedAt&&isRccViewer()?`<div class="role-row-sub" data-rescue-dead-removed="${escAttr(p.id)}" style="font-weight:800;color:var(--orange)">⚠ הסימון "${RESCUE_DEAD_LABEL}" הוסר ב-${new Date(p.rescueDeadRemovedAt).toTimeString().slice(0,5)} · הפצוע חי</div>`:''}
+      ${!dead&&p.rescueDeadRemovedAt&&isRccViewer()?`<div class="role-row-sub" data-rescue-dead-removed="${escAttr(p.id)}" style="font-weight:800;color:var(--orange)">⚠ הסימון "${RESCUE_DEAD_LABEL}" הוסר · התקבל בטלפון ${new Date(p.rescueDeadRemovedAt).toTimeString().slice(0,5)} · הפצוע חי</div>`:''}
       <div class="role-row-sub">${rescueIdentityLine(p)}</div>
       <div class="role-row-sub" style="margin-top:2px;color:var(--muted)">${p.location||'אזור לא תועד'} · ${TRAP_LABELS[p.trapStatus]||'לא תועד'} · ${rescueStageLabel(p)}${p.extractedAt?` · חולץ ${new Date(p.extractedAt).toTimeString().slice(0,5)}`:''}</div>
       ${isRccViewer() && isTrappedForRescue(p) && rescueEvacStage(p)==='on_site'
@@ -10011,40 +10012,59 @@ function rccWatchedPatients(){
 // A marks call that failed hides the mark too, but says nothing about the casualty.
 let _rescueDeadShown=new Set();  // `${incident}:${patient}` this phone showed as marked
 let _rescueDeadRemoved=[];       // waiting for "ראיתי", newest first
-// Marks saved on the phone count as shown, so a correction made while it was closed still alerts.
+// Both are saved with the phone's state (for the same user only), so a reload loses no alert and a
+// correction made while the app was closed is announced, in every incident this phone showed.
+let _rescueDeadSaved=null;
+function rescueDeadToSave(){
+  if(_rescueDeadSaved) return _rescueDeadSaved; // not taken over yet: nobody has signed in since the reload
+  return currentUser && isRccViewer() ? {user:currentUser.id, shown:[..._rescueDeadShown].slice(-500), removed:_rescueDeadRemoved} : null;
+}
+function takeSavedRescueDead(){
+  const saved=_rescueDeadSaved;
+  if(!saved) return;
+  _rescueDeadSaved=null;
+  if(saved.user!==currentUser.id) return;
+  (saved.shown||[]).forEach(k=>_rescueDeadShown.add(k));
+  _rescueDeadRemoved=[..._rescueDeadRemoved, ...(saved.removed||[])];
+}
 function noteRescueDeadShown(incidentId){
   if(!currentUser || _demoSandbox || !isRccViewer()) return;
+  takeSavedRescueDead();
   const site=INCIDENT_ID_TO_SITE[incidentId]||'SITE_A';
   patients.forEach(p=>{ if((p.siteId||'SITE_A')===site && rescueMarkedDead(p)) _rescueDeadShown.add(`${incidentId}:${p.id}`); });
 }
 function checkRescueDeadRemoved(){
   if(!currentUser || _demoSandbox) return;
+  takeSavedRescueDead();
   const removed=[];
   let changed=false;
   rccWatchedPatients().forEach(({p,where,name})=>{
     const key=`${where}:${p.id}`;
     const own=patients.find(x=>x.id===p.id);
     if(rescueMarkedDead(p)){
-      _rescueDeadShown.add(key);
+      if(!_rescueDeadShown.has(key)){ _rescueDeadShown.add(key); changed=true; }
       if(own?.rescueDeadRemovedAt){ own.rescueDeadRemovedAt=null; changed=true; }
       _rescueDeadRemoved=_rescueDeadRemoved.filter(m=>m.dead!==key);
       return;
     }
     if(!_rescueDeadShown.has(key)) return;
     const answered=Number.isFinite(_rescueDeadCheckedAt[where]);
-    if(answered ? _rescueSuspectedDead[where].has(p.id) : p.rescuePriority==='not_urgent') return;
+    if(answered ? _rescueSuspectedDead[where].has(p.id) : !['urgent','pending'].includes(p.rescuePriority)) return;
     _rescueDeadShown.delete(key);
+    changed=true;
     const at=Date.now();
-    if(own){ own.rescueDeadRemovedAt=at; changed=true; }
+    if(own) own.rescueDeadRemovedAt=at;
     removed.push({key:`${key}:dead_removed:${at}`, dead:key, at, where, incidentName:name, patientId:p.id, visualId:p.visualId||p.id,
       identity:rescueIdentityLine(p), stage:'dead_removed', text:`הסימון "${RESCUE_DEAD_LABEL}" הוסר · הפצוע חי`});
   });
-  if(changed) saveDemoState();
-  if(!removed.length) return;
   _rescueDeadRemoved=[...removed, ..._rescueDeadRemoved];
+  if(changed) saveDemoState();
+  // Also after a re-mark, a reload or a sandbox: the banner always says what is still waiting.
+  const shown=[...document.querySelectorAll('[data-rcc-banner="dead_removed"]')].map(el=>el.dataset.key).join();
+  if(shown!==_rescueDeadRemoved.map(m=>m.key).join()) renderRccEvacBanner();
+  if(!removed.length) return;
   _rccEvacFeed=[...removed, ..._rccEvacFeed].slice(0, RCC_FEED_MAX);
   haptic([300,120,300,120,300]);
-  renderRccEvacBanner();
   refreshActiveScreenData();
 }
 // How old the mark is, once this phone is not up to date with the server. Never blocks.
@@ -10101,15 +10121,15 @@ function rccFeedLineHtml(m){
 function renderRccEvacBanner(){
   const el=document.getElementById('rcc-evac-banner');
   if(!el) return;
-  // Removed "חשד לנפטר" marks first; they never time out. Up to three, the rest counted.
+  // Removed "חשד לנפטר" marks first, every one named: "ראיתי" closes them all, and they never time out.
   const removed=_demoSandbox || !isRccViewer() ? [] : _rescueDeadRemoved;
-  const items=[...removed.slice(0,3), ..._rccBannerItems];
+  const items=[...removed, ..._rccBannerItems];
   if(!items.length){ el.style.display='none'; el.innerHTML=''; return; }
   el.style.display='flex';
   el.classList.toggle('dead-removed', removed.length>0);
-  el.innerHTML=items.map(m=>`<div class="rcc-evac-banner-row" data-rcc-banner="${escAttr(m.stage)}">
+  el.innerHTML=items.map(m=>`<div class="rcc-evac-banner-row" data-rcc-banner="${escAttr(m.stage)}" data-key="${escAttr(m.key||'')}">
       <span>${m.stage==='evacuated'?'🚑':['transit_issue','dead_removed'].includes(m.stage)?'⚠':'📍'} <strong>${escAttr(m.visualId)} · ${escAttr(m.text)}</strong> · ${escAttr(m.identity)}${m.incidentName?` · ${escAttr(m.incidentName)}`:''}</span>
-    </div>`).join('')+(removed.length>3?`<div class="rcc-evac-banner-row">ועוד ${removed.length-3} סימוני "${RESCUE_DEAD_LABEL}" שהוסרו</div>`:'')+`<div class="rcc-evac-banner-row" style="justify-content:flex-end"><button onclick="dismissRccEvacBanner()">ראיתי</button></div>`;
+    </div>`).join('')+`<div class="rcc-evac-banner-row" style="justify-content:flex-end"><button onclick="dismissRccEvacBanner()">ראיתי</button></div>`;
 }
 // ── Extraction calls for medics (owner, 2026-11-19) ──
 // An open "חובש לחילוץ לכוד" request (database/087) is a banner with vibration on the medic's phone
@@ -10152,7 +10172,7 @@ function dismissMedicExtractionCall(patientId){
   renderMedicExtractionBanner();
 }
 function dismissRccEvacBanner(){
-  _rescueDeadRemoved=[];
+  if(_rescueDeadRemoved.length){ _rescueDeadRemoved=[]; saveDemoState(); }
   expireRccEvacBanner();
 }
 function expireRccEvacBanner(){
@@ -19435,7 +19455,7 @@ function deactivateIncidentContext(){
   _allIncidentTriage={}; _allIncidentTriageAt=null;
   _allIncidentAlertData={}; _allIncidentAlertsAt=null;
   _rescueIncidentTransit={}; _transitIssuesSeen=new Set();
-  _rescueDeadShown=new Set(); _rescueDeadRemoved=[]; renderRccEvacBanner(); // another user's marks
+  _rescueDeadShown=new Set(); _rescueDeadRemoved=[]; _rescueDeadSaved=null; renderRccEvacBanner(); // another user's marks
   _incidentOpenAlerts=[];
   _mergePanelFor=null;
   _seenOpenAlertIds=new Set();

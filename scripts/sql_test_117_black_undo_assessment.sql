@@ -74,6 +74,9 @@ select chk('never fully measured: one vital after the undo is not enough', st(3)
 select pt(4), ev(4,'medic','PATIENT_TRIAGED_EXPECTANT',10), ev(4,'medic','VITALS_RECORDED',21,full_v()), ev(4,'pc','PATIENT_TRIAGE_UPDATED',20,'{"triage":"red"}');
 select chk('full vitals taken after the undo, synced before it', st(4), 'red/identified/false');
 
+select pt(10), ev(10,'medic','VITALS_RECORDED',0,full_v()), ev(10,'medic','PATIENT_TRIAGED_EXPECTANT',10), ev(10,'pc','PATIENT_TRIAGE_UPDATED',20,'{"triage":"red"}'), ev(10,'medic','VITALS_RECORDED',5,'{"pulse":80}');
+select chk('KNOWN LIMIT (073): old vitals synced after the undo clear it', st(10), 'red/identified/false');
+
 select pt(5), ev(5,'paramedic','PATIENT_TRIAGED_EXPECTANT',10), ev(5,'pc','PATIENT_TRIAGE_UPDATED',12,'{"triage":"red"}');
 select chk('refused undo (a lower role inside 5 minutes): nothing changes', st(5), 'black/deceased/false');
 

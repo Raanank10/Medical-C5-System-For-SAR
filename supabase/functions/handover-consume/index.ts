@@ -53,7 +53,7 @@ function json(body: Record<string, unknown>, status = 200): Response {
 }
 
 // Structured logging (docs/OBSERVABILITY_REVIEW.md): outcome + non-sensitive ids only. Never
-// log the secret (s), the token_hash, patient visual_id, or MIST clinical text - only the
+// log the secret (s), the token_hash (so error codes, not messages: those can quote the request), patient visual_id, or MIST clinical text - only the
 // patient_id uuid (already used as a bare key throughout sync_ingestion_errors/watchdog_alerts/
 // conflict_log in this schema, not treated as sensitive on its own in this system's model).
 function logEvent(event: string, fields: Record<string, unknown>) {
@@ -86,7 +86,7 @@ async function consume(h: string, s: string): Promise<Response> {
     .eq("token_hash", h)
     .maybeSingle();
   if (token.error) {
-    logEvent("token_lookup_failed", { message: token.error.message });
+    logEvent("token_lookup_failed", { code: token.error.code });
     return json({ status: "error" }, 500);
   }
   const row = token.data;
@@ -112,7 +112,7 @@ async function consume(h: string, s: string): Promise<Response> {
       : Promise.resolve({ data: null, error: null }),
   ]);
   if (patient.error || sourceEvent.error) {
-    logEvent("patient_read_failed", { ...ids, message: (patient.error ?? sourceEvent.error)?.message });
+    logEvent("patient_read_failed", { ...ids, code: (patient.error ?? sourceEvent.error)?.code });
     return json({ status: "error" }, 500);
   }
 
@@ -127,7 +127,7 @@ async function consume(h: string, s: string): Promise<Response> {
     .select("id")
     .maybeSingle();
   if (won.error) {
-    logEvent("consume_failed", { ...ids, message: won.error.message });
+    logEvent("consume_failed", { ...ids, code: won.error.code });
     return json({ status: "error" }, 500);
   }
   if (!won.data) {
@@ -178,7 +178,7 @@ Deno.serve(async (req: Request) => {
   try {
     return await consume(body.h, body.s);
   } catch (e) {
-    logEvent("unhandled_exception", { message: e instanceof Error ? e.message : String(e) });
+    logEvent("unhandled_exception", { name: e instanceof Error ? e.name : typeof e });
     return json({ status: "error" }, 500);
   }
 });

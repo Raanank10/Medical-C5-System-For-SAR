@@ -8,10 +8,13 @@
 -- the server and shows a casualty who was just called dead as fully assessed. The command counts
 -- and the watchdog read the same column.
 --
--- Rule, same as the phone: assessed again only by vitals recorded at or after the undo. Until then
+-- Rule, as on the phone: vitals from before the undo do not count at the undo. Until then
 -- the flag is true, also when all five vitals were known before the black. Afterwards 073's trigger
 -- decides on every VITALS_RECORDED, as always. Vitals taken after the undo but synced before it
 -- (another phone) count, if the casualty's vitals are complete (app.vitals_set_complete, 073).
+-- Known limit (073, not changed here): once all five vitals were counted at any time, the next
+-- VITALS_RECORDED to arrive clears the flag, also one taken before the undo and synced after it.
+-- Rows undone before this file is applied are not touched (drill data stays as recorded).
 -- A casualty handed over, closed or self-evacuated keeps what the handover set.
 --
 -- How: a BEFORE UPDATE trigger on patients, instead of editing the 13 kB project_patient_state().
@@ -44,8 +47,7 @@ begin
 end;
 $function$;
 
-drop trigger if exists trg_black_undo_restores_assessment on public.patients;
-create trigger trg_black_undo_restores_assessment
+create or replace trigger trg_black_undo_restores_assessment
 before update of current_triage on public.patients
 for each row
 when (old.current_triage = 'black' and new.current_triage is distinct from old.current_triage)

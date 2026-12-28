@@ -60,7 +60,7 @@ function assert(condition, message) { if (!condition) throw new Error(message); 
     assert((await text()).includes('טרם פעיל') && await page.locator('#go').isVisible(), `not synced yet: can try again (got ${await text()})`);
     const evil = '<img src=x onerror="window.__xss=1">';
     answer = [200, { status: 'consumed', consumed_at: '2026-12-28T10:05:00Z', visual_id: 'P001', triage: 'red', destination_facility: evil, receiving_unit_transport: null,
-      mist: { mechanism: 'נפילה', injuries: evil, signs: 'דופק 90', treatment: null, injury_time: '2026-12-28T09:30:00Z', injury_time_source: 'site_open' } }];
+      mist: { mechanism: 'נפילה', injuries: evil, signs: 'דופק 90', treatment: 'none recorded', injury_time: '2026-12-28T09:30:00Z', injury_time_source: 'site_open' } }];
     await tap();
     const t = await text();
     assert(calls.length === 3 && calls.every((c) => c.h === token.get('h') && c.s === token.get('s')), `the token is sent as is (got ${JSON.stringify(calls)})`);
@@ -73,6 +73,14 @@ function assert(condition, message) { if (!condition) throw new Error(message); 
       await open(link.hash); answer = [code, body]; await tap();
       assert((await text()).includes(want) && !(await page.locator('#go').isVisible()), `${body.status} (got ${await text()})`);
     }
+    // A second casualty's link in the same tab: the first one leaves the screen and the button takes the second.
+    answer = [200, { status: 'consumed', consumed_at: '2026-12-28T10:05:00Z', visual_id: 'P001', triage: 'red', mist: null }];
+    await open(link.hash); await tap();
+    assert((await text()).includes('P001') && (await text()).includes('בעל פה'), 'no MIST: says to get it spoken');
+    await Promise.all([page.waitForEvent('load'), page.evaluate(() => { location.hash = '#h=second&s=other'; })]);
+    assert(!(await text()).includes('P001') && await page.locator('#go').isVisible(), `the first casualty is gone (got ${await text()})`);
+    await tap();
+    assert(calls.at(-1).h === 'second' && calls.at(-1).s === 'other', 'the button takes the second casualty');
     await open('#h=abc');
     assert((await text()).includes('לא תקין') && !(await page.locator('#go').isVisible()), 'a cut link says so');
     assert(!errors.length, `page errors: ${errors.join(' | ')}`);

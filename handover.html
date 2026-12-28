@@ -63,7 +63,7 @@ function showPatient(d){
   row('יעד', [d.destination_facility, d.receiving_unit_transport].filter(Boolean).join(' · ')||'לא צוין');
   if(!d.mist){ row('MIST', 'אין סיכום MIST זמין. קבל אותו בעל פה מהצוות המוסר.'); return; }
   row('שעת פציעה', injuryTime(d.mist));
-  [['מנגנון','mechanism'],['פציעות','injuries'],['סימנים','signs'],['טיפול','treatment']].forEach(([label,key])=>row(label, String(d.mist[key]||'לא תועד')));
+  [['מנגנון','mechanism'],['פציעות','injuries'],['סימנים','signs'],['טיפול','treatment']].forEach(([label,key])=>row(label, !d.mist[key]||d.mist[key]==='none recorded' ? 'לא תועד' : String(d.mist[key])));
 }
 const PROBLEMS={
   not_found:['pending','הקישור טרם פעיל','ייתכן שהטלפון של הצוות המוסר עוד לא הסתנכרן. נסה שוב בעוד דקה, או קבל את הפרטים בעל פה.','נסה שוב'],
@@ -85,6 +85,9 @@ async function consume(){
   show(p[0], p[1]+(at?` · ${at}`:''), p[2], p[3]);
 }
 $('go').addEventListener('click', consume);
+// Another casualty's link opened in this tab changes only what follows the #: start over, so the
+// casualty on screen and the one the button takes are always the link's.
+addEventListener('hashchange', ()=>location.reload());
 if(token.h && token.s) show('', 'מסירת פצוע', 'לחץ רק אם אתה הצוות שמקבל את הפצוע. פרטי הפצוע יוצגו פעם אחת, והקישור ייסגר.', 'קיבלתי את הפצוע · הצג פרטים');
 else show(...PROBLEMS.invalid);
 </script>

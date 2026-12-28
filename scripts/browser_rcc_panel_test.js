@@ -422,6 +422,14 @@ async function checkSuspectedDead(browser, rel, file, user) {
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-removed.png` });
   await page.evaluate(() => expireRccEvacBanner()); await refresh(); al = await alarm();
   assert(al.n === 1 && al.banner && al.feed === 1, `${where}: the alert does not time out or repeat (got ${JSON.stringify(al)})`);
+  // Marked again before "ראיתי": the banner must not keep saying the casualty is alive.
+  SERVER.dead = dead; SERVER.boards[INC1][1].priority = 'not_urgent'; await refresh(); al = await alarm();
+  assert(al.n === 0 && !al.banner, `${where}: marked again closes the banner (got ${JSON.stringify(al)})`);
+  SERVER.dead = { [INC1]: [] }; SERVER.boards[INC1][1].priority = 'urgent'; await refresh(); al = await alarm();
+  assert(al.n === 1 && al.banner, `${where}: removed again alerts again (got ${JSON.stringify(al)})`);
+  // A reload before "ראיתי" keeps the alert, for the same user only.
+  const kept = await page.evaluate(() => { saveDemoState(); const s = JSON.parse(JSON.stringify(rescueDeadToSave())); _rescueDeadShown = new Set(); _rescueDeadRemoved = []; _rescueDeadSaved = { ...s, user: 'someone-else' }; renderRccEvacBanner(); checkRescueDeadRemoved(); const other = _rescueDeadRemoved.length; _rescueDeadSaved = s; checkRescueDeadRemoved(); return { other, own: _rescueDeadRemoved.length, banner: !!document.querySelector('[data-rcc-banner="dead_removed"]') }; });
+  assert(kept.other === 0 && kept.own === 1 && kept.banner, `${where}: saved for the same user (got ${JSON.stringify(kept)})`);
   await page.click('#rcc-evac-banner button'); al = await alarm();
   assert(al.n === 0 && !al.banner && al.row, `${where}: "ראיתי" closes the banner, the row keeps the line (got ${JSON.stringify(al)})`);
   // Corrected to yellow / green: the board stays "not urgent", the refreshed marks remove it.
@@ -440,6 +448,8 @@ async function checkSuspectedDead(browser, rel, file, user) {
   assert(await page.evaluate((id) => _rescueSuspectedDead[id].size === 0, INC1), `${where}: the overview drops it too`);
   al = await alarm();
   assert(al.n === 0 && !al.row, `${where}: a failed marks call is not a correction, no alert (got ${JSON.stringify(al)})`);
+  // ... also when the app was reloaded in between (the mark is saved as shown, not only on the casualty).
+  await page.evaluate(async () => { await saveDemoState(); _rescueDeadShown = new Set(); _rescueDeadSaved = JSON.parse(await secureGetItem(DEMO_STORAGE_KEY)).rescueDead; });
   SERVER.dead = { [INC1]: [] }; await refresh(); al = await alarm();
   assert(al.n === 1, `${where}: the correction is announced once the server answers again (got ${JSON.stringify(al)})`);
   await page.evaluate(() => dismissRccEvacBanner());

@@ -37,7 +37,7 @@ function createClient() {
       eq(c, v) { q.filters.push((r) => r[c] === v); return b; }, is(c, v) { q.filters.push((r) => r[c] === v); return b; }, gt(c, v) { q.filters.push((r) => r[c] > v); return b; },
       async maybeSingle() {
         await tick();
-        if (fail === `${table}:${q.op}`) return { data: null, error: { message: 'down' } };
+        if (fail === `${table}:${q.op}`) return { data: null, error: { code: 'X1', message: `down: ${H}` } };
         const hit = db[table].find((r) => q.filters.every((f) => f(r)));
         if (hit && q.op === 'update') Object.assign(hit, q.values);
         return { data: hit ? { ...hit } : null, error: null };
@@ -84,6 +84,7 @@ const consumed = () => db.patient_handover_tokens[0].consumed_at;
   for (const f of ['patient_handover_tokens:select', 'patients:select', 'events:select', 'patient_handover_tokens:update']) {
     reset(); fail = f;
     assert.equal((await post({ h: H, s: S })).code, 500, f);
+    assert(logs.length && !logs.some((l) => l.includes(H)), 'an error log never quotes the request');
     assert.equal(consumed(), null, f);
     fail = null;
     assert.equal((await post({ h: H, s: S })).code, 200, f);
