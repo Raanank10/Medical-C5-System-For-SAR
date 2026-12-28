@@ -3007,7 +3007,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   }
 
   // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
-  // 2026-12-28: "low" below the first, "high" above the second. Display only: MSTART never uses pulse.
+  // 2026-12-28: "low" below the first, "high" above the second. "High" is also where slowPulseClimb
+  // starts. MSTART never uses pulse.
   function pulseLimits(patient) {
     return isPediatricPatient(patient) ? { low: 70, high: 140 } : { low: 60, high: 100 };
   }
@@ -3016,7 +3017,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // fall to the last counted reading, so a slow climb adds up (104, 114, 122 = +18) and an older
   // rise never hides a fall that came after it. A step back of one count (one missed beat in 15 s is
   // 4/min, one missed breath in 30 s is 2/min, 1% SpO2) does not end the run: 104, 114, 113, 122 is
-  // still +18. Display only: it raises no alert and has no clinical limit. Null when fewer than two
+  // still +18. It has no limit of its own and raises nothing; slowPulseClimb builds on it. Null when fewer than two
   // readings were counted, or when the last one is not the value on the screen.
   const TREND_COUNT_STEP = { pulse: 4, rr: 2, spo2: 1 };
   function vitalTrend(history, key, shownValue) {
@@ -3057,7 +3058,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   function slowPulseClimb(patient = {}) {
     if (!needsVitals(patient)) return null;
     const points = (Array.isArray(patient.vitalsHistory) ? patient.vitalsHistory : [])
-      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h.pulse))
+      .filter((h) => h && Number.isFinite(h.t) && h.pulse > 0)
       .sort((a, b) => a.t - b.t);
     const high = pulseLimits(patient).high;
     let raised = null;
@@ -3067,7 +3068,10 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
       const recent = points.slice(0, i + 1).filter((h) => now.t - h.t <= PULSE_CLIMB_WINDOW_MS);
       const climb = vitalTrend(recent, "pulse", now.pulse);
       if (!climb || climb.delta < PULSE_CLIMB_RISE) continue;
-      if (raised && raised.t > climb.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
+      // The same climb is judged on all its readings, not on the 90 minutes: a climb that outlasts the
+      // window is still one climb and needs another 16.
+      const whole = vitalTrend(points.slice(0, i + 1), "pulse", now.pulse);
+      if (raised && raised.t > whole.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
       raised = now;
     }
     const last = points[points.length - 1];
@@ -11555,7 +11559,8 @@ function deteriorationIndex(p){
   const avpuDown=avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
   const bpDown=bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
   if((p.deterioration&&p.deterioration.length) || (rrUp && avpuDown) || bpDown) return {label:'↑↑ RR / ↓ AVPU', cls:'badge-red', detail:'חשד הידרדרות · הסלמה לחוג"ד'};
-  if(openPulseClimb(p)) return {label:'↑ דופק', cls:'badge-yellow', detail:'דופק בעלייה הדרגתית: ספור שוב ובדוק דימום'};
+  const climb=C5Rules.slowPulseClimb(p); // also after "נבדק": a pulse still climbing is not "Stable"
+  if(climb) return {label:'↑ דופק', cls:'badge-yellow', detail:openPulseClimb(p)?'דופק בעלייה הדרגתית: ספור שוב ובדוק דימום':`דופק בעלייה הדרגתית ${climb.from}→${climb.to} · נבדק`};
   return {label:'Stable', cls:'badge-green', detail:'שמור תזמון מעקב נוכחי'};
 }
 function zoneLabel(){
@@ -14110,7 +14115,7 @@ function renderPatientVitals(p){
   const rrCounted=v.rr===0 || (v.rr!=null && vitalObserved(p,'rr'));
   const flagLines=[critical?.text ? escAttr(critical.text) : '', flags.length ? `⚠ הידרדרות: ${flags.map(f=>`<bdi>${f}</bdi>`).join(' · ')}` : ''].filter(Boolean);
   const flagBox=flagLines.length?`<div class="vital-flags" style="background:rgba(230,57,70,0.14);border:1px solid ${R};border-radius:10px;padding:8px 11px;margin-bottom:8px;font-weight:800;font-size:15px;line-height:1.4;color:${R}">${p.vitalsFrom?'<div style="font-size:12px">מבדיקה קודמת במכשיר זה:</div>':''}${flagLines.map(l=>`<div>${l}</div>`).join('')}</div>`:'';
-  return `${flagBox}
+  return `${flagBox}${renderPulseClimbPrompt(p)}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
       ${tile('pulse','דופק'+vitalSourceTag(p,'pulse'),v.pulse??pulseDisplay(p),v.pulse!=null,38,rangeBar(v.pulse,40,180,pulseZones,trends.pulse,status.pulse?.[1],'pulse'))}
       ${tile('spo2','SpO₂'+vitalSourceTag(p,'spo2'),spo2?`${spo2}%`:v.spo2_unavailable?'אין מד סטורציה':'לא נמדד',!!spo2,38,rangeBar(spo2,80,100,spo2Zones,trends.spo2,status.spo2?.[1],'spo2'))}
@@ -14119,8 +14124,6 @@ function renderPatientVitals(p){
     </div>
     <div class="vital-tile" data-vital="bp_estimate" style="background:var(--surface2);border-radius:12px;padding:9px 11px;margin-bottom:8px${flagged('bp_estimate')?`;box-shadow:inset 0 0 0 2px ${R}`:''}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:13px;color:${M}">לחץ דם${vitalSourceTag(p,'bp_estimate')}</span><b class="vital-value" style="font-size:15px;color:${status.bp_estimate?.[1]||M}">${v.bp_estimate&&!black&&old('bp_estimate')?'היה: ':''}${BP_LABELS[v.bp_estimate]||'לא נמדד'}</b></div>${kept('bp_estimate')}</div>`;
 }
-// How old the vitals are, the tourniquet clock and the vital signs: drawn again while the screen is
-// open (refreshPatientVitalsBlock), so a value never stays "תקין" after it became overdue.
 // Slow pulse climb (C5Rules.slowPulseClimb): a request to count again and look for bleeding, not an
 // alert: p.alert, triage and sync are untouched. "נבדק" closes it until the pulse climbs another 16.
 function openPulseClimb(p){
@@ -14142,6 +14145,8 @@ function closePulseClimbPrompt(id, at){
   saveDemoState();
   openPatient(id);
 }
+// How old the vitals are, the tourniquet clock and the vital signs: drawn again while the screen is
+// open (refreshPatientVitalsBlock), so a value never stays "תקין" after it became overdue.
 function patientHeroVitalsHtml(p){
   const tq=tourniquetTimerLabel(p);
   const vt=C5Rules.vitalsTimer(p);
@@ -14158,7 +14163,7 @@ function patientHeroVitalsHtml(p){
         ${tq?`<span class="tq-timer ${tq.cls}">${tq.label}</span>`:''}
       </div>
       ${remoteVitalsSourceLine(p)}
-      ${renderPulseClimbPrompt(p)}${renderPatientVitals(p)}`;
+      ${renderPatientVitals(p)}`;
 }
 function openPatient(id){
   const p=patients.find(x=>x.id===id); if(!p) return;

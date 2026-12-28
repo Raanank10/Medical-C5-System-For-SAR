@@ -1066,6 +1066,9 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(climb([[0, 104], [10, 114], [20, 122], [30, 116]]), null, "a real fall ends the climb");
   assert.equal(climb([[0, 88], [10, 96], [20, 104], [30, 100]]), null, "back to the limit ends it");
   assert.deepEqual(climb([[0, 104], [10, 114], [20, 122], [30, 106], [40, 114], [50, 122]]), [50, 106, 122, 20], "a second climb prompts again");
+  assert.deepEqual(climb([[0, 102], [10, 114], [20, 118], [60, 114], [90, 126], [100, 130]]), [20, 102, 130, 100], "a climb longer than 90 minutes is still one climb: +12 is not a new prompt");
+  assert.deepEqual(climb([[0, 102], [10, 114], [20, 118], [60, 114], [90, 126], [100, 134]]), [100, 102, 134, 100], "+16 is");
+  assert.equal(climb([[0, 0], [10, 90], [20, 110]]), null, "a pulse of 0 is not where a climb begins");
   // Children under 8.
   assert.equal(climb([[0, 120], [10, 130], [20, 140]], { patientAge: 5 }), null);
   assert.deepEqual(climb([[0, 120], [10, 130], [20, 141]], { patientAge: 5 }), [20, 120, 141, 20]);

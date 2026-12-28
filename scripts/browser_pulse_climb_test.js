@@ -91,6 +91,9 @@ const look = (page) => page.evaluate((id) => {
     await page.click('[data-pulse-climb] button:has-text("נבדק")');
     s = await look(page);
     assert.deepEqual([s.card, s.checked], [null, 1]);
+    assert.match(s.list, /↑ דופק/);
+    assert.match(s.list, /104→124 · נבדק/);
+    assert.equal(/Stable/.test(s.list), false, 'checked is not stable');
     await count(page, 132);
     assert.equal((await look(page)).card, null);
     await count(page, 136);
@@ -112,6 +115,12 @@ const look = (page) => page.evaluate((id) => {
     await count(page, 116);
     s = await look(page);
     assert.deepEqual([s.card, s.alert, s.flags.length], [null, true, 1]);
+
+    // With a red warning from the same check, the red one comes first.
+    await setup(page, [[20, 104], [10, 112]]);
+    await count(page, 120);
+    await page.evaluate((id) => { patients.find((q) => q.id === id).deterioration = ['⬇ SpO₂ 97→91%']; openPatient(id); }, ID);
+    assert.equal(await page.evaluate(() => { const red = document.querySelector('.vital-flags'), card = document.querySelector('[data-pulse-climb]'); return red.getBoundingClientRect().bottom <= card.getBoundingClientRect().top; }), true);
 
     // Child under 8: 140. Deceased: never.
     await setup(page, [[20, 120], [10, 128], [1, 140]], { patientAge: 5, patientAgeGroup: 'pediatric' });

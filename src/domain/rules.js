@@ -141,7 +141,8 @@
   }
 
   // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
-  // 2026-12-28: "low" below the first, "high" above the second. Display only: MSTART never uses pulse.
+  // 2026-12-28: "low" below the first, "high" above the second. "High" is also where slowPulseClimb
+  // starts. MSTART never uses pulse.
   function pulseLimits(patient) {
     return isPediatricPatient(patient) ? { low: 70, high: 140 } : { low: 60, high: 100 };
   }
@@ -150,7 +151,7 @@
   // fall to the last counted reading, so a slow climb adds up (104, 114, 122 = +18) and an older
   // rise never hides a fall that came after it. A step back of one count (one missed beat in 15 s is
   // 4/min, one missed breath in 30 s is 2/min, 1% SpO2) does not end the run: 104, 114, 113, 122 is
-  // still +18. Display only: it raises no alert and has no clinical limit. Null when fewer than two
+  // still +18. It has no limit of its own and raises nothing; slowPulseClimb builds on it. Null when fewer than two
   // readings were counted, or when the last one is not the value on the screen.
   const TREND_COUNT_STEP = { pulse: 4, rr: 2, spo2: 1 };
   function vitalTrend(history, key, shownValue) {
@@ -191,7 +192,7 @@
   function slowPulseClimb(patient = {}) {
     if (!needsVitals(patient)) return null;
     const points = (Array.isArray(patient.vitalsHistory) ? patient.vitalsHistory : [])
-      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h.pulse))
+      .filter((h) => h && Number.isFinite(h.t) && h.pulse > 0)
       .sort((a, b) => a.t - b.t);
     const high = pulseLimits(patient).high;
     let raised = null;
@@ -201,7 +202,10 @@
       const recent = points.slice(0, i + 1).filter((h) => now.t - h.t <= PULSE_CLIMB_WINDOW_MS);
       const climb = vitalTrend(recent, "pulse", now.pulse);
       if (!climb || climb.delta < PULSE_CLIMB_RISE) continue;
-      if (raised && raised.t > climb.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
+      // The same climb is judged on all its readings, not on the 90 minutes: a climb that outlasts the
+      // window is still one climb and needs another 16.
+      const whole = vitalTrend(points.slice(0, i + 1), "pulse", now.pulse);
+      if (raised && raised.t > whole.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
       raised = now;
     }
     const last = points[points.length - 1];
