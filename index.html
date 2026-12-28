@@ -6969,7 +6969,7 @@ function saveDemoState(){
       }
       if(_demoSandbox) return; // queued before a sandbox opened: it would store the sample data (WP-43)
       demoRevision += 1;
-      await secureSetItem(DEMO_STORAGE_KEY, JSON.stringify({schemaVersion:6,appVersion:APP_VERSION,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt,rescueDead:rescueDeadToSave()}));
+      await secureSetItem(DEMO_STORAGE_KEY, JSON.stringify({schemaVersion:6,appVersion:APP_VERSION,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,rescueDead:rescueDeadToSave(),pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt}));
     }catch(e){}
   });
 }
