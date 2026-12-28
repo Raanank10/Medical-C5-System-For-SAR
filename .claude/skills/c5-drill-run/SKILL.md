@@ -20,7 +20,8 @@ The run itself is the owner's. This skill prepares it and reads the results. The
 
 Known before the run, so not a surprise finding:
 - The app has no screen wake lock, and alerts run on page timers: with the screen locked nothing alerts. The checklist turns auto-lock off on every phone.
-- The handover link probably opens as raw code: Supabase rewrites `text/html` from Edge Functions to `text/plain` unless the project has a custom domain ([limits](https://supabase.com/docs/guides/functions/limits)), and `handover-consume` returns HTML. The run confirms it or not (T6).
+- The handover link probably opens as raw code: Supabase rewrites `text/html` from Edge Functions to `text/plain` unless the project has a custom domain ([limits](https://supabase.com/docs/guides/functions/limits)), and `handover-consume` returns HTML. The run confirms it or not (T6). The fix (a page next to the app, V2.99.124) is a separate PR, to be merged after the drill.
+- Out of this run on purpose, so say "not tested" and not "works": undoing a black (V2.99.121) and the rescue chain's phones ("חשד לנפטר", V2.99.120). They need a paramedic or physician and an RPC / RCC, and a second run.
 
 ## After (the owner sends the incident number)
 
