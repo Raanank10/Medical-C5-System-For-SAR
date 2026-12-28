@@ -34,6 +34,18 @@ Checked by `scripts/browser_mobile_layout_test.js` at 375x812 and 412x915, RTL, 
 - A recorded tourniquet's limb can be corrected, or an entry recorded by mistake cancelled, from the patient screen as well as from the sweep card. Cancelling asks first, because it stops that tourniquet's 45/60/120-minute alerts. Only roles that may write clinical events get these controls.
 - No internal key (such as `stale_vitals`) is ever shown: every missing-data key has a Hebrew label in `DEBT_LABELS` (`tests/debt-labels.test.js`).
 
+## Medic's Patient List (V2.99.124, owner chose option B, 2026-12-28)
+
+`screen-dashboard`, checked by `scripts/browser_medic_patient_list_test.js` at 412, 375 and 360px.
+
+- Six colour buttons on top (all, red, yellow, green, black, pending) are both the counts of the casualties on the list and the filter. When the incident's totals differ (casualties on the way or evacuated, or reported before arrival), one line under them gives the totals.
+- One compact row per casualty, framed in the triage colour with the colour written in words; pending is dashed. In order: ID, injury, age group, "✓ טיפלתי"; location, trapped status, patient status; tourniquet; deterioration and other warnings; other life-saving treatment; vitals (left out when there are none); the elderly caution; the next step, what is missing and what has not synced. Only the first missing item is written, with "ועוד N"; the full list with its colour tiers, the source of the triage and the responsible medic are in "מה חסר" on the patient's screen. A tap opens the patient.
+- The vitals clock is its own button on the row and opens the vitals sheet. It shows how late the check is ("באיחור 3 דק׳" is 3 minutes past the interval, not the age of the reading), or how long is left.
+- A casualty with no real vitals reading shows "לא נמדד", never a number counted from nothing and never "stable" (`vitalsBoardStatus` in `src/domain/rules.js`, `hasVitalsReading` in `index.html`). MSTART answers are not a reading; a range button is. The PC tile uses the same answer. After the interval passes from registration, or at once on a red casualty, the block turns white and dark red.
+- Vitals are marked only by limits MSTART already treats as red: AVPU other than A, breathing 0 or outside the band for the age (a range button too), SpO₂ below 94, no palpable radial pulse. MSTART has no pulse limit, so pulse is never marked; a weak radial pulse is written "80+ חלש" and not marked. An unobserved vital is "–". A value older than the interval says how old it is when newer readings restarted the clock.
+- The tourniquet strip is outlined at first, orange from 60 minutes, white with dark-red text and "!" from 120.
+- The most severe "act now" alert (critical before high) is open above the list; the others open from the alerts bar. "סריקת MSTART" and "עוד" stay in the bottom bar. "עוד" holds the site update, supply request, zone change, full patient form, observer note, the other filters and the drill data. A filter chosen there is announced above the list with "הצג הכל". A supply request tied to one casualty is in the patient screen's "עוד".
+
 ## New Patient Flow
 
 The New Patient flow prioritizes speed and minimum safe capture.
