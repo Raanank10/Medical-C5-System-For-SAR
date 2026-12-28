@@ -1,0 +1,135 @@
+// Real-browser test of the slow pulse climb prompt (owner, clinically approved 2026-12-28): saved
+// through the real vitals sheet from the patient list, seen there and on the patient screen, once per
+// climb and again after another 16, closed by "נבדק", and never an alert, a triage change or a new
+// synced event.
+// Run: npm install && node scripts/browser_pulse_climb_test.js
+const assert = require('node:assert/strict');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const file = path.join(path.resolve(__dirname, '..'), 'index.html');
+const PIN = '135790';
+const ID = 'tour-r1';
+
+// Resets the casualty: rows are [minutes ago, pulse].
+const setup = (page, rows, patch = {}) => page.evaluate(([id, list, extra]) => {
+  const x = patients.find((q) => q.id === id), n = Date.now();
+  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
+  const rest = { spo2: 97, rr: 18, avpu: 'A', bp_estimate: 'radial' };
+  Object.assign(x, { triage: 'green', patientStatus: 'in_treatment', alert: false, deterioration: [], events: [] });
+  x.vitalsHistory = list.map(([a, pulse]) => ({ t: n - a * 60000, pulse, ...rest }));
+  const l = x.vitalsHistory[x.vitalsHistory.length - 1];
+  x.vitals = { pulse: l.pulse, ...rest };
+  x.lastVitalsAt = l.t;
+  x.vitalsObserved = observedFrom(x.vitals, l.t, 'manual');
+  Object.assign(x, extra);
+  closeAllOpenModals(); goTo('dashboard'); renderDashboard();
+}, [ID, rows, patch]);
+
+// One count through the vitals sheet, opened from the list. Pulse is counted for 15 s, times 4.
+const count = (page, pulse) => page.evaluate(async ([id, beats]) => {
+  const before = new Set(getOutbox().map((e) => e.local_event_id));
+  goTo('dashboard'); openQuickVitals(id);
+  counts.mpulse15 = beats; markCounted('mpulse15');
+  modalTreatmentNeeded = false;
+  await saveModalVitals();
+  return getOutbox().filter((e) => !before.has(e.local_event_id)).map((e) => e.type);
+}, [ID, pulse / 4]);
+
+const look = (page) => page.evaluate((id) => {
+  const x = patients.find((q) => q.id === id);
+  goTo('dashboard'); renderDashboard();
+  const row = [...document.querySelectorAll('#patient-list .patient-card')].find((c) => c.getAttribute('onclick')?.includes(id));
+  const list = row ? row.innerText : '';
+  openPatient(id);
+  const card = document.querySelector('#detail-vitals [data-pulse-climb]');
+  return {
+    list, card: card ? card.innerText.replace(/\s+/g, ' ') : null, fits: !card || card.scrollWidth <= card.clientWidth + 1,
+    alert: x.alert, triage: x.triage, flags: x.deterioration, rec: x.priorityRecommendation || null,
+    raised: x.events.filter((e) => e.type === 'PULSE_SLOW_CLIMB').length,
+    checked: x.events.filter((e) => e.type === 'PULSE_SLOW_CLIMB_CHECKED').length,
+  };
+}, ID);
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.route('**/supabase-js@*/**', (r) => r.fulfill({ contentType: 'application/javascript', body: '' }));
+    await page.goto('file://' + file, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(300);
+    await page.fill('#pin-gate-setup-new', PIN);
+    await page.fill('#pin-gate-setup-confirm', PIN);
+    await page.click('#pin-gate-setup-btn');
+    await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'screen-login');
+    await page.evaluate(() => { goTo('demo'); startRoleDashboard('medic'); seedTourSandboxData(); });
+
+    // 104, 112, then 120 counted now.
+    await setup(page, [[20, 104], [10, 112]]);
+    let s = await look(page);
+    assert.equal(s.card, null);
+    assert.match(s.list, /Stable/);
+    const types = await count(page, 120);
+    assert(await page.getByText('דופק בעלייה הדרגתית: ספור שוב ובדוק דימום').last().isVisible(), 'said when saved from the list');
+    assert.deepEqual(types, ['VITALS_RECORDED'], 'nothing new is sent to the server');
+    s = await look(page);
+    assert.match(s.card, /דופק בעלייה הדרגתית: ספור שוב ובדוק דימום.*104 → 120.*20 דק/);
+    assert.equal(s.fits, true);
+    assert.match(s.list, /↑ דופק/);
+    assert.equal(/Stable/.test(s.list), false, 'the list never calls a climbing pulse stable');
+    assert.deepEqual([s.alert, s.triage, s.flags, s.rec, s.raised], [false, 'green', [], null, 1], 'no alert, no flag, no triage change');
+
+    // Another check in the same climb: the prompt stays, but is not raised again.
+    await count(page, 124);
+    s = await look(page);
+    assert.match(s.card, /104 → 124/);
+    assert.equal(s.raised, 1);
+
+    // "Checked" closes it; the climb goes on quietly until another 16 (120 -> 136).
+    await page.click('[data-pulse-climb] button:has-text("נבדק")');
+    s = await look(page);
+    assert.deepEqual([s.card, s.checked], [null, 1]);
+    await count(page, 132);
+    assert.equal((await look(page)).card, null);
+    await count(page, 136);
+    s = await look(page);
+    assert.match(s.card, /104 → 136/);
+    assert.equal(s.raised, 2);
+    // A real fall ends it without a tap.
+    await count(page, 116);
+    assert.equal((await look(page)).card, null);
+
+    // "Count again" opens the vitals sheet.
+    await setup(page, [[20, 104], [10, 112]]);
+    await count(page, 120); await look(page);
+    await page.click('[data-pulse-climb] button:has-text("ספור שוב")');
+    assert.equal(await page.locator('#vitals-modal').isVisible(), true);
+
+    // A jump of 25 still raises the existing alert.
+    await setup(page, [[10, 88]]);
+    await count(page, 116);
+    s = await look(page);
+    assert.deepEqual([s.card, s.alert, s.flags.length], [null, true, 1]);
+
+    // Child under 8: 140. Deceased: never.
+    await setup(page, [[20, 120], [10, 128], [1, 140]], { patientAge: 5, patientAgeGroup: 'pediatric' });
+    assert.equal((await look(page)).card, null);
+    await setup(page, [[20, 120], [10, 128], [1, 144]], { patientAge: 5, patientAgeGroup: 'pediatric' });
+    assert.match((await look(page)).card, /120 → 144/);
+    await setup(page, [[20, 104], [10, 112], [1, 120]], { triage: 'black', patientStatus: 'deceased' });
+    assert.equal((await look(page)).card, null);
+
+    // A newer reading from another phone raises it on an open patient screen.
+    await setup(page, [[20, 104], [10, 112]]);
+    await page.evaluate((id) => {
+      goTo('patient'); openPatient(id);
+      applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() - 1000).toISOString(), payload_json: { pulse: 120, spo2: 97, rr: 18, avpu: 'A', bp_estimate: 'radial' } }]);
+    }, ID);
+    assert.equal(await page.locator('#detail-vitals [data-pulse-climb]').count(), 1);
+
+    assert.deepEqual(errors, []);
+    console.log('Pulse climb prompt test passed.');
+  } finally { await browser.close(); }
+})().catch((e) => { console.error(e.stack || e); process.exit(1); });

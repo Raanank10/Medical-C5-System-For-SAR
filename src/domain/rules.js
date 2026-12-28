@@ -175,7 +175,40 @@
         start = point;
       }
     }
-    return { from: start.v, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+    return { from: start.v, since: start.t, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+  }
+
+  // Slow pulse climb (owner, clinically approved 2026-12-28): the deterioration flag needs a jump of
+  // 25 between two checks, so 104, 114, 122 raised nothing. A yellow "count again, check for bleeding"
+  // prompt when the last two counted checks each rose, by 16 or more since the climb began, counted
+  // within 90 minutes, to above the "high" limit (pulseLimits: 100, children under 8: 140). Once per
+  // climb, and again only after another 16. Never for a casualty who needs no vitals (deceased, black,
+  // handed over). It changes no triage and is not an alert; no prompt never means no bleeding.
+  // Returns null, or the open climb: `at` is the reading that raised it (a tap on "checked" closes
+  // that one only), from / to / minutes are the whole climb up to the last counted pulse.
+  const PULSE_CLIMB_RISE = 16;
+  const PULSE_CLIMB_WINDOW_MS = 90 * 60000;
+  function slowPulseClimb(patient = {}) {
+    if (!needsVitals(patient)) return null;
+    const points = (Array.isArray(patient.vitalsHistory) ? patient.vitalsHistory : [])
+      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h.pulse))
+      .sort((a, b) => a.t - b.t);
+    const high = pulseLimits(patient).high;
+    let raised = null;
+    for (let i = 2; i < points.length; i += 1) {
+      const now = points[i];
+      if (now.pulse <= high || now.pulse <= points[i - 1].pulse || points[i - 1].pulse <= points[i - 2].pulse) continue;
+      const recent = points.slice(0, i + 1).filter((h) => now.t - h.t <= PULSE_CLIMB_WINDOW_MS);
+      const climb = vitalTrend(recent, "pulse", now.pulse);
+      if (!climb || climb.delta < PULSE_CLIMB_RISE) continue;
+      if (raised && raised.t > climb.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
+      raised = now;
+    }
+    const last = points[points.length - 1];
+    if (!raised || last.pulse <= high) return null;
+    const whole = vitalTrend(points, "pulse", last.pulse);
+    if (!whole || whole.delta <= 0 || whole.since >= raised.t) return null; // that climb is over
+    return { at: raised.t, from: whole.from, to: last.pulse, minutes: whole.minutes };
   }
 
   function elapsedMinutes(timestamp, nowMs = Date.now()) {
@@ -1137,6 +1170,7 @@
     vitalsIntervalMsFor,
     vitalsTimer,
     vitalTrend,
+    slowPulseClimb,
     pulseLimits,
   };
 });

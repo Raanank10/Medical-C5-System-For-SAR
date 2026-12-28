@@ -95,15 +95,18 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 
 ## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.123)
 
-Display only: none of these change triage or raise an alert.
+None of these change triage or raise an alert. The slow pulse climb is a prompt to count again and check for bleeding.
 
 | Parameter | Value | Status |
 |---|---|---|
 | Pulse word and color (`pulseLimits`) | Adults: low below 60, high above 100. Children under 8: low below 70, high above 140 | Clinically verified by the owner, 2026-12-28 |
 | SpO2 word and color | Low below 94, borderline 94-96 | Existing color limits; the words were approved with the screen design, 2026-12-28 |
 | Trend (`vitalTrend`) | From the start of the current rise or fall; a step back of up to pulse 4, breathing 2, SpO2 1 is counting noise | The noise steps come from how each vital is counted; not separately reviewed |
+| Slow pulse climb (`slowPulseClimb`, V2.99.125) | Two rising checks in a row, 16 or more since the climb began, within 90 minutes, to above 100 (children under 8: above 140); again only after another 16 | Clinically approved by the owner, 2026-12-28 |
 
-**Questions for the reviewer**: Should a slow climb alert (104 to 122 in 20 minutes raises nothing, because the pulse flag needs a change of 25 between two checks)? AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
+What the slow climb rule rests on: a simulation with our own counting-error assumptions (adults only, a check every 10 minutes, one hour), not patient data. It prompted for 54-69% of casualties climbing from 104 to 122 in 20 minutes and 85-90% climbing from 100 to 130 in an hour, and for 2-15% of casualties whose pulse was steady. The child limit was not simulated. It misses real climbs, so no prompt must never be read as "not bleeding".
+
+**Questions for the reviewer**: MSTART ignores the pulse, so a red casualty whose other vitals are normal is offered "שיפור במדדים" (a lower priority) even while the slow climb prompt is open: should that offer wait until the climb is checked? AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
 
 ## What the System Already Does to Support Human Override
 

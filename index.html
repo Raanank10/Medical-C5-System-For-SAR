@@ -1075,7 +1075,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99123</div>
+      <div class="demo-kicker">Demo V2.99125</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1173,7 +1173,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99123</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99125</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1183,7 +1183,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99123</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99125</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3041,7 +3041,40 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
         start = point;
       }
     }
-    return { from: start.v, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+    return { from: start.v, since: start.t, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+  }
+
+  // Slow pulse climb (owner, clinically approved 2026-12-28): the deterioration flag needs a jump of
+  // 25 between two checks, so 104, 114, 122 raised nothing. A yellow "count again, check for bleeding"
+  // prompt when the last two counted checks each rose, by 16 or more since the climb began, counted
+  // within 90 minutes, to above the "high" limit (pulseLimits: 100, children under 8: 140). Once per
+  // climb, and again only after another 16. Never for a casualty who needs no vitals (deceased, black,
+  // handed over). It changes no triage and is not an alert; no prompt never means no bleeding.
+  // Returns null, or the open climb: `at` is the reading that raised it (a tap on "checked" closes
+  // that one only), from / to / minutes are the whole climb up to the last counted pulse.
+  const PULSE_CLIMB_RISE = 16;
+  const PULSE_CLIMB_WINDOW_MS = 90 * 60000;
+  function slowPulseClimb(patient = {}) {
+    if (!needsVitals(patient)) return null;
+    const points = (Array.isArray(patient.vitalsHistory) ? patient.vitalsHistory : [])
+      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h.pulse))
+      .sort((a, b) => a.t - b.t);
+    const high = pulseLimits(patient).high;
+    let raised = null;
+    for (let i = 2; i < points.length; i += 1) {
+      const now = points[i];
+      if (now.pulse <= high || now.pulse <= points[i - 1].pulse || points[i - 1].pulse <= points[i - 2].pulse) continue;
+      const recent = points.slice(0, i + 1).filter((h) => now.t - h.t <= PULSE_CLIMB_WINDOW_MS);
+      const climb = vitalTrend(recent, "pulse", now.pulse);
+      if (!climb || climb.delta < PULSE_CLIMB_RISE) continue;
+      if (raised && raised.t > climb.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
+      raised = now;
+    }
+    const last = points[points.length - 1];
+    if (!raised || last.pulse <= high) return null;
+    const whole = vitalTrend(points, "pulse", last.pulse);
+    if (!whole || whole.delta <= 0 || whole.since >= raised.t) return null; // that climb is over
+    return { at: raised.t, from: whole.from, to: last.pulse, minutes: whole.minutes };
   }
 
   function elapsedMinutes(timestamp, nowMs = Date.now()) {
@@ -4003,6 +4036,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     vitalsIntervalMsFor,
     vitalsTimer,
     vitalTrend,
+    slowPulseClimb,
     pulseLimits,
   };
 });
@@ -4062,7 +4096,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.123';
+const APP_VERSION = '2.99.125';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -11521,6 +11555,7 @@ function deteriorationIndex(p){
   const avpuDown=avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
   const bpDown=bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
   if((p.deterioration&&p.deterioration.length) || (rrUp && avpuDown) || bpDown) return {label:'↑↑ RR / ↓ AVPU', cls:'badge-red', detail:'חשד הידרדרות · הסלמה לחוג"ד'};
+  if(openPulseClimb(p)) return {label:'↑ דופק', cls:'badge-yellow', detail:'דופק בעלייה הדרגתית: ספור שוב ובדוק דימום'};
   return {label:'Stable', cls:'badge-green', detail:'שמור תזמון מעקב נוכחי'};
 }
 function zoneLabel(){
@@ -14086,6 +14121,27 @@ function renderPatientVitals(p){
 }
 // How old the vitals are, the tourniquet clock and the vital signs: drawn again while the screen is
 // open (refreshPatientVitalsBlock), so a value never stays "תקין" after it became overdue.
+// Slow pulse climb (C5Rules.slowPulseClimb): a request to count again and look for bleeding, not an
+// alert: p.alert, triage and sync are untouched. "נבדק" closes it until the pulse climbs another 16.
+function openPulseClimb(p){
+  const climb=C5Rules.slowPulseClimb(p);
+  return climb && climb.at!==p.pulseClimbCheckedAt ? climb : null;
+}
+function renderPulseClimbPrompt(p){
+  const c=openPulseClimb(p); if(!c) return '';
+  return `<div data-pulse-climb="${c.at}" style="background:rgba(255,193,7,0.12);border:1px solid var(--yellow);border-radius:10px;padding:10px;margin-bottom:8px">
+    <div style="font-weight:800;font-size:15px;color:var(--yellow)">דופק בעלייה הדרגתית: ספור שוב ובדוק דימום</div>
+    <div style="font-size:13px;margin:4px 0 8px"><bdi dir="ltr">${c.from} → ${c.to}</bdi> ב־${c.minutes} דק׳</div>
+    <div class="tap-grid tap-grid-2"><button class="tap-btn" onclick="openQuickVitals('${escAttr(p.id)}')">ספור שוב</button><button class="tap-btn" onclick="closePulseClimbPrompt('${escAttr(p.id)}',${c.at})">נבדק</button></div></div>`;
+}
+function closePulseClimbPrompt(id, at){
+  const p=patients.find(x=>x.id===id), c=p && openPulseClimb(p);
+  if(!c || c.at!==at) return;
+  p.pulseClimbCheckedAt=at;
+  p.events.unshift({type:'PULSE_SLOW_CLIMB_CHECKED', time:nowT(), detail:`דופק בעלייה הדרגתית ${c.from}→${c.to}: סומן "נבדק"`, warn:false});
+  saveDemoState();
+  openPatient(id);
+}
 function patientHeroVitalsHtml(p){
   const tq=tourniquetTimerLabel(p);
   const vt=C5Rules.vitalsTimer(p);
@@ -14102,7 +14158,7 @@ function patientHeroVitalsHtml(p){
         ${tq?`<span class="tq-timer ${tq.cls}">${tq.label}</span>`:''}
       </div>
       ${remoteVitalsSourceLine(p)}
-      ${renderPatientVitals(p)}`;
+      ${renderPulseClimbPrompt(p)}${renderPatientVitals(p)}`;
 }
 function openPatient(id){
   const p=patients.find(x=>x.id===id); if(!p) return;
@@ -16679,6 +16735,11 @@ async function saveModalVitals(){
   p.alert = flags.length > 0 || !!criticalEvent || (!!priorityRecommendation && !improving);
   if(!p.vitalsHistory) p.vitalsHistory = [];
   p.vitalsHistory.push({t:Date.now(), pulse:next.pulse, spo2:next.spo2, rr:next.rr, avpu:next.avpu, bp_estimate:next.bp_estimate});
+  const climb=openPulseClimb(p);
+  if(climb && climb.at===p.vitalsHistory[p.vitalsHistory.length-1].t){ // raised by this check
+    p.events.unshift({type:'PULSE_SLOW_CLIMB', time:nowT(), detail:`דופק בעלייה הדרגתית ${climb.from}→${climb.to} ב־${climb.minutes} דק׳: ספור שוב ובדוק דימום`, warn:true});
+    toast('דופק בעלייה הדרגתית: ספור שוב ובדוק דימום');
+  }
 
   const detail = `דופק ${next.pulse??'לא נספר'} / נשימות ${next.rr??'לא נספר'} / SpO₂ ${next.spo2||'לא נמדד'} / ${BP_LABELS[next.bp_estimate]||'—'} / AVPU: ${next.avpu||'—'} — ${vitalsCaptureLabel('modal')} — מכשיר: ${medicName}`;
   p.events.unshift({type:'VITALS_UPDATED', time:nowT(), detail, warn:flags.length>0});
