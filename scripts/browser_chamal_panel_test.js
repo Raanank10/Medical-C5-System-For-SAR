@@ -213,6 +213,7 @@ async function checkPanel(browser, viewport) {
   const signed = await page.evaluate(() => {
     currentUser = { id: 'USR-CHAMAL-TEST', role: 'chamal', email: 'chamal@example.test' };
     const inc = SITE_TO_INCIDENT_ID.SITE_A || 'INC-TEST';
+    activeIncident = { id: inc, visual_id: 'INC-TEST' }; // inside an incident: with none open, chamal sees all incidents
     _remoteDevicePresence = [
       { device_id: 'PHONE-LIVE-1', incident_id: inc, last_heartbeat_at: new Date(Date.now() - 60000).toISOString(), sync_status: 'ok' },
       { device_id: 'PHONE-QUIET-2', incident_id: inc, last_heartbeat_at: new Date(Date.now() - 25 * 60000).toISOString(), sync_status: 'ok' },
@@ -223,7 +224,24 @@ async function checkPanel(browser, viewport) {
   const live = await sameDevices('signed in');
   assert(live.panel.includes('PHONE-LIVE-1') && live.panel.includes('PHONE-QUIET-2'), `${tag}: server presence rows missing: ${live.panel}`);
   assert(live.silent[0] === 'PHONE-QUIET-2', `${tag}: the silent device must be listed first and marked: ${live.silent}`);
-  await page.evaluate(() => { currentUser = null; _remoteDevicePresence = []; });
+  await page.evaluate(() => { currentUser = null; activeIncident = null; _remoteDevicePresence = []; });
+
+  // V2.99.124: the strip's colours plus "טרם מוין" add up to every casualty (B-04 is not sorted), and the
+  // full screen marks the role it was opened for.
+  const fixes = await page.evaluate(() => {
+    startRoleDashboard('chamal');
+    const n = (k) => Number(document.querySelector(`#command-status-strip [data-strip-count="${k}"] b`).textContent);
+    const sum = ['red', 'yellow', 'green', 'black', 'pending'].reduce((a, k) => a + n(k), 0);
+    const marked = () => [...document.querySelectorAll('#command-role-slicer .alert-slice.active')].map((b) => b.dataset.commandRole).join();
+    const out = { sum, pending: n('pending'), all: patients.length, marks: {} };
+    openChamalSite('SITE_A'); out.marks.chamal = marked();
+    openLegacyForRole('cc'); out.marks.cc = marked();
+    openLegacyForRole('pc'); out.marks.pc = marked();
+    document.querySelector('[data-command-role="chamal"]').click(); out.marks.tap = marked();
+    return out;
+  });
+  assert(fixes.pending === 1 && fixes.sum === fixes.all, `${tag}: strip totals must cover every casualty: ${JSON.stringify(fixes)}`);
+  assert(JSON.stringify(fixes.marks) === JSON.stringify({ chamal: 'chamal', cc: 'cc', pc: 'pc', tap: 'chamal' }), `${tag}: the marked role button must follow the role: ${JSON.stringify(fixes.marks)}`);
 
   assert(errors.length === 0, `${tag}: page errors: ${errors.join(' | ')}`);
   await context.close();
@@ -562,6 +580,140 @@ async function checkGoldenHourClock(browser) {
   console.log('  golden-hour clock: ok');
 }
 
+// All-incidents view (V2.99.124): signed in, the חמ״ל רפואי starts with no incident open and sees every
+// open incident from server rows. Reads that failed are named, never shown as 0.
+async function checkAllIncidents(browser, viewport) {
+  const tag = `all incidents ${viewport.width}x${viewport.height}`;
+  const { page, context, errors } = await open(browser, viewport);
+  const r = await page.evaluate(async () => {
+    const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+    const row = (id, inc, v, triage, status, extra = {}) => ({ id, incident_id: inc, visual_id: v, current_triage: triage, current_status: status, access_status: 'free', last_vitals_at: ago(2), created_at: ago(10), ...extra });
+    const tables = {
+      patients: [
+        row('a1', 'inc-a', 'P001-AA', 'red', 'identified'),
+        row('a2', 'inc-a', 'P002-AA', 'unknown', 'identified'),
+        row('b1', 'inc-b', 'P001-BB', 'yellow', 'stabilizing', { access_status: 'trapped' }),
+        row('b2', 'inc-b', 'P002-BB', 'green', 'handed_over'),
+        row('b3', 'inc-b', 'P003-BB', 'green', 'evacuating'),
+        row('b4', 'inc-b', 'P004-BB', 'black', 'deceased'),
+      ],
+      tourniquets: [{ id: 't1', incident_id: 'inc-b', patient_id: 'b1', limb: 'right_leg', applied_at: ago(125), is_active: true, tourniquet_status: null }],
+      watchdog_alerts: [],
+      medical_resource_requests: [{ id: '11111111-1111-4111-8111-111111111111', incident_id: 'inc-b', request_kind: 'reinforcement', resource_type: 'one_medic', urgency: 'immediate', status: 'pending', reason_codes: [], linked_patient_ids: [], target_location: 'קומה 2', requested_at: ago(3) }],
+      device_presence: [
+        { incident_id: 'inc-a', device_id: 'D1', last_heartbeat_at: ago(1) }, { incident_id: 'inc-a', device_id: 'D2', last_heartbeat_at: ago(30) },
+      ],
+      sync_ingestion_errors: [{ id: 'e1', incident_id: 'inc-b' }, { id: 'e2', incident_id: 'inc-b' }],
+      incident_site_authority: [{ incident_id: 'inc-b', official_t0: ago(50) }],
+    };
+    const failing = new Set(['get_patient_transit']);
+    const selected = [];
+    let listFails = false;
+    const injury = [{ id: 'a1', incident_id: 'inc-a', t_injury: ago(70), t_injury_source: 'entered' }];
+    const chain = (table) => {
+      let ids = null, key = table;
+      const q = { select: (cols) => { selected.push(cols); if (table === 'patients' && cols.includes('t_injury')) key = 'injury'; return q; }, in: (col, vals) => { if (col === 'incident_id') ids = vals; return q; },
+        eq: () => q, is: () => q, not: () => q, order: () => q, limit: () => q, maybeSingle: () => q,
+        then: (res) => res(failing.has(key) ? { error: { message: 'offline' }, data: null } : { error: null, data: (key === 'injury' ? injury : tables[key] || []).filter((x) => !ids || ids.includes(x.incident_id)) }) };
+      return q;
+    };
+    let incidents = [
+      { id: 'inc-a', visual_id: 'INC-1', location_name: 'אתר א', status: 'active', t_zero: ago(20), opened_at: ago(20) },
+      { id: 'inc-b', visual_id: 'INC-2', location_name: 'אתר ב', status: 'active', t_zero: null, opened_at: ago(15) },
+    ];
+    const client = { from: chain, rpc: async (fn) => {
+      if (fn === 'list_open_incidents') return listFails ? { error: { message: 'offline' }, data: null } : { error: null, data: incidents.map((i) => ({ ...i })) };
+      return failing.has(fn) ? { error: { message: 'x' }, data: null } : { error: null, data: [] };
+    } };
+    getSupabaseClient = () => client;
+    const settle = () => new Promise((done) => setTimeout(done, 150));
+    const snap = () => {
+      const body = document.getElementById('role-dashboard-body');
+      const card = (id) => { const el = body.querySelector(`[data-chamal-incident="${id}"]`); return el ? { text: el.innerText, total: el.querySelector('.chamal-site-total').firstChild.textContent,
+        golden: el.querySelector('[data-chamal-golden]')?.textContent || '', evac: el.querySelector('[data-chamal-evac]')?.textContent || '', devices: el.querySelector('[data-chamal-devices]')?.textContent || '',
+        blocked: el.querySelector('[data-chamal-blocked]')?.textContent || '', pending: el.querySelector('[data-chamal-pending]')?.textContent || '' } : null; };
+      return { text: body.innerText, counts: Object.fromEntries([...body.querySelectorAll('[data-strip-count]')].map((e) => [e.dataset.stripCount, e.querySelector('b').textContent])),
+        total: body.querySelector('[data-chamal-overview-total]')?.textContent || '', a: card('inc-a'), b: card('inc-b'), c: card('inc-c'),
+        alerts: [...body.querySelectorAll('[data-incident-alerts]')].map((e) => ({ id: e.dataset.incidentAlerts, text: e.textContent, click: e.getAttribute('onclick') })),
+        tq: body.querySelector('[data-chamal-overview-tq]')?.textContent || '', blocked: body.querySelector('[data-chamal-overview-blocked]')?.textContent || '',
+        overflow: document.documentElement.scrollWidth > window.innerWidth + 1 };
+    };
+    const out = {};
+    // Nothing received yet and the list failing: never "no open incidents", never zeros.
+    currentUser = { id: 'stub-chamal', role: 'chamal', email: 'chamal@example.test' };
+    patients = []; activeIncident = null; _openIncidents = []; _openIncidentsAt = 0;
+    const realStored = loadStoredActiveIncident; loadStoredActiveIncident = async () => null;
+    listFails = true;
+    await enterIncidentContextAfterLogin(); await settle();
+    out.offline = snap();
+    // Offline with an incident from before the reload: keep working in it, as before.
+    loadStoredActiveIncident = async () => ({ ...incidents[0] });
+    await enterIncidentContextAfterLogin(); await settle();
+    out.offlineStored = activeIncident?.id;
+    // Online the stored incident does not hold the control room in one site.
+    listFails = false;
+    selected.length = 0; // opening an incident above read its full rows; only the overview's reads count here
+    await enterIncidentContextAfterLogin(); await settle();
+    out.active = activeIncident; out.screen = document.querySelector('.screen.active').id;
+    out.live = snap(); out.working = patients.length; out.selected = selected.join('|');
+    // Reads that fail afterwards keep their last rows; a new incident with no patients yet is a real 0.
+    ['device_presence', 'sync_ingestion_errors', 'injury', 'incident_site_authority'].forEach((k) => failing.add(k));
+    incidents = [...incidents, { id: 'inc-c', visual_id: 'INC-3', location_name: 'אתר ג', status: 'active', t_zero: ago(1), opened_at: ago(1) }];
+    await refreshOpenIncidents();
+    out.partial = snap();
+    // An incident whose patients were never received.
+    delete _allIncidentAlertData['inc-c']; renderRoleDashboard('chamal');
+    out.noData = snap();
+    // Open one, come back.
+    await enterIncidentFromPicker('inc-b'); await settle();
+    out.opened = { id: activeIncident?.id, chip: !!document.querySelector('[data-chamal-all-incidents]'), cards: document.querySelectorAll('[data-chamal-site]').length };
+    document.querySelector('[data-chamal-all-incidents]').click(); await settle();
+    out.back = { active: activeIncident, cards: document.querySelectorAll('[data-chamal-incident]').length };
+    goHome(); await settle();
+    const btn = document.getElementById('incident-picker-overview-btn');
+    out.pickerBtn = getComputedStyle(btn).display !== 'none'; btn.click(); await settle();
+    out.fromPicker = document.querySelectorAll('[data-chamal-incident]').length;
+    // Really no open incidents, said by the server.
+    incidents = []; await refreshOpenIncidents(); renderRoleDashboard('chamal');
+    out.none = snap();
+    // The CC keeps its own view and routing.
+    currentUser = { id: 'stub-cc', role: 'cc', email: 'cc@example.test' }; renderIncidentPicker();
+    out.ccPickerBtn = btn.style.display; out.ccMode = isCcOverviewMode() && !isChamalOverviewMode();
+    loadStoredActiveIncident = realStored; currentUser = null;
+    return out;
+  });
+  const j = JSON.stringify;
+  assert(r.offline.text.includes('טרם התקבלה מהשרת') && !r.offline.text.includes('אין אירועים פתוחים') && r.offline.counts.red === '—', `${tag}: with no server list, say so, no zeros: ${j(r.offline)}`);
+  assert(r.offlineStored === 'inc-a', `${tag}: offline, the stored incident stays open (got ${r.offlineStored})`);
+  assert(r.active === null && r.screen === 'screen-role-dashboard' && r.working === 0, `${tag}: online login opens the all-incidents view with no incident open: ${j([r.active, r.screen, r.working])}`);
+  const { live } = r;
+  assert(live.a && live.b && live.a.total === '2' && live.b.total === '4', `${tag}: one card per open incident: ${j(live)}`);
+  assert(j(live.counts) === j({ red: '1', yellow: '1', green: '2', black: '1', pending: '1', trapped: '1' }), `${tag}: totals over every incident, unsorted included: ${j(live.counts)}`);
+  assert(live.total.includes('6 פצועים') && live.total.includes('5 באתר') && live.total.includes('1 פונו'), `${tag}: total line: ${live.total}`);
+  assert(live.a.pending.includes('1'), `${tag}: the unsorted casualty is named on its card: ${live.a.text}`);
+  assert(live.a.golden.includes('1 עברו 60'), `${tag}: an injury time entered 70 min ago beats the incident's 20: ${live.a.golden}`);
+  assert(live.b.golden.includes('2 מעל 45'), `${tag}: the official T0 (50 min) beats the opening (15): ${live.b.golden}`);
+  assert(live.b.evac.includes('שלב לא ידוע 1') && live.b.evac.includes('לאמבולנס 0'), `${tag}: an unread trip is an unknown stage: ${live.b.evac}`);
+  assert(live.a.devices.includes('1 שקטים מתוך 2') && live.b.devices.includes('אף מכשיר לא דיווח'), `${tag}: devices: ${live.a.devices} / ${live.b.devices}`);
+  assert(live.b.blocked.includes('2') && live.a.blocked === '' && live.blocked.includes('2'), `${tag}: blocked records: ${j([live.a.blocked, live.b.blocked, live.blocked])}`);
+  assert(live.tq.includes('125') && live.tq.includes('P001-BB') && live.tq.includes('INC-2'), `${tag}: the longest tourniquet of all incidents is in the strip: ${live.tq}`);
+  assert(live.alerts.map((a) => a.id).sort().join() === 'inc-a,inc-b' && live.alerts.every((a) => a.click === `enterIncidentFromPicker('${a.id}')`), `${tag}: one alert line per incident, opens it: ${j(live.alerts)}`);
+  assert(live.alerts.find((a) => a.id === 'inc-a').text.includes('פצוע אדום') && !live.alerts.some((a) => a.text.includes('ללא סטטוס פינוי')), `${tag}: only alerts routed to chamal: ${j(live.alerts)}`);
+  assert(!/optional_name|identifying_description/.test(r.selected), `${tag}: no name or description is read for the overview`);
+  assert(!live.overflow, `${tag}: the page scrolls sideways`);
+  assert(r.partial.a.devices.includes('1 שקטים מתוך 2') && r.partial.b.blocked.includes('2') && r.partial.a.golden.includes('1 עברו 60') && r.partial.b.golden.includes('2 מעל 45'), `${tag}: failed reads keep the last rows: ${j(r.partial)}`);
+  assert(r.partial.c.total === '0' && r.partial.c.devices.includes('לא התקבל') && r.partial.c.blocked.includes('לא התקבל') && r.partial.c.text.includes('לא התקבלו'), `${tag}: never-received reads are named: ${j(r.partial.c)}`);
+  assert(r.noData.c.total === '—' && r.noData.c.text.includes('טרם התקבלו') && r.noData.total.includes('אירוע אחד ללא נתונים'), `${tag}: an incident without data is "—" and left out of the totals by name: ${j([r.noData.c, r.noData.total])}`);
+  assert(r.opened.id === 'inc-b' && r.opened.chip && r.opened.cards === 1, `${tag}: a card opens its incident, with a way back: ${j(r.opened)}`);
+  assert(r.back.active === null && r.back.cards === 3, `${tag}: "כל האירועים" comes back: ${j(r.back)}`);
+  assert(r.pickerBtn && r.fromPicker === 3 && r.ccPickerBtn === 'none', `${tag}: the incident list leads back too, for chamal only: ${j([r.pickerBtn, r.fromPicker, r.ccPickerBtn])}`);
+  assert(r.none.text.includes('אין אירועים פתוחים'), `${tag}: an empty server list says no open incidents: ${r.none.text}`);
+  assert(r.ccMode, `${tag}: the CC view is unchanged`);
+  assert(errors.length === 0, `${tag}: page errors: ${errors.join(' | ')}`);
+  await context.close();
+  console.log(`  ${tag}: ok`);
+}
+
 (async () => {
   // Same preinstalled-Chromium fallback as the other browser tests.
   const preinstalled = '/opt/pw-browsers/chromium';
@@ -570,6 +722,8 @@ async function checkGoldenHourClock(browser) {
     await checkGoldenHourClock(browser);
     await checkSiteOpeningOnArrival(browser);
     await checkReportWithoutCasualties(browser);
+    await checkAllIncidents(browser, { width: 412, height: 915 });
+    await checkAllIncidents(browser, { width: 1440, height: 900 });
     await checkPanel(browser, { width: 412, height: 915 });
     await checkPanel(browser, { width: 1440, height: 900 });
     console.log('browser_chamal_panel_test: PASS');

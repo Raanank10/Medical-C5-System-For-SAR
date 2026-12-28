@@ -976,6 +976,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     <div class="demo-strip-title">אירועים פתוחים</div>
     <div class="demo-strip-sub" id="incident-picker-sub" style="margin-bottom:12px">המערכת מתחילה ריקה: אירוע ופצועים נוצרים רק מהשטח. הצטרף/י לאירוע קיים או פתח/י אירוע חדש.</div>
     <div class="login-error" id="incident-picker-error"></div>
+    <button class="demo-mini-btn" id="incident-picker-overview-btn" style="display:none;width:100%;min-height:48px;margin-bottom:10px" onclick="enterAllIncidentsView('chamal')">‹ תמונת מצב כל האירועים</button>
     <div id="incident-picker-list"></div>
     <button class="demo-mini-btn" style="width:100%;margin-top:4px" onclick="refreshIncidentPicker()">רענן רשימה</button>
   </div>
@@ -1075,7 +1076,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99121</div>
+      <div class="demo-kicker">Demo V2.99124</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1173,7 +1174,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99121</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99124</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1183,7 +1184,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99121</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99124</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -2503,9 +2504,9 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     <div class="experiment-meta" id="experiment-line-command">—</div>
   </div>
   <div class="alert-slicer" id="command-role-slicer" style="padding-top:10px">
-    <button class="alert-slice active" onclick="switchCommandRole('pc',this)">חוג"ד / הכל</button>
-    <button class="alert-slice" onclick="switchCommandRole('chamal',this)">חמ״ל רפואי / הכל</button>
-    <button class="alert-slice other" onclick="switchCommandRole('cc',this)">מ״פ רפואה / הפלוגה שלי</button>
+    <button class="alert-slice active" data-command-role="pc" onclick="switchCommandRole('pc')">חוג"ד / הכל</button>
+    <button class="alert-slice" data-command-role="chamal" onclick="switchCommandRole('chamal')">חמ״ל רפואי / הכל</button>
+    <button class="alert-slice other" data-command-role="cc" onclick="switchCommandRole('cc')">מ״פ רפואה / הפלוגה שלי</button>
   </div>
   <div style="display:flex;gap:0;border-bottom:1px solid var(--border);overflow-x:auto" id="cmd-site-tabs"></div>
   <div style="padding:10px 16px 0;display:flex;gap:8px;flex-wrap:wrap" id="cmd-site-overview"></div>
@@ -4021,7 +4022,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.121';
+const APP_VERSION = '2.99.124';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -9632,13 +9633,19 @@ function openCommandBlockedEvents(role){
   openLegacyForRole(role);
   setTimeout(()=>document.getElementById('cmd-panel-quarantine')?.scrollIntoView({block:'start'}), 50);
 }
+// Triage totals of a command strip. Casualties not yet sorted have their own cell, so the colours
+// always add up to every casualty (before V2.99.124 they were silently missing); trapped is a
+// separate count, across colours. null: nothing received yet, shown as "—", never as 0.
+function commandTriageStripHtml(pts){
+  const c={...emptyTriageCounts(), trapped:0};
+  (pts||[]).forEach(p=>{ addTriageCount(c, p.triage); if(normalizeTrapStatus(p)==='trapped') c.trapped++; });
+  const cell=(key,label,color,style='solid')=>`<div class="cmd-strip-count" data-strip-count="${key}" style="border-top-color:${color};border-top-style:${style}"><b>${pts?c[key]:'—'}</b>${label}</div>`;
+  return `<div class="cmd-strip-counts" style="grid-template-columns:repeat(6,1fr)">${cell('red','אדום','var(--red)')}${cell('yellow','צהוב','var(--yellow)')}${cell('green','ירוק','var(--green)')}${cell('black','שחור','var(--muted)')}${cell('pending','טרם מוין','var(--muted)','dashed')}${cell('trapped','לכודים','var(--orange)')}</div>`;
+}
 function renderCommandStatusStrip(role, pts, alerts){
   const contact=serverContactState();
   const tq=commandLongestTourniquet(pts);
   const blocked=commandBlockedEventCount(role);
-  const c={red:0,yellow:0,green:0,black:0,trapped:0};
-  pts.forEach(p=>{ if(c[p.triage]!==undefined) c[p.triage]++; if(normalizeTrapStatus(p)==='trapped') c.trapped++; });
-  const cell=(n,label,color)=>`<div class="cmd-strip-count" style="border-top-color:${color}"><b>${n}</b>${label}</div>`;
   // PC review requests (WP-26) get their own lines, always shown, with "סקירה" / "אחר כך".
   const reviewLines=alerts.filter(a=>a.type==='PC_REVIEW_REQUEST').map(a=>commandPcReviewLineHtml(a, role)).join('');
   const groups=commandAlertGroups(alerts.filter(a=>a.type!=='PC_REVIEW_REQUEST'));
@@ -9652,9 +9659,10 @@ function renderCommandStatusStrip(role, pts, alerts){
       ${blocked?`<button class="cmd-strip-chip blocked" onclick="openCommandBlockedEvents('${role}')">⛔ ${blocked} אירועים חסומים</button>`:''}
       ${commandPcReviewChipsHtml(role)}
       ${role==='cc'&&currentUser?`<button class="cmd-strip-chip" data-cc-all-incidents onclick="enterCcAllIncidentsView()">‹ כל האירועים</button>`:''}
+      ${role==='chamal'&&currentUser&&activeIncident?`<button class="cmd-strip-chip" data-chamal-all-incidents onclick="enterAllIncidentsView('chamal')">‹ כל האירועים</button>`:''}
       ${more}
     </div>
-    <div class="cmd-strip-counts">${cell(c.red,'אדום','var(--red)')}${cell(c.yellow,'צהוב','var(--yellow)')}${cell(c.green,'ירוק','var(--green)')}${cell(c.black,'שחור','var(--muted)')}${cell(c.trapped,'לכודים','var(--orange)')}</div>
+    ${commandTriageStripHtml(pts)}
     ${reviewLines?`<div class="cmd-strip-reviews">${reviewLines}</div>`:''}
     <div class="cmd-strip-alerts${commandStripExpanded?' expanded':''}">${shown.map(g=>commandAlertLineHtml(g)).join('')}</div>
   </div>`;
@@ -9698,14 +9706,7 @@ let chamalResponsibilitiesOpen=false;
 function toggleChamalResponsibilities(){ chamalResponsibilitiesOpen=!chamalResponsibilitiesOpen; renderRoleDashboard('chamal'); }
 function isPictureQualityAlert(a){ return a.category==='integrity' || a.scope==='system'; }
 function openChamalSite(siteId){ cmdActiveSite=siteId; openLegacyForRole('chamal'); }
-function chamalSiteCardHtml(site){
-  const pts=getSitePatients(site.id);
-  const st=ensureSiteStatusFields(site.id);
-  const t0Ms=st.t0?Date.parse(st.t0):NaN;
-  const t0=Number.isFinite(t0Ms)
-    ? `T0 ${new Date(t0Ms).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})} · ${t0Ms>Date.now()?'<span style="color:var(--orange)">בעתיד, בדוק שעון</span>':`לפני ${Math.floor((Date.now()-t0Ms)/60000)} דק׳`}`
-    : `<span style="color:var(--orange)">${st.t0?'T0 לא קריא':'T0 טרם נקבע'}</span>`;
-  const status=st.siteClear?.cleared?'אתר נקי':(INCIDENT_STATUS_LABELS[st.incidentStatus]||st.incidentStatus);
+function chamalGoldenLineHtml(pts){
   // Golden hour (the full screen's 45 / 60 minute watchdog thresholds), for casualties still on the
   // way out: not evacuated, and not black / deceased. Counted from the earliest of the incident's alert,
   // its opening, an entered injury time and the registration (injuryTimerClock, owner 2026-11-27).
@@ -9732,7 +9733,21 @@ function chamalSiteCardHtml(site){
   });
   const ghNotes=[gh.estimated?`${gh.estimated} לפי שעה משוערת`:'', gh.lower?`${gh.lower} נספרו מהרישום (לפחות)`:'', gh.siteLower?`${gh.siteLower} נספרו מפתיחת המוקד (לפחות)`:'', gh.unknown?`${gh.unknown} ללא שעה`:'', gh.future?`${gh.future} שעה בעתיד, בדוק שעון`:''].filter(Boolean).join(' · ');
   const ghMain=gh.red||gh.amber ? `${gh.red} עברו 60 דק׳ · ${gh.amber} מעל 45 דק׳` : 'אף פצוע לא מעל 45 דק׳';
-  const ghLine=`<div class="chamal-site-line" data-chamal-golden style="${gh.red?'color:var(--red);font-weight:800':gh.amber?'color:var(--orange);font-weight:800':''}">⏱ שעת זהב (לא פונו, ללא שחורים): ${ghMain}${ghNotes?` · <span style="color:var(--orange)">${ghNotes}</span>`:''}</div>`;
+  return `<div class="chamal-site-line" data-chamal-golden style="${gh.red?'color:var(--red);font-weight:800':gh.amber?'color:var(--orange);font-weight:800':''}">⏱ שעת זהב (לא פונו, ללא שחורים): ${ghMain}${ghNotes?` · <span style="color:var(--orange)">${ghNotes}</span>`:''}</div>`;
+}
+function chamalPendingLineHtml(pts){
+  const pending=pts.filter(p=>['pending','unknown'].includes(triageKey(p.triage)) && !isDeceasedForEvac(p)).length;
+  return pending?`<div class="chamal-site-line" data-chamal-pending style="color:var(--orange);font-weight:800">ממתינים למיון: ${pending}</div>`:'';
+}
+function chamalSiteCardHtml(site){
+  const pts=getSitePatients(site.id);
+  const st=ensureSiteStatusFields(site.id);
+  const t0Ms=st.t0?Date.parse(st.t0):NaN;
+  const t0=Number.isFinite(t0Ms)
+    ? `T0 ${new Date(t0Ms).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})} · ${t0Ms>Date.now()?'<span style="color:var(--orange)">בעתיד, בדוק שעון</span>':`לפני ${Math.floor((Date.now()-t0Ms)/60000)} דק׳`}`
+    : `<span style="color:var(--orange)">${st.t0?'T0 לא קריא':'T0 טרם נקבע'}</span>`;
+  const status=st.siteClear?.cleared?'אתר נקי':(INCIDENT_STATUS_LABELS[st.incidentStatus]||st.incidentStatus);
+  const ghLine=chamalGoldenLineHtml(pts);
   const stage=k=>pts.filter(p=>evacuationStage(p)===k).length;
   const wait=longestEvacPointWait(pts.filter(p=>evacuationStage(p)==='evac_point'));
   const reports=siteExternalReports(site.id);
@@ -9743,7 +9758,7 @@ function chamalSiteCardHtml(site){
   return `<div class="chamal-site" data-chamal-site="${escAttr(site.id)}">
     <div class="chamal-site-head"><div><div class="chamal-site-name">${escAttr(site.name)}</div><div class="chamal-site-line">${escAttr(incidentTypeLabel(site.id))} · ${escAttr(status)} · ${t0}</div></div><div class="chamal-site-total">${pts.length}<span>פצועים</span></div></div>
     ${siteTriageGridHtml(pts)}
-    ${(()=>{ const pending=pts.filter(p=>['pending','unknown'].includes(triageKey(p.triage)) && !isDeceasedForEvac(p)).length; return pending?`<div class="chamal-site-line" data-chamal-pending style="color:var(--orange);font-weight:800">ממתינים למיון: ${pending}</div>`:''; })()}
+    ${chamalPendingLineHtml(pts)}
     <div class="chamal-site-line" data-chamal-evac>בזירה ${stage('on_scene')} · בדרך לנאפ״ל ${stage('to_evac_point')} · בנאפ״ל ${stage('evac_point')}${wait!==null?` (עד ${wait} דק׳)`:''} · פונו ${stage('evacuated')}</div>
     ${ghLine}
     ${ext}
@@ -9760,7 +9775,85 @@ function chamalDevicesHtml(pts){
   const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name"${d.id==='UNKNOWN'?' style="font-family:inherit;letter-spacing:0"':''}>${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} ממתינים לשליחה</div></div><div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div></div>`).join('');
   return roleSection(`מכשירים · ${silent} שקטים מתוך ${rows.length}`, list);
 }
+// ── חמ״ל רפואי all-incidents view (V2.99.124) ──
+// Signed in, the control room starts with no incident open and sees every open incident, like the
+// CC: the strip has the totals and one alert line per incident (the alerts routed to chamal, the
+// same checks as inside an incident), then one card per incident. Server rows only and read only.
+// What was not received is said ("—", "לא התקבל"), never shown as 0.
+function isChamalOverviewMode(){ return !!currentUser && mapServerRole(currentUser.role)==='chamal' && !activeIncident; }
+function chamalOverviewLoaded(){ return _openIncidents.filter(inc=>_allIncidentAlertData[inc.id]); }
+function chamalOverviewStripHtml(){
+  const contact=serverContactState();
+  const loaded=chamalOverviewLoaded(), missing=_openIncidents.length-loaded.length;
+  const pts=loaded.flatMap(inc=>_allIncidentAlertData[inc.id].patients);
+  const evacuated=pts.filter(p=>evacuationStage(p)==='evacuated').length;
+  const tq=commandLongestTourniquet(pts);
+  const tqInc=tq?_openIncidents.find(i=>i.id===tq.patient.incidentId):null;
+  const tqColor=tq?.cls==='critical'?'var(--red)':tq?.cls==='warn'?'var(--orange)':tq?.cls==='notice'?'var(--yellow)':'var(--border)';
+  const blocked=_openIncidents.reduce((n,inc)=>n+(_chamalOverviewData[inc.id]?.blocked||0),0);
+  const incidents=ccOverviewIncidentAlerts();
+  const source=_allIncidentAlertsAt
+    ? `${incidents.length||!loaded.length?'':'אין התראות פתוחות באירועים · '}לפי נתוני השרת · עודכן ${escAttr(timeAgoLabel(_allIncidentAlertsAt))} · מה שטרם נשלח מהשטח אינו כאן · כפילויות ופערי דיווח חיצוני: בתוך האירוע`
+    : 'טרם התקבלו נתונים מהשרת';
+  return `<div class="cmd-strip" id="command-status-strip">
+    <div class="cmd-strip-row">
+      <span id="role-strip-conn" class="cmd-conn ${contact.level}">${escAttr(serverContactLabel(contact))}</span>
+      <span class="cmd-strip-chip">כל האירועים · ${_openIncidentsAt||_openIncidents.length?`${_openIncidents.length} פתוחים`:'לא התקבל'}</span>
+      ${tq?`<button class="cmd-strip-chip" data-chamal-overview-tq style="border-color:${tqColor}" onclick="enterIncidentFromPicker('${escAttr(tq.patient.incidentId)}')">⏱ חסם ${tq.minutes} דק׳ · ${escAttr(tq.patient.visualId||tq.patient.id)}${tqInc?` · ${escAttr(tqInc.visual_id||'')}`:''}</button>`:''}
+      ${blocked?`<span class="cmd-strip-chip blocked" data-chamal-overview-blocked>⛔ ${blocked} אירועים חסומים</span>`:''}
+    </div>
+    ${commandTriageStripHtml(loaded.length?pts:null)}
+    ${loaded.length?`<div class="cmd-strip-alert-sub" data-chamal-overview-total style="padding:4px 2px 0;white-space:normal;font-size:12px">${pts.length} פצועים בסך הכל · ${pts.length-evacuated} באתר · ${evacuated} פונו${missing?` · <span style="color:var(--orange);font-weight:800">${missing===1?'אירוע אחד':`${missing} אירועים`} ללא נתונים, לא נספרו</span>`:''}</div>`:''}
+    <div class="cmd-strip-alerts expanded">${incidents.map(ccOverviewIncidentLineHtml).join('')}<div class="cmd-strip-alert-sub" data-chamal-overview-source style="padding:4px 2px 0;white-space:normal;font-size:12px">${source}</div></div>
+  </div>`;
+}
+function chamalIncidentCardHtml(inc){
+  const d=_allIncidentAlertData[inc.id], q=_chamalOverviewData[inc.id]||{};
+  const startMs=incidentStartMsOf(inc);
+  const start=Number.isFinite(startMs)
+    ? `תחילת האירוע ${new Date(startMs).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})} · ${startMs>Date.now()+60000?'<span style="color:var(--orange)">בעתיד, בדוק שעון</span>':`לפני ${Math.max(0,Math.floor((Date.now()-startMs)/60000))} דק׳`}`
+    : '<span style="color:var(--orange)">שעת התחלה לא ידועה</span>';
+  const warn=(on,text,attr)=>`<div class="chamal-site-line" ${attr} style="${on?'color:var(--orange);font-weight:800':''}">${text}</div>`;
+  let body;
+  if(d){
+    const pts=d.patients;
+    // Sent for evacuation but the trip could not be read: the stage is unknown, not "on the way".
+    const unknownTrip=pts.filter(p=>p.patientStatus==='evacuating' && p.tripPending);
+    const stage=k=>pts.filter(p=>evacuationStage(p)===k && !unknownTrip.includes(p)).length;
+    const wait=longestEvacPointWait(pts.filter(p=>evacuationStage(p)==='evac_point'));
+    body=`${siteTriageGridHtml(pts)}
+    ${chamalPendingLineHtml(pts)}
+    <div class="chamal-site-line" data-chamal-evac>בזירה ${stage('on_scene')} · בדרך לנאפ״ל / לאמבולנס ${stage('to_evac_point')} · בנאפ״ל ${stage('evac_point')}${wait!==null?` (עד ${wait} דק׳)`:''} · פונו ${stage('evacuated')}${unknownTrip.length?` · <span style="color:var(--orange)">בפינוי, שלב לא ידוע ${unknownTrip.length}</span>`:''}</div>
+    ${chamalGoldenLineHtml(pts)}
+    ${q.injuryRead?'':warn(true,'שעות פציעה שהוזנו לא התקבלו: שעת הזהב נספרת מתחילת האירוע','data-chamal-injury-missing')}`;
+  }else body=warn(true,'נתוני הפצועים טרם התקבלו מהשרת','data-chamal-no-data');
+  const silent=q.devices?q.devices.filter(x=>C5Rules.isDeviceSilent(Date.parse(x.last_heartbeat_at||'')||0)).length:0;
+  const devices=q.devices ? warn(silent>0, q.devices.length?`מכשירים: ${silent} שקטים מתוך ${q.devices.length}`:'מכשירים: אף מכשיר לא דיווח','data-chamal-devices') : warn(true,'מכשירים: לא התקבל','data-chamal-devices');
+  const blocked=Number.isFinite(q.blocked) ? (q.blocked?warn(true,`⛔ אירועים חסומים: ${q.blocked}`,'data-chamal-blocked'):'') : warn(true,'אירועים חסומים: לא התקבל','data-chamal-blocked');
+  const types=incidentTypesRowLabel(inc);
+  return `<div class="chamal-site" data-chamal-incident="${escAttr(inc.id)}">
+    <div class="chamal-site-head"><div><div class="chamal-site-name">${escAttr(inc.visual_id||'')} · ${escAttr(inc.location_name||'')}</div><div class="chamal-site-line">${escAttr(types||'סוג אירוע לא נבחר')} · ${escAttr(SERVER_INCIDENT_STATUS_LABELS[inc.status]||inc.status||'')}${q.cleared?' · אתר נקי':''} · ${start}</div></div><div class="chamal-site-total">${d?d.patients.length:'—'}<span>פצועים</span></div></div>
+    ${C5Rules.isLongRunningIncident(startMs)?warn(true,`⚠ ${LONG_RUNNING_INCIDENT_TEXT}`,'data-chamal-long-running'):''}
+    ${body}
+    ${devices}${blocked}
+    <button class="demo-mini-btn chamal-site-open" onclick="enterIncidentFromPicker('${escAttr(inc.id)}')">כניסה לאירוע</button>
+  </div>`;
+}
+function renderChamalOverviewPanel(ctx){
+  const chip=`<button class="cmd-strip-chip" data-chamal-responsibilities onclick="toggleChamalResponsibilities()">${chamalResponsibilitiesOpen?'סגור אחריות ✕':'ⓘ האחריות שלי'}</button>`;
+  // An empty list is "no open incidents" only when the server said so.
+  const cards=_openIncidents.map(chamalIncidentCardHtml).join('')
+    || (_openIncidentsAt && !_incidentListError ? renderOperationalEmptyState('אין אירועים פתוחים') : roleRow('רשימת האירועים טרם התקבלה מהשרת', escAttr(_incidentListError||'ממתין לשרת')));
+  const listError=_incidentListError && _openIncidents.length ? `<div class="role-row" data-chamal-list-error style="border-color:var(--orange);margin-bottom:10px"><div class="role-row-sub" style="color:var(--orange);font-weight:800">${escAttr(_incidentListError)} · מוצגת הרשימה האחרונה${_openIncidentsAt?` (${escAttr(timeAgoLabel(_openIncidentsAt))})`:''}</div></div>` : '';
+  return `<div id="command-sticky" class="cmd-sticky">${chamalOverviewStripHtml()}</div>
+    <div style="display:flex;justify-content:flex-start;margin:0 0 10px">${chip}</div>
+    ${chamalResponsibilitiesOpen?roleSection('האחריות שלי', ctx.responsibilities):''}
+    ${listError}
+    <div class="chamal-sites" data-chamal-incidents>${cards}</div>
+    <button class="demo-mini-btn" style="width:100%;margin-top:4px;min-height:48px" onclick="openIncidentPicker()">רשימת אירועים · פתיחה ומיזוג כפילויות</button>`;
+}
 function renderChamalPanel(ctx){
+  if(isChamalOverviewMode()) return renderChamalOverviewPanel(ctx);
   const sites=allSites.filter(s=>s.id!=='ALL');
   const clinical=commandAlertGroups(ctx.alerts.filter(a=>!isPictureQualityAlert(a)));
   const quality=commandAlertGroups(ctx.alerts.filter(isPictureQualityAlert));
@@ -16623,10 +16716,14 @@ function canSeeCommandSite(siteId){
 }
 function defaultCommandSite(){ return commandRole==='pc' ? pcPlatoonSite() : 'ALL'; }
 function ensureCommandSiteVisible(){ if(!canSeeCommandSite(cmdActiveSite)) cmdActiveSite=defaultCommandSite(); }
-function switchCommandRole(role, btn){
+// The role buttons follow commandRole however the screen was opened (V2.99.124: opened from the
+// חמ״ל רפואי or CC panel, the חוג"ד button stayed marked).
+function syncCommandRoleSlicer(){
+  document.querySelectorAll('#command-role-slicer [data-command-role]').forEach(b=>b.classList.toggle('active', b.dataset.commandRole===commandRole));
+}
+function switchCommandRole(role){
   commandRole=role;
-  document.querySelectorAll('#command-role-slicer .alert-slice').forEach(b=>b.classList.remove('active'));
-  if(btn) btn.classList.add('active');
+  syncCommandRoleSlicer();
   cmdActiveSite = defaultCommandSite();
   renderCmdTabs();
   renderCmdContent();
@@ -16697,7 +16794,7 @@ function setCmdFilter(f,btn){
   btn.classList.add('active');
   renderCmdPatients();
 }
-function renderCommander(){ updateClock(); renderCmdTabs(); renderCmdContent(); }
+function renderCommander(){ updateClock(); syncCommandRoleSlicer(); renderCmdTabs(); renderCmdContent(); }
 function toggleCmdPanel(name){
   cmdPanelOpen[name]=!cmdPanelOpen[name];
   applyCmdPanelState();
@@ -19044,6 +19141,7 @@ async function refreshOpenIncidents(){
   _incidentListError='';
   _openIncidents=Array.isArray(result.data)?result.data:[];
   _openIncidentsAt=Date.now();
+  applyOverviewOfficialT0();
   // A refresh already in flight when a guided tour opened lands with currentUser=null (the tour's
   // sandbox): keep the list, skip the per-role pulls; the tour's exit refreshes again (WP-44 review).
   if(!currentUser || inDemoSandbox()) return true;
@@ -19062,7 +19160,7 @@ async function refreshOpenIncidents(){
       }catch(e){}
     }));
     await pullAllIncidentTriage(client);
-    if(currentUser.role==='cc' && document.getElementById('screen-role-dashboard')?.classList.contains('active')) renderRoleDashboard(activeRoleDashboard);
+    if((currentUser?.role==='cc' || isChamalOverviewMode()) && document.getElementById('screen-role-dashboard')?.classList.contains('active')) renderRoleDashboard(activeRoleDashboard);
   }
   return true;
 }
@@ -19096,6 +19194,49 @@ async function pullAllIncidentTriage(client){
   _allIncidentTriage=out;
   _allIncidentTriageAt=Date.now();
   if(isCcOverviewMode()) await pullAllIncidentAlertData(client, ids, rows);
+  else if(isChamalOverviewMode()){
+    await Promise.all([pullAllIncidentAlertData(client, ids, rows), pullChamalOverviewData(client, ids)]);
+    applyChamalOverviewInjuryTimes();
+  }
+}
+// The חמ״ל רפואי view's own reads, per open incident: devices, rejected records, the official T0 and
+// site-clear, entered injury times. Each is its own query; one that fails keeps its last rows, and one
+// never received stays undefined so the card says so.
+let _chamalOverviewData={}; // incidentId -> {devices, blocked, officialT0, cleared, injury, injuryRead}
+async function pullChamalOverviewData(client, ids){
+  const query=async build=>{ try{ const r=await build(); return !r.error && Array.isArray(r.data) ? r.data : null; }catch(e){ return null; } };
+  const [devices, errors, authority, injury]=await Promise.all([
+    query(()=>client.from('device_presence').select('incident_id,device_id,last_heartbeat_at').in('incident_id', ids)),
+    query(()=>client.from('sync_ingestion_errors').select('id,incident_id').in('incident_id', ids).is('resolved_at', null).limit(1000)),
+    query(()=>client.from('incident_site_authority').select(SITE_AUTHORITY_COLUMNS).in('incident_id', ids)),
+    query(()=>client.from('patients').select('incident_id,'+INJURY_TIME_COLUMNS).in('incident_id', ids))
+  ]);
+  if(!isChamalOverviewMode()) return; // signed out or an incident opened while the reads were on their way
+  const prev=_chamalOverviewData, out={};
+  ids.forEach(id=>{
+    const of=rows=>rows.filter(r=>r.incident_id===id), d={...(prev[id]||{})};
+    if(devices) d.devices=of(devices);
+    if(errors) d.blocked=of(errors).length;
+    if(authority){ const row=of(authority)[0]; d.officialT0=row?.official_t0||null; d.cleared=!!row?.site_cleared_at; }
+    if(injury){ d.injury=of(injury); d.injuryRead=true; }
+    out[id]=d;
+  });
+  _chamalOverviewData=out;
+  applyOverviewOfficialT0();
+}
+// list_open_incidents() does not return the official T0; the injury timers count it (incidentAlertTimeMs).
+function applyOverviewOfficialT0(){
+  _openIncidents.forEach(inc=>{ const t0=_chamalOverviewData[inc.id]?.officialT0; if(t0) inc.official_t0=t0; });
+}
+function applyChamalOverviewInjuryTimes(){
+  Object.entries(_allIncidentAlertData).forEach(([id,d])=>{
+    const rows=new Map((_chamalOverviewData[id]?.injury||[]).map(r=>[r.id,r]));
+    d.patients.forEach(p=>{
+      const row=rows.get(p.id), ms=Date.parse(row?.t_injury||''), source=String(row?.t_injury_source||'');
+      if(!Number.isFinite(ms) || !INJURY_TIME_SOURCE_LABELS[source]) return;
+      p.tInjury=ms; p.tInjurySource=source;
+    });
+  });
 }
 // CC all-incidents view, alert lines (owner, 2026-10-26, plan B): every open incident's patients
 // are kept here, read only and apart from the working set (patients), and the same alert checks
@@ -19160,14 +19301,14 @@ function supplyEscalationAlertObject(row){
   const alert={id:`supply-${row.id}`, type:'PC_TRUCK_SHORTAGE_ESCALATED', severity:'high', owner:'cc', audience:['pc','cc','logistics','chamal'], escalatesTo:'cc', escalateAfterMin:0, actionRequired:'dispatch_supply', scope:'company', category:'forces', createdAt:row.requested_at||new Date().toISOString(), title:'בקשת השלמת ציוד — נדרש תגבור פלוגתי', detail:`${f.title} · ${f.sub}`};
   const list=[]; pushAlert(list, alert); return list[0];
 }
-// Alerts routed to the CC in every open incident, grouped per patient as in the strip of an open
+// Alerts routed to the CC (or, in its own all-incidents view, to the חמ״ל רפואי) in every open incident, grouped per patient as in the strip of an open
 // incident, then ranked across incidents by severity and age.
 function ccOverviewAlertGroups(nowMs=Date.now()){
-  const out=[];
+  const out=[], audience=isChamalOverviewMode()?'chamal':'cc';
   _openIncidents.forEach(inc=>{
     const d=_allIncidentAlertData[inc.id]; if(!d) return;
     const alerts=[...patientAlertObjects(d.patients), ...serverWatchdogAlertObjects(d.patients, nowMs, d.watchdog),
-      ...requestAlertObjects(d.requests), ...evacPointMedicAlertObjects(d.patients, d.evacMedic, inc.id, d.evacMedicSeen), ...d.supply.map(supplyEscalationAlertObject)].filter(a=>a.audience.includes('cc'));
+      ...requestAlertObjects(d.requests), ...evacPointMedicAlertObjects(d.patients, d.evacMedic, inc.id, d.evacMedicSeen), ...d.supply.map(supplyEscalationAlertObject)].filter(a=>a.audience.includes(audience));
     commandAlertGroups(alerts).forEach(g=>out.push({...g, key:`${inc.id}|${g.key}`, incident:inc, patient:g.patientId?d.patients.find(p=>p.id===g.patientId)||null:null}));
   });
   return out.sort((x,y)=>x.rank-y.rank || x.oldest-y.oldest);
@@ -19189,7 +19330,8 @@ async function enterIncidentContextAfterLogin(){
   if(currentUser.role==='cc'){ enterCcAllIncidentsView(); return; }
   // RCC and RPC too (owner, 2026-11-19): their incidents table first. Offline with an incident from
   // before the reload, they keep working in it, as every field role does (offline-first).
-  if(currentUser.role==='rcc' || currentUser.role==='rpc'){
+  // The חמ״ל רפואי too (V2.99.124), under the same offline rule.
+  if(['rcc','rpc','chamal'].includes(currentUser.role)){
     if(stored && !listed){ await activateIncident(stored); return; }
     enterAllIncidentsView(currentUser.role); return;
   }
@@ -19360,6 +19502,7 @@ function deactivateIncidentContext(){
   _incidentOverviewState={};
   _allIncidentTriage={}; _allIncidentTriageAt=null;
   _allIncidentAlertData={}; _allIncidentAlertsAt=null;
+  _chamalOverviewData={}; _openIncidentsAt=null;
   _rescueIncidentTransit={}; _transitIssuesSeen=new Set();
   _incidentOpenAlerts=[];
   _mergePanelFor=null;
@@ -19394,6 +19537,8 @@ const LONG_RUNNING_INCIDENT_TEXT='האירוע פתוח מעל 12 שעות · ל
 function renderIncidentPicker(){
   const tourPanel=document.getElementById('incident-picker-tour');
   if(tourPanel) tourPanel.style.display=canStartGuidedTour()?'':'none';
+  const overviewBtn=document.getElementById('incident-picker-overview-btn');
+  if(overviewBtn) overviewBtn.style.display=currentUser?.role==='chamal'?'':'none';
   const list=document.getElementById('incident-picker-list');
   if(!list) return;
   const errEl=document.getElementById('incident-picker-error');
