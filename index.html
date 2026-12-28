@@ -1075,7 +1075,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99121</div>
+      <div class="demo-kicker">Demo V2.99123</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1173,7 +1173,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99121</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99123</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1183,7 +1183,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99121</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99123</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3466,6 +3466,24 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return !isFinalPatientStatus(patient?.patientStatus);
   }
 
+  // Who may reverse a confirmed black (owner 2026-12-27: "build the undo"): physician, paramedic, the PC
+  // (and admin). A clinically confirmed death is reversed by a physician only. The app is stricter
+  // than the server here, which also lets admin (database/047) and does not check the undo role. Only status "deceased": a casualty handed over or
+  // evacuated stays closed. role null = no one signed in (local demo).
+  const BLACK_REVERSAL_ROLES = new Set(["physician", "paramedic", "pc", "admin"]);
+  const BLACK_REVERSAL_REASONS = {
+    signs_of_life: "נמצאו סימני חיים",
+    wrong_patient: "סומן בטעות / פצוע אחר",
+    reassessed: "הערכה מחדש",
+  };
+  function blackReversalAllowed(patient, role) {
+    const p = patient || {};
+    if (p.patientStatus !== "deceased") return { allowed: false, reason: "not_black" };
+    if (p.physicianDeathConfirmedAt && role !== "physician") return { allowed: false, reason: "physician_confirmed" };
+    if (role && !BLACK_REVERSAL_ROLES.has(role)) return { allowed: false, reason: "role" };
+    return { allowed: true, reason: null };
+  }
+
   // Magen David Adom's own casualty scale, as it reports hospital-bound patients. Recorded next to
   // field triage, never in place of it: our triage is a field decision, MDA's is a separate
   // organization's classification at handover. A difference is shown to command as information
@@ -3916,6 +3934,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     bleedingChecksConflict,
     afterConversionStatus,
     marchSeenFrom,
+    BLACK_REVERSAL_REASONS,
+    blackReversalAllowed,
     rescueExtractionRequirement,
     extractionMedicCallUrgency,
     extractionMedicCallEscalation,
@@ -4001,7 +4021,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.121';
+const APP_VERSION = '2.99.123';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -10400,7 +10420,7 @@ function renderRoleDashboard(role=activeRoleDashboard){
       roleRow('סוג אירוע', incidentTypeLabel(currentSiteId())),
       ...pts.slice(0,8).map(p=>roleRow(displayPatientIdentity(p),`${TRIAGE_LABELS[p.triage]||p.triage} · ${p.location} · אחראי: ${displayUser(p.assignedMedicId)}`,
         p.patientStatus==='deceased'
-          ? (p.physicianDeathConfirmedAt
+          ? blackReversalHtml(p)+(p.physicianDeathConfirmedAt
               ? `<span class="identity-chip">אושר קלינית ✓ ${timeAgoLabel(p.physicianDeathConfirmedAt)}</span>`
               : `<button class="demo-mini-btn" onclick="event.stopPropagation();confirmDeathByPhysician('${p.id}')">אשר מוות (קליני, לא רשמי)</button>`)
           : `<span class="identity-chip">${p.temporaryDescription||'אין תיאור זמני'}</span>`
@@ -11563,6 +11583,9 @@ function syncPatientFromSweep(p){
   // WP-48 (owner 2026-11-29): MSTART's black ("לא נושם אחרי פתיחת נתיב אוויר") is only a
   // suggestion until "אשר חשד" passes the 2/2; until then the casualty stays red, so nothing black
   // reaches the server or another phone on one tap. A confirmed or overridden black stays black.
+  // After an undone black the chosen colour holds, unless the new answers themselves say red (or black,
+  // which again needs the 2/2): then MSTART decides as usual.
+  if(p.mstart.blackUndone && ['red','black'].includes(suggestedSweepColor({...p.mstart, overrideReason:''}))) Object.assign(p.mstart, {overrideReason:'', blackUndone:false});
   const suggested=suggestedSweepColor(p.mstart);
   const blackDecided=p.patientStatus==='deceased' || p.mstart.blackConfirmed===true || !!p.mstart.overrideReason;
   p.mstart.blackPending=suggested==='black' && !blackDecided;
@@ -11779,6 +11802,8 @@ function dismissBlackContinuation(){
 function cancelSuspectedNotSalvageable(){
   const p=activeSweepPatient(); if(!p) return;
   if(!p.suspectedNotSalvageable) return;
+  // The same limit as the undo on the card (owner 2026-12-27): after a physician's confirmation, a physician.
+  if(p.physicianDeathConfirmedAt && currentUser?.role!=='physician'){ toast('רופא אישר מוות קלינית. רק רופא יכול לבטל את הסימון'); return; }
   reinforcementRequests.filter(r=>r.resourceType==='doctor_death_cert' && (r.linkedPatientIds||[]).includes(p.id) && isRequestOpen(r)).forEach(r=>{
     r.status='cancelled';
     r.statusHistory=r.statusHistory||[];
@@ -11791,6 +11816,7 @@ function cancelSuspectedNotSalvageable(){
   p.patientStatus='stabilizing';
   p.suspectedNotSalvageable=false;
   p.sweepWarning='סימון חשד לנפטר בוטל — בדוק נשימה מחדש והמשך הערכה.';
+  if(currentUser) p._blackUndo={reason:'medic_sweep_cancel', pulls:0}; // a refusal by the server is shown (blackUndoOutcome)
   p.events=p.events||[];
   p.events.unshift({type:'SUSPECTED_NOT_SALVAGEABLE_CANCELLED',time:nowT(),detail:'סימון חשד לנפטר בוטל על ידי חובש',warn:true});
   saveLocalEvent({type:'SUSPECTED_NOT_SALVAGEABLE_CANCELLED',detail:`${p.id} · סימון חשד לנפטר בוטל`,warn:true,payload_json:{patient_id:p.id}});
@@ -11807,6 +11833,7 @@ function overrideSweepColor(color, confirmed=false){
   const algorithmColor=suggestedSweepColor({...p.mstart, overrideReason:''});
   p.mstart.color=color;
   p.mstart.overrideReason=reason;
+  p.mstart.blackUndone=false; // a new manual colour stands by itself
   p.triage=color;
   p.alert=['red','black'].includes(color);
   p.events=p.events||[];
@@ -14011,6 +14038,7 @@ function openPatient(id){
     </div>`:''}
     <div class="summary-card" id="triage-override-card">
       <div style="font-weight:700;font-size:14px;margin-bottom:10px">סיווג פינוי — עקיפת מפקד ידנית</div>
+      ${blackReversalHtml(p)}
       <div class="tap-grid tap-grid-4">
         <button class="tap-btn triage-red" onclick="manualTriageOverride('${p.id}','red')">אדום</button>
         <button class="tap-btn triage-yellow" onclick="manualTriageOverride('${p.id}','yellow')">צהוב</button>
@@ -14495,8 +14523,133 @@ function confirmPriorityRecommendation(id, action){
   renderDashboard();
   openPatient(id);
 }
+// ── Undo of a confirmed black (owner 2026-12-27) ──
+// A black set by mistake removes the medic from the extraction (database/116) and puts the casualty
+// last, so it must be correctable. C5Rules.blackReversalAllowed says who; a reason and the new colour
+// are required. The server already restores the status it had before the black and logs the change
+// (database/041); reconcileTriageSync() sends the triage with the reason.
+function blackReversalState(p){ return C5Rules.blackReversalAllowed(p, currentUser?.role||null); }
+function blackReversalHtml(p){
+  const s=blackReversalState(p);
+  if(s.reason==='not_black') return '';
+  if(s.allowed) return `<button class="btn-secondary" data-black-undo="${escAttr(p.id)}" style="width:100%;min-height:52px;margin-bottom:10px" onclick="event.stopPropagation();openBlackReversalSheet('${escAttr(p.id)}')">בטל סימון שחור — הפצוע חי</button>`;
+  return `<div data-black-undo-blocked="${s.reason}" style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:10px">${s.reason==='physician_confirmed'?'רופא אישר מוות קלינית. רק רופא יכול לבטל את הסימון.':'סומן שחור בטעות? רופא, פראמדיק או חוג״ד יכולים לבטל את הסימון.'}</div>`;
+}
+function closeBlackReversalSheet(){ document.getElementById('black-undo-sheet')?.remove(); }
+function openBlackReversalSheet(id, reason=null){
+  const p=patients.find(x=>x.id===id); if(!p || !blackReversalState(p).allowed) return;
+  closeBlackReversalSheet();
+  const el=document.createElement('div');
+  el.id='black-undo-sheet'; el.className='modal-overlay';
+  el.setAttribute('role','dialog'); el.setAttribute('aria-modal','true');
+  el.onclick=e=>{ if(e.target===el) closeBlackReversalSheet(); };
+  el.innerHTML=`<div class="modal-sheet"><div style="font-size:20px;font-weight:900;margin-bottom:6px">${escAttr(p.visualId||p.id)} · ביטול סימון שחור</div>
+    <div style="font-size:14px;color:var(--muted);line-height:1.5;margin-bottom:12px">הפצוע יחזור לטיפול ולסדר הפינוי של החיים, והבקשה לקביעת מוות תיסגר. הביטול והסיבה נרשמים.</div>
+    <div style="font-weight:700;margin-bottom:6px">1. למה?</div>
+    ${Object.entries(C5Rules.BLACK_REVERSAL_REASONS).map(([k,label])=>`<button class="tap-btn${reason===k?' selected':''}" data-black-undo-reason="${k}" aria-pressed="${reason===k}" style="width:100%;min-height:48px;margin-bottom:6px" onclick="openBlackReversalSheet('${escAttr(id)}','${k}')">${label}</button>`).join('')}
+    <div style="font-weight:700;margin:8px 0 6px">2. הסיווג עכשיו${reason?'':' (קודם בחר סיבה)'}</div>
+    <div class="tap-grid tap-grid-3" style="margin-bottom:10px">${['red','yellow','green'].map(c=>`<button class="tap-btn triage-${c}" data-black-undo-color="${c}" ${reason?'':'disabled style="opacity:.4"'} onclick="reverseBlack('${escAttr(id)}','${c}','${reason||''}')">${TRIAGE_LABELS[c]}</button>`).join('')}</div>
+    <button class="btn-secondary" style="width:100%;min-height:52px" onclick="closeBlackReversalSheet()">חזרה בלי שינוי</button></div>`;
+  document.body.appendChild(el);
+}
+function reverseBlack(id, triage, reason){
+  const p=patients.find(x=>x.id===id); if(!p) return;
+  const label=C5Rules.BLACK_REVERSAL_REASONS[reason];
+  if(!label || !['red','yellow','green'].includes(triage)) return;
+  closeBlackReversalSheet();
+  // Checked again: a pull may have brought a physician's confirmation while the sheet was open.
+  if(!blackReversalState(p).allowed){ toast('לא נרשם: לא ניתן לבטל את הסימון'); refreshActiveScreenData(); return; }
+  p.triage=triage;
+  // Marked on the way out: the trip goes on. Otherwise the server restores the status it had before the
+  // black, and the next pull brings it.
+  p.patientStatus=Number.isFinite(p.evacSentAt)?'evacuating':'identified';
+  clearBlackMarks(p, triage, Date.now(), label);
+  p.alert=triage==='red';
+  if(p.alert) clearAlertAcknowledgment(p, 'triage_red');
+  p.lastModifiedAt=new Date().toISOString();
+  p.unsyncedEvents=(p.unsyncedEvents||0)+1;
+  if(currentUser) p._blackUndo={reason, pulls:0}; // until the server answers (blackUndoOutcome)
+  closeDeathCertificationsAfterUndo(); // signed in it waits for that answer
+  const detail=`סימון שחור בוטל (${label}): שחור → ${TRIAGE_LABELS[triage]||triage}`;
+  p.events=p.events||[];
+  p.events.unshift({type:'MSTART_TRIAGE_OVERRIDE',time:nowT(),detail,warn:true});
+  saveLocalEvent({type:'MSTART_TRIAGE_OVERRIDE',detail:`${p.visualId||p.id} · ${detail}`,warn:true,payload_json:{patient_id:p.id,previous_triage:'black',new_triage:triage,override_source:'black_reversal',reason}});
+  saveDemoState();
+  renderDashboard();
+  refreshActiveScreenData();
+  if(activeScreenId()==='patient') openPatient(id);
+  toast('סימון השחור בוטל · בדוק מדדים עכשיו');
+}
+// Every phone runs this when a black is undone, here or in a pull (applyProjectedPatientState): the sweep
+// answers and flags that led to the black must not make the casualty black again on the next sweep tap.
+// The new colour holds until fresh sweep answers say red (syncPatientFromSweep).
+function clearBlackMarks(p, triage, atMs, label='הסימון השחור בוטל'){
+  p.physicianDeathConfirmedAt=null; p.physicianDeathConfirmedBy=null;
+  p.suspectedNotSalvageable=false;
+  if(p.mstart){
+    Object.assign(p.mstart, {color:triage, overrideReason:label, blackUndone:true, blackConfirmed:false, blackPending:false, blackContinuationOpen:false,
+      walking:null, breathing:null, perfusion:null, avpu:null, airwayOpened:false, breathingAfterAirway:null, airwayPrompt:null});
+    p.mstartAuto=[];
+    p.sweepWarning='סימון חשד לנפטר בוטל — בדוק נשימה מחדש והמשך הערכה.';
+  }
+  if(p.vitals?.rr===0) p.vitals.rr=null; // "not breathing" from the black is no longer a current finding
+  p.blackUndoneAt=Number.isFinite(atMs)?atMs:Date.now();
+  p.needsFullAssessment=needsAssessmentAfterUndo(p);
+}
+// The black cleared needs_full_assessment and the server does not bring it back (database/041), so a phone
+// that saw the undo keeps asking until vitals are recorded, which is what clears it on the server too.
+function needsAssessmentAfterUndo(p){ return Number.isFinite(p.blackUndoneAt) && !((p.lastVitalsAt||0)>=p.blackUndoneAt); }
+// The certification request of a casualty who is alive again is closed only once the server accepted the
+// undo, so a refused one never leaves the physician without the request. Signed in, the server takes it
+// from a command role or whoever asked (database/052), so any such phone that sees the undo closes it.
+function closeDeathCertificationsAfterUndo(){
+  let changed=false;
+  const role=currentUser?.role;
+  for(const p of patients){
+    if(!Number.isFinite(p.blackUndoneAt) || p._blackUndo || p.triage==='black' || p.patientStatus==='deceased') continue;
+    reinforcementRequests.filter(r=>r.resourceType==='doctor_death_cert' && isRequestOpen(r) && (r.linkedPatientIds||[]).length===1 && r.linkedPatientIds[0]===p.id
+      && !(Date.parse(r.createdAt||'')>p.blackUndoneAt) && (!currentUser || ['pc','physician','admin'].includes(role) || !r.fromServer || r.requestedById===currentUser.id)).forEach(r=>{
+      r.status='cancelled';
+      r.statusHistory=r.statusHistory||[];
+      r.statusHistory.push({status:'cancelled',at:new Date().toISOString(),by:getDeviceId(),reason:'black_reversed'});
+      queueReinforcementStatusEvent(r, {status:'cancelled', reason:'black_reversed'});
+      changed=true;
+    });
+  }
+  return changed;
+}
+// The server keeps the black when a higher role set it within 5 minutes, or a physician confirmed the
+// death (database/041). A refusal does not raise the row's version, so an ordinary pull could skip it and
+// this phone alone would show the casualty as alive. The first pull still black may have been read before
+// the undo arrived, so the row waits ('wait'); the second means refused: take the server's row, say so,
+// and make sure a physician is still asked. null: an ordinary row.
+function blackUndoOutcome(p, row){
+  if(!p._blackUndo) return null;
+  if(p.triage==='black'){ delete p._blackUndo; return null; }
+  if(row.current_triage!=='black'){ delete p._blackUndo; return null; }
+  p._blackUndo.pulls=(p._blackUndo.pulls||0)+1;
+  return p._blackUndo.pulls<2 ? 'wait' : 'refused';
+}
+function reportBlackUndoRefused(p, row){
+  delete p._blackUndo; delete p.blackUndoneAt;
+  if(p.mstart) Object.assign(p.mstart, {color:'black', overrideReason:'', blackUndone:false, blackConfirmed:true});
+  p.sweepWarning='';
+  const confirmed=!!row.physician_death_confirmed_at;
+  const why=confirmed?'רופא אישר מוות קלינית, ורק רופא יכול לבטל':'ייתכן שתפקיד בכיר יותר סימן שחור ב-5 הדקות האחרונות. נסה שוב בעוד 5 דק׳ או פנה לרופא';
+  (p.events=p.events||[]).unshift({type:'REMOTE_STATE_APPLIED',time:nowT(),detail:`ביטול הסימון השחור לא התקבל בשרת: ${why}`,warn:true});
+  if(!confirmed) createDeathCertificationRequest(p);
+  haptic([200,100,200]);
+  document.getElementById('black-undo-refused')?.remove();
+  const el=document.createElement('div');
+  el.id='black-undo-refused'; el.className='modal-overlay'; el.setAttribute('role','alertdialog');
+  el.innerHTML=`<div class="modal-sheet"><div style="font-size:20px;font-weight:900;margin-bottom:6px;color:var(--red)">${escAttr(p.visualId||p.id)}: ביטול השחור לא התקבל</div>
+    <div style="font-size:15px;line-height:1.5;margin-bottom:14px">הפצוע עדיין מסומן שחור אצל כולם. ${why}.</div>
+    <button class="btn-primary" style="min-height:56px" onclick="document.getElementById('black-undo-refused').remove()">הבנתי</button></div>`;
+  document.body.appendChild(el);
+}
 function manualTriageOverride(id, triage, confirmed=false){
   const p=patients.find(x=>x.id===id); if(!p) return;
+  if(p.patientStatus==='deceased' && triage!=='black' && blackReversalState(p).allowed){ openBlackReversalSheet(id); return; }
   if(!C5Rules.canChangePatientStatus(p)){ toast('לא ניתן לשנות — הטיפול בפצוע כבר הסתיים'); return; }
   if(triage==='black' && !confirmed){ confirmBlackTwice(()=>manualTriageOverride(id, 'black', true)); return; }
   const old=p.triage;
@@ -18485,9 +18638,10 @@ function firstTourniquetMinutes(){
 }
 function renderAar(){
   const total=patients.length;
-  // Same rule as the server's active_red_patients / handed_over_patients (database/037);
-  // 'evacuated' is a status only the phone has.
-  const red=patients.filter(p=>p.triage==='red' && !TERMINAL_STATUSES.has(p.patientStatus)).length;
+  // A red counts until a vehicle takes him (WP-33, owner 2026-12-28), also on the way to the נאפ״ל and
+  // waiting there; the server's active_red_patients (database/037) still stops at 'evacuating'.
+  // "הועברו" follows the server's handed_over_patients; 'evacuated' is a status only the phone has.
+  const red=patients.filter(p=>p.triage==='red' && p.patientStatus!=='deceased' && !LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus)).length;
   const handed=patients.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const openAlerts=patients.filter(p=>p.alert || (isVitalsOverdue(p))).length;
   const tqDue=patients.filter(p=>p.tourniquet && Date.now()-p.tourniquet.appliedAt>=40*60*1000).length;
@@ -20347,7 +20501,7 @@ function reconcileTriageSync(){
         payload_json:{current_triage:'black', previous_triage:previous, source:'triage_sync', siteId:p.siteId}});
     }else{
       saveLocalEvent({type:'PATIENT_TRIAGE_UPDATED', detail:`${p.visualId||p.id} · סיווג ${TRIAGE_LABELS[desired]||desired} סונכרן לשרת`, warn:desired==='red', patient_id:p.id,
-        payload_json:{triage:desired, previous_triage:previous, source:'triage_sync', siteId:p.siteId}});
+        payload_json:{triage:desired, previous_triage:previous, source:'triage_sync', siteId:p.siteId, ...(p._blackUndo&&previous==='black'?{black_reversed:true, reason:p._blackUndo.reason}:{})}});
     }
     p._triageSyncRef=desired;
   }
@@ -20501,7 +20655,9 @@ function applyProjectedPatientState(rows){
         existing.vitals={...VITALS_NOT_ON_DEVICE};
         changed=true;
       }
-      if(existing._serverVersion!=null && row.version!=null && row.version<=existing._serverVersion) continue;
+      const undo=blackUndoOutcome(existing, row);
+      if(undo==='wait') continue;
+      if(!undo && existing._serverVersion!=null && row.version!=null && row.version<=existing._serverVersion) continue;
       // Another phone's patient: the age group the server projected from its create event
       // (database/093), which may land after this phone first saw the patient.
       if(existing.sourcedFromRemote && row.is_pediatric!=null){
@@ -20515,19 +20671,23 @@ function applyProjectedPatientState(rows){
       // Any real server value (including a higher-authority override from the F3 role tie-break,
       // docs/CONFLICT_RESOLUTION_DECISION.md) still wins locally, and becomes the sync reference
       // so it is not echoed back to the server.
+      const undone=existing.triage==='black' && !!serverTriage && !['black','pending'].includes(serverTriage);
       if(serverTriage && serverTriage!=='pending'){ existing.triage=serverTriage; existing._triageSyncRef=serverTriage; }
       else if(!existing.triage || existing.triage==='pending'){ existing.triage=serverTriage; }
       const wasStatus=existing.patientStatus;
       if(status) existing.patientStatus=status;
       // Only a new trip: a second "sent" moves the status time, never the clock (database/109 keeps the first).
-      if(status==='evacuating'){ const sentAt=serverEvacSentAt(row); if(sentAt && (wasStatus!=='evacuating' || !existing.evacSentAt)) existing.evacSentAt=sentAt; }
-      if(status==='evacuating' && wasStatus!=='evacuating'){ existing.tripPending=true; existing.tripPendingSince=Date.now(); }
-      if(status==='evacuating' && wasStatus!=='evacuating') noteEvacPointNews(existing, 'sent', existing.evacSentAt);
+      if(status==='evacuating'){ const sentAt=serverEvacSentAt(row); if(sentAt && ((wasStatus!=='evacuating' && !undone) || !existing.evacSentAt)) existing.evacSentAt=sentAt; }
+      if(status==='evacuating' && wasStatus!=='evacuating' && !undone){ existing.tripPending=true; existing.tripPendingSince=Date.now(); }
+      if(status==='evacuating' && wasStatus!=='evacuating' && !undone) noteEvacPointNews(existing, 'sent', existing.evacSentAt);
       // The server's "unknown" never wipes what this phone recorded (before V2.99.80 every pull did,
       // and the sweep's trapped mark was lost); reconcileAccessSync() sends the phone's value up.
       if(access.trapStatus){ existing.accessibility=access.accessibility; existing.trapStatus=access.trapStatus; existing._accessSyncRef=access.trapStatus; }
       existing.needsFullAssessment=!!row.needs_full_assessment;
       if(row.last_vitals_at) existing.lastVitalsAt=Date.parse(row.last_vitals_at)||existing.lastVitalsAt;
+      if(undone) clearBlackMarks(existing, existing.triage, Date.parse(row.status_recorded_at||''));
+      else if(existing.triage==='black') delete existing.blackUndoneAt;
+      else if(needsAssessmentAfterUndo(existing) && !C5Rules.isFinalPatientStatus(existing.patientStatus)) existing.needsFullAssessment=true;
       // Identity is optional and may be null (never identified, or already purged by
       // finalize_incident_aar()) - a null here correctly overwrites any locally-cached name too,
       // so a purge on another device propagates down instead of leaving a stale local copy.
@@ -20538,6 +20698,7 @@ function applyProjectedPatientState(rows){
         existing.physicianDeathConfirmedAt=Date.parse(row.physician_death_confirmed_at)||existing.physicianDeathConfirmedAt;
         existing.physicianDeathConfirmedBy=row.physician_death_confirmed_by||existing.physicianDeathConfirmedBy;
       }
+      if(undo==='refused') reportBlackUndoRefused(existing, row);
       existing._serverVersion=row.version;
       if(before!==JSON.stringify([existing.triage,existing.patientStatus,existing.accessibility,existing.trapStatus,existing.needsFullAssessment,existing.fullName,existing.temporaryDescription,existing.physicianDeathConfirmedAt])){
         changed=true;
@@ -20554,6 +20715,7 @@ function applyProjectedPatientState(rows){
       if(rec.patientStatus==='evacuating' && Number.isFinite(rec.evacSentAt)) noteEvacPointNews(rec, 'sent', rec.evacSentAt);
     }
   }
+  if(closeDeathCertificationsAfterUndo()) changed=true;
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
 }
 async function pullProjectedPatientState(incidentId){
