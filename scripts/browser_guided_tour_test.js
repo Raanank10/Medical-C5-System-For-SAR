@@ -127,7 +127,7 @@ async function walkTour(page, label, opts = {}) {
     for (const viewport of [{ width: 375, height: 812 }, { width: 412, height: 915 }]) {
       const vp = `${viewport.width}x${viewport.height}`;
 
-      // 0. A tap on any sample casualty is answered with the tour's refusal message (V2.99.122: a
+      // 0. A tap on any sample casualty is answered with the tour's refusal message (V2.99.124: a
       //    sample with no vitals record made openPatient() throw first, so the tap did nothing).
       for (const group of ['medical', 'rescue']) {
         const { page, errors, context } = await newPage(browser, viewport);
