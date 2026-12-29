@@ -142,6 +142,45 @@ const look = (page) => page.evaluate((id) => {
     await count(page, 92);
     o = await offer();
     assert.deepEqual([o.card, /ממתין/.test(o.log)], ['better', false], 'no climb: offered as before');
+    // Held, then a worse check: gone for good, and it never covers the red deterioration card.
+    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
+    await count(page, 120);
+    await page.evaluate(async (id) => {
+      openQuickVitals(id); counts.mpulse15 = 31; markCounted('mpulse15'); modalVitals.spo2 = 88;
+      modalTreatmentNeeded = false; await saveModalVitals();
+    }, ID);
+    await offer();
+    await page.click('[data-pulse-climb] button:has-text("נבדק")');
+    o = await offer();
+    assert.deepEqual([o.stored, o.badge, o.card, o.held], [null, false, 'red-worse', false], 'a stale "improvement" never comes back');
+    // Held, then a worse reading from another phone, which also ends the climb.
+    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
+    await count(page, 120);
+    await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 1000).toISOString(), payload_json: { pulse: 96, spo2: 88, rr: 34, avpu: 'A', bp_estimate: 'radial' } }]), ID);
+    o = await offer();
+    assert.deepEqual([o.badge, o.card, o.held], [false, null, false]);
+    await page.evaluate((id) => confirmPriorityRecommendation(id, 'update'), ID);
+    assert.equal((await offer()).triage, 'red');
+    // The next reading from there skipped SpO₂: the unchecked 88 must not turn into an "improvement".
+    await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 2000).toISOString(), payload_json: { pulse: 96, spo2: null, rr: 20, avpu: 'A', bp_estimate: 'radial' } }]), ID);
+    o = await offer();
+    assert.deepEqual([o.stored, o.badge, o.card], [null, false, null]);
+    // A held suggestion does not stop the deterioration prompts: a jump of 28 on a red casualty, and
+    // two flagged checks in a row on a yellow one.
+    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
+    await count(page, 140);
+    o = await offer();
+    assert.deepEqual([o.stored, o.card, o.held], ['better', 'red-worse', true]);
+    await setup(page, [[10, 104]], { triage: 'yellow', deteriorationStreak: 0, deteriorationStreakTriage: 'yellow' });
+    await count(page, 132); await count(page, 160);
+    o = await offer();
+    assert.deepEqual([o.stored, o.card, o.held], ['better', 'yellow-trend', true]);
+    // Held, then the colour changed elsewhere.
+    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
+    await count(page, 120);
+    await page.evaluate((id) => { patients.find((q) => q.id === id).triage = 'yellow'; }, ID);
+    await offer(); await page.click('[data-pulse-climb] button:has-text("נבדק")');
+    assert.equal((await offer()).card, null);
     // A worse suggestion never waits.
     await setup(page, [[20, 104], [10, 112]], { triage: 'green' });
     await page.evaluate((id) => { const x = patients.find((q) => q.id === id); Object.assign(x.vitals, { spo2: 91 }); x.vitalsHistory.forEach((h) => { h.spo2 = 91; }); }, ID);

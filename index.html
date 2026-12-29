@@ -14132,8 +14132,21 @@ function openPulseClimb(p){
 }
 // MSTART does not use the pulse, so it can suggest a lower priority while the pulse climbs. That
 // suggestion waits until "נבדק" or the end of the climb (owner 2026-12-29); a worse one never waits.
-function heldImprovement(p){ return p.priorityRecommendation?.direction==='better' && !!openPulseClimb(p); }
-function shownPriorityRecommendation(p){ return p.priorityRecommendation && !heldImprovement(p) ? p.priorityRecommendation : null; }
+// It also counts only while it is still true: same colour, and MSTART on the vitals held now still
+// says so. A later check, here or on another phone, that does not confirm it removes it.
+function mstartFromObserved(v, p){
+  const raw=computeMstartTriage(v, p);
+  const yellowOnlyForMissingRr = v.rr==null && raw==='yellow' && !['weak','radial_weak'].includes(v.bp_estimate);
+  return yellowOnlyForMissingRr ? null : raw;
+}
+function currentPriorityRecommendation(p){
+  const rec=p.priorityRecommendation; if(!rec || rec.direction!=='better') return rec||null;
+  if(rec.current!==p.triage || p.patientStatus==='deceased') return null;
+  const v={}; ['rr','pulse','spo2','avpu','bp_estimate'].forEach(k=>{ v[k]=vitalObserved(p,k) ? p.vitals?.[k] ?? null : null; });
+  return mstartFromObserved(v,p)===rec.suggested ? rec : null;
+}
+function heldImprovement(p){ return currentPriorityRecommendation(p)?.direction==='better' && !!openPulseClimb(p); }
+function shownPriorityRecommendation(p){ return heldImprovement(p) ? null : currentPriorityRecommendation(p); }
 function renderPulseClimbPrompt(p){
   const c=openPulseClimb(p); if(!c) return '';
   return `<div data-pulse-climb="${c.at}" style="background:rgba(255,193,7,0.12);border:1px solid var(--yellow);border-radius:10px;padding:10px;margin-bottom:8px">
@@ -16685,9 +16698,7 @@ async function saveModalVitals(){
   // which the displays tag as such; only observed values feed the recommendation above.
   const shownAfter={...effective};
   ['rr','pulse','spo2','avpu','bp_estimate'].forEach(k=>{ if(shownAfter[k]==null && prev[k]!=null && k!=='rr' && k!=='pulse') shownAfter[k]=prev[k]; });
-  const rawSuggestion = computeMstartTriage(effective, p);
-  const yellowOnlyForMissingRr = effective.rr==null && rawSuggestion==='yellow' && !['weak','radial_weak'].includes(effective.bp_estimate);
-  const suggestedPriority = yellowOnlyForMissingRr ? null : rawSuggestion;
+  const suggestedPriority = mstartFromObserved(effective, p);
   // WP-48: a black (deceased) patient gets no recommendation from vitals: rate 0 without a recorded
   // airway opening reads red, and accepting it would move a deceased patient back to red.
   const priorityRecommendation = !deceasedOrBlack && suggestedPriority && suggestedPriority !== p.triage ? suggestedPriority : null;
@@ -16695,6 +16706,9 @@ async function saveModalVitals(){
   // keep, no PC review) and raises no alert; a change the other way keeps the four choices.
   const recDirection=C5Rules.priorityRecommendationDirection(p.triage, priorityRecommendation);
   const improving=recDirection==='better';
+  // Held while the pulse climbs (heldImprovement): then it is no recommendation yet, so the red and
+  // yellow deterioration prompts below are raised as if there were none.
+  const held=improving && !!openPulseClimb({...p, vitalsHistory:[...(p.vitalsHistory||[]), {t:savedAt, pulse:next.pulse}]});
   if(priorityRecommendation){
     p.priorityRecommendation={
       suggested:priorityRecommendation,
@@ -16710,10 +16724,10 @@ async function saveModalVitals(){
       detail:`${improving?'שיפור במדדים — שקול עדכון קדימות':'הידרדרות במדדים — מומלץ לשקול שינוי קדימות'}: ${TRIAGE_LABELS[p.triage]||p.triage} → ${TRIAGE_LABELS[priorityRecommendation]||priorityRecommendation}`,
       warn:!improving && ['red','black'].includes(priorityRecommendation)
     });
-  }
+  }else if(p.priorityRecommendation?.direction==='better') delete p.priorityRecommendation; // no longer true
   // A red casualty who gets worse stays red, so MSTART suggests nothing: the medic still gets the
   // choice to ask the PC or a paramedic to look (owner 2026-11-21).
-  if(flags.length && p.triage==='red' && !priorityRecommendation) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...flags]};
+  if(flags.length && p.triage==='red' && (!priorityRecommendation || held)) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...flags]};
   else if(!flags.length) delete p.redDeteriorationPrompt;
   // A yellow casualty getting worse on two re-checks in a row without a new category (option B,
   // owner 2026-11-21). The flags of both re-checks are shown, so the medic sees the trend.
@@ -16722,7 +16736,7 @@ async function saveModalVitals(){
   p.deteriorationStreakTriage=p.triage;
   if(flags.length) p.deteriorationTrendFlags=[...(streakChanged?[]:(p.deteriorationTrendFlags||[]).slice(-6)), ...flags];
   else delete p.deteriorationTrendFlags;
-  if(C5Rules.shouldPromptYellowTrend(p.triage, p.deteriorationStreak, !!priorityRecommendation)){
+  if(C5Rules.shouldPromptYellowTrend(p.triage, p.deteriorationStreak, !!priorityRecommendation && !held)){
     p.yellowTrendPrompt={at:new Date().toISOString(), streak:p.deteriorationStreak, flags:[...new Set(p.deteriorationTrendFlags||flags)]};
     p.events.unshift({type:'YELLOW_DETERIORATION_TREND', time:nowT(), detail:`מגמת החמרה בפצוע צהוב · ${p.deteriorationStreak} בדיקות ברצף`, warn:true});
   }else if(!flags.length) delete p.yellowTrendPrompt;
@@ -16743,7 +16757,7 @@ async function saveModalVitals(){
   p.unsyncedEvents=(p.unsyncedEvents||0)+1;
   p.alert = flags.length > 0 || !!criticalEvent || (!!priorityRecommendation && !improving);
   if(!p.vitalsHistory) p.vitalsHistory = [];
-  p.vitalsHistory.push({t:Date.now(), pulse:next.pulse, spo2:next.spo2, rr:next.rr, avpu:next.avpu, bp_estimate:next.bp_estimate});
+  p.vitalsHistory.push({t:savedAt, pulse:next.pulse, spo2:next.spo2, rr:next.rr, avpu:next.avpu, bp_estimate:next.bp_estimate});
   const climb=openPulseClimb(p);
   if(improving && climb) p.events.find(e=>e.type==='IMPROVEMENT_PRIORITY_RECOMMENDED').detail+=' · ממתין לבדיקת הדופק העולה';
   if(climb && climb.at===p.vitalsHistory[p.vitalsHistory.length-1].t){ // raised by this check
@@ -21721,6 +21735,7 @@ function applyRemoteVitals(rows){
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
     p.vitalsHistory=p.vitalsHistory||[];
     if(!p.vitalsHistory.some(h=>h.t===hit.at && h.remote)) p.vitalsHistory.push({t:hit.at, pulse:v.pulse, spo2:v.spo2, rr:v.rr, avpu:v.avpu, bp_estimate:v.bp_estimate, remote:true});
+    if(p.priorityRecommendation?.direction==='better' && !currentPriorityRecommendation(p)) delete p.priorityRecommendation; // not confirmed by this reading
     changed=true;
   });
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
