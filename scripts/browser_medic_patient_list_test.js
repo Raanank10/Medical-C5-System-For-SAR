@@ -2,8 +2,8 @@
 // - at least four full casualties fit on a 412x915 phone screen; rows and buttons stay inside 360-412px
 // - a casualty just marked in the sweep reads "לא נמדד", never a number of minutes counted from
 //   1970 and never "Stable" / "מדדים יציבים"
-// - late / due / warning clocks, the tourniquet strip per level, vitals marked only by MSTART's own
-//   red limits, unobserved vitals as "–"
+// - late / due / warning clocks, the tourniquet strip per level, vitals marked by MSTART's red limits and a
+//   weak radial pulse, unobserved vitals as "–"
 // - colour filters and their counts, a filter from the "עוד" sheet is announced above the list
 // - row opens the patient, the clock opens the vitals sheet, "עוד" reaches everything that left the
 //   screen, the most urgent alert is open without a tap
@@ -97,6 +97,7 @@ async function behaviour(page) {
   const bad = (id) => row(page, id).locator('.mrow-vitals .bad').allInnerTexts();
   assert((await bad('P001')).length === 2 && (await bad('P001')).join().includes('93') && (await bad('P001')).join().includes('V'), 'P001: SpO₂ 93 and AVPU V marked');
   assert((await bad('P002')).length === 2, 'P002: breathing 34 and no radial pulse marked');
+  assert(!(await text('P004')).includes('(לפני'), 'a counted value without its own time is not dated from the registration');
   assert((await bad('P004')).length === 0, 'P004: nothing marked');
   const partial = await page.evaluate(() => { const p = { id: 'X', triage: 'red', vitals: { pulse: 80, avpu: 'A' }, vitalsObserved: { avpu: { at: 1, src: 'mstart' } } }; return { row: medicRowVitals(p), reading: hasVitalsReading(p) }; });
   assert(!partial.row.includes('80') && partial.row.includes('–') && partial.reading === false, `an unobserved pulse is not shown: ${JSON.stringify(partial)}`);
@@ -107,7 +108,7 @@ async function behaviour(page) {
     return { zero: m({ rr: 0 }, {}), range: m({ rr_range: '>30' }, {}), okRange: m({ rr_range: '10-30' }, {}), spo2: m({ spo2: 80 }, o('spo2')), spo2ok: m({ spo2: 94 }, o('spo2')), none: m({ spo2_unavailable: true }, o('spo2')),
       weak: m({ bp_estimate: 'radial_weak' }, o('bp_estimate')), old: m({ pulse: 140, avpu: 'A' }, { pulse: { at: at - 90 * 60000, src: 'sheet' }, avpu: { at, src: 'sheet' } }) };
   });
-  assert(marks.zero.bad.includes('0') && marks.range.bad.includes('>30') && !marks.okRange.bad && marks.spo2.bad.includes('80') && !marks.spo2ok.bad && marks.none.text.includes('אין מד') && marks.weak.text.includes('חלש') && marks.old.text.includes('לפני 90 דק'), `marks ${JSON.stringify(marks)}`);
+  assert(marks.zero.bad.includes('0') && marks.range.bad.includes('>30') && !marks.okRange.bad && marks.spo2.bad.includes('80') && !marks.spo2ok.bad && marks.none.text.includes('אין מד') && marks.weak.bad.includes('חלש') && marks.old.text.includes('לפני 90 דק'), `marks ${JSON.stringify(marks)}`);
   // What counts as a reading, and the same answer on the PC tile and the trend.
   const reads = await page.evaluate(() => {
     const now = Date.now(); const empty = { pulse: null, spo2: null, rr: null, avpu: null, bp_estimate: null };
@@ -115,6 +116,24 @@ async function behaviour(page) {
     return { quick: [hasVitalsReading(quick), vitalsTimerLabel(quick).label, deteriorationIndex(quick).label], legacy: hasVitalsReading({ vitals: { pulse: 90 }, vitalsHistory: [{ pulse: 90 }] }), range: hasVitalsReading({ vitals: { rr_range: '>30' }, vitalsObserved: {} }), other: hasVitalsReading({ vitalsObserved: {}, serverVitalsAt: now }) };
   });
   assert(!reads.quick[0] && reads.quick[1].includes('לא נמדד') && reads.quick[2] === 'לא נמדד' && reads.legacy && reads.range && reads.other, `readings ${JSON.stringify(reads)}`);
+  const more2 = await page.evaluate(() => {
+    const now = Date.now(); const hour = now - 60 * 60000;
+    const vit = (p) => { const d = document.createElement('div'); d.innerHTML = medicRowVitals(p); return d.textContent; };
+    const noMeter = { at: now, src: 'sheet', unavailable: true };
+    const only = { id: 'N', triage: 'red', patientStatus: 'in_treatment', lastVitalsAt: now, vitalsValuesAt: now, vitals: { spo2_unavailable: true }, vitalsObserved: { spo2: noMeter }, vitalsHistory: [{ t: now }] };
+    const trend = (a, b) => deteriorationIndex({ vitalsValuesAt: now, vitalsHistory: [a, b] }).cls;
+    return {
+      gone: vit({ ...only, vitals: { spo2: 91, spo2_unavailable: true } }),
+      only: [hasVitalsReading(only), vitalsTimerLabel(only).label, deteriorationIndex(only).label],
+      range: vit({ id: 'R', triage: 'red', createdAt: new Date(hour).toISOString(), lastVitalsAt: now, vitals: { rr_range: '>30', pulse: 90 }, vitalsObserved: { pulse: { at: now, src: 'sheet' } } }),
+      skipped: trend({ bp_estimate: 'radial_strong', rr: 16 }, { bp_estimate: null, rr: 16 }), real: trend({ bp_estimate: 'radial_strong' }, { bp_estimate: 'carotid' }),
+      tile: vitalsTimerLabel(patients.find((p) => p.id === 'P001')).label };
+  });
+  assert(more2.gone.includes('אין מד') && !more2.gone.includes('91'), `"no meter" replaces an old SpO₂: ${more2.gone}`);
+  assert(!more2.only[0] && more2.only[1].includes('לא נמדד') && more2.only[2] === 'לא נמדד', `"no meter" alone is not a reading: ${more2.only}`);
+  assert(more2.range.includes('>30 (לפני 60 דק׳)'), `an old range says its age: ${more2.range}`);
+  assert(more2.skipped !== 'badge-red' && more2.real === 'badge-red', `a perfusion not taken again is not a drop: ${JSON.stringify(more2)}`);
+  assert(more2.tile.includes('באיחור 3'), `PC tile shows the same lateness: ${more2.tile}`);
   // Undo of a black, an acknowledged alert and life-saving treatment stay on the row.
   const kept = await page.evaluate(() => medicPatientRowHtml({ ...patients.find((p) => p.id === 'P004'), needsFullAssessment: true, blackUndoneAt: Date.now(), alert: true, alertAcknowledgedAt: 'x', lifeSavingTreatments: [{ treatmentType: 'airway' }] }));
   for (const x of ['נדרשת הערכה מחדש', 'חסר הערכה', 'התראה בטיפול', 'טופל: נתיב אוויר']) assert(kept.includes(x), `row lost ${x}`);
@@ -127,7 +146,9 @@ async function behaviour(page) {
   assert(!/\d{6,} דק/.test(rec), 'recommendation counted from 1970');
   // Order and groups
   const order = await page.locator('.mrow').evaluateAll((els) => els.map((e) => e.dataset.patientRow));
-  assert(JSON.stringify(order) === JSON.stringify(['P001', 'P002', 'P004', swept, 'P005']), `order ${order}`);
+  assert(JSON.stringify(order) === JSON.stringify(['P001', 'P002', swept, 'P004', 'P005']), `order ${order}`);
+  const colours = await page.evaluate(() => sortedPatientsByColorThenUrgency(['black', 'green', undefined, 'yellow', 'pending', 'red'].map((triage, i) => ({ id: `S${i}`, triage, patientStatus: 'in_treatment', lastVitalsAt: Date.now() }))).map((p) => p.triage || 'none'));
+  assert(colours[0] === 'red' && colours.slice(1, 3).sort().join() === 'none,pending' && colours.slice(3).join() === 'yellow,green,black', `unsorted casualties come right after red: ${colours}`);
   // Filters
   const chip = (k) => page.locator(`#medic-filter-chips [data-board-filter="${k}"]`);
   assert((await chip('red').innerText()).includes('2') && (await chip('all').innerText()).includes('5') && (await chip('pending').innerText()).includes('1'), 'filter counts');
@@ -153,6 +174,18 @@ async function behaviour(page) {
   // The open one is the most severe, not the first in the array: P001's 62-minute tourniquet is only a warning.
   const top = await page.evaluate(() => { const p = patients.find((x) => x.id === 'P001'); const was = p.tourniquets[0].appliedAt; p.tourniquets[0].appliedAt = p.tourniquet.appliedAt = Date.now() - 62 * 60000; renderAlerts(); const out = document.getElementById('alerts-top').innerText; p.tourniquets[0].appliedAt = p.tourniquet.appliedAt = was; renderAlerts(); return out; });
   assert(top.includes('P002'), `most severe alert first: ${top}`);
+  // Equal severity: P001's 125-minute tourniquet, already "בטיפול", gives way to P002; every alert is in the panel.
+  const equal = await page.evaluate(() => {
+    const p = patients.find((x) => x.id === 'P001'); const was = p.tourniquets[0].appliedAt;
+    p.tourniquets[0].appliedAt = p.tourniquet.appliedAt = Date.now() - 125 * 60000; p.alertAcknowledgedAt = new Date().toISOString();
+    alertFilter = 'all'; renderAlerts();
+    const out = { top: document.getElementById('alerts-top').innerText, first: buildAlertObjects(patients).filter((a) => a.audience.includes('medic') && a.severity === 'critical')[0].patientId, listed: document.querySelectorAll('#alerts-banner .alert-banner').length, all: Number(document.getElementById('alert-all-count').textContent) };
+    medicAlertsOpen = true; alertFilter = 'routine'; renderAlerts(); out.whileRoutine = document.getElementById('alerts-top').innerText;
+    medicAlertsOpen = false; alertFilter = 'critical'; p.tourniquets[0].appliedAt = p.tourniquet.appliedAt = was; delete p.alertAcknowledgedAt; renderAlerts();
+    return out;
+  });
+  assert(equal.first === 'P001' && equal.top.includes('P002') && equal.whileRoutine.includes('P002'), `unanswered first: ${JSON.stringify(equal)}`);
+  assert(equal.listed === equal.all, `the panel lists every alert the bar counts: ${JSON.stringify(equal)}`);
   if (shots) await page.screenshot({ path: path.join(shots, 'medic-list-critical.png') });
   await page.click('#medic-alerts-bar');
   assert(await page.isVisible('#alert-slicer') && await page.isVisible('#alerts-banner') && await page.getAttribute('#medic-alerts-bar', 'aria-expanded') === 'true', 'the alert panel opens');

@@ -8011,7 +8011,7 @@ const DecisionSupportEngine=(()=>{
       const deteriorating=(p.deterioration||[]).length>0;
       const evacuationDelayed=['red','yellow'].includes(p.triage) && !['evacuating','evacuated','handed_over','deceased'].includes(p.patientStatus);
       if((p.triage==='red'&&stale) || deteriorating){
-        const ageText=Number(p.lastVitalsAt)>0?`לא הוערך ${Math.floor(vitalsAgeMs(p,ctx.nowMs)/60000)} דקות`:'עוד לא נמדדו מדדים';
+        const ageText=hasVitalsReading(p)&&Number(p.lastVitalsAt)>0?`לא הוערך ${Math.floor(vitalsAgeMs(p,ctx.nowMs)/60000)} דקות`:'עוד לא נמדדו מדדים';
         recs.push(createRecommendation({
           id:`REC_PATIENT_DETERIORATION_${p.id}`,
           category:'Patient Deterioration',
@@ -8575,7 +8575,7 @@ function renderDedicatedPcCommandBoard(myPts){
     </div>`;
   }).join('') : `<div class="cmd-matrix-row"><div class="cmd-matrix-sub">אין חסמי עורקים פעילים</div></div>`;
   const cards=sortedPatientsByEvacPriority(myPts).map(p=>renderPcPatientTile(p)).join('') || renderOperationalEmptyState('אין פצועים במיקוד הנוכחי');
-  const rhythm=stale.map(p=>`<div class="cmd-matrix-row"><div><div class="cmd-matrix-title">${p.visualId||p.id}</div><div class="cmd-matrix-sub">${Number(p.lastVitalsAt)>0?`לא עודכן ${Math.floor(vitalsAgeMs(p)/60000)} דקות`:'לא נמדד עדיין'}</div></div><button class="demo-mini-btn" onclick="remindMedicVitals('${p.id}')">תזכר לחובש</button></div>`).join('') || `<div class="cmd-matrix-row"><div class="cmd-matrix-sub">אין מדדים ישנים כרגע.</div></div>`;
+  const rhythm=stale.map(p=>`<div class="cmd-matrix-row"><div><div class="cmd-matrix-title">${p.visualId||p.id}</div><div class="cmd-matrix-sub">${hasVitalsReading(p)&&Number(p.lastVitalsAt)>0?`לא עודכן ${Math.floor(vitalsAgeMs(p)/60000)} דקות`:'לא נמדד עדיין'}</div></div><button class="demo-mini-btn" onclick="remindMedicVitals('${p.id}')">תזכר לחובש</button></div>`).join('') || `<div class="cmd-matrix-row"><div class="cmd-matrix-sub">אין מדדים ישנים כרגע.</div></div>`;
   // Split by command-panel tab (V2.99.62). The red/yellow/green/trapped counts moved to the
   // status strip above the tabs.
   return {
@@ -11057,7 +11057,8 @@ function renderMedicFilterChips(listed, totals){
 }
 // The five vitals in a fixed order. Only what was really observed is a value; the rest is "–".
 // Marked only by limits that already make a casualty red in MSTART (computeMstartTriage): AVPU other
-// than A, breathing 0 or outside the band for the age, SpO₂ below 94, no palpable radial pulse.
+// than A, breathing 0 or outside the band for the age, SpO₂ below 94, no palpable radial pulse; and a
+// weak radial pulse (owner 2026-12-29), which is red in the sweep and yellow in computeMstartTriage.
 // MSTART has no limit for pulse. A value older than the interval says how old it is when newer
 // readings restarted the clock beside it.
 function medicRowVitals(p){
@@ -11068,30 +11069,34 @@ function medicRowVitals(p){
   const rr=seen('rr')||v.rr===0 ? v.rr : v.rr_range || (breathingKnownYes(p)?'נושם':null);
   const rrNumber=typeof rr==='number' ? rr : RR_RANGE_FOR_TRIAGE[rr];
   const old=k=>{
-    const at=p.vitalsObserved?.[k]?.at;
+    // A range button or "נושם" has no time of its own: it was taken when the casualty was registered.
+    const at=p.vitalsObserved?.[k]?.at ?? (['rr','pulse'].includes(k) && !seen(k)?Date.parse(p.createdAt||''):NaN);
     const stale=Number.isFinite(at) && Date.now()-at>=C5Rules.vitalsIntervalMsFor(p.triage) && (p.lastVitalsAt||0)-at>60000;
     return stale?` <span class="mrow-old">(לפני ${Math.floor((Date.now()-at)/60000)} דק׳)</span>`:'';
   };
+  const noMeter=!!p.vitalsObserved?.spo2?.unavailable || (!!v.spo2_unavailable && v.spo2==null);
   const cells=[
     {key:'pulse', k:'דופק', t:seen('pulse')?v.pulse:v.pulse_range||null},
     {key:'rr', k:'נש׳', t:rr, bad:rrNumber===0 || C5Rules.rrOutOfMstartBand(rrNumber,p)},
-    {key:'spo2', k:'SpO₂', t:seen('spo2')?v.spo2:vitalObserved(p,'spo2')&&v.spo2_unavailable?'אין מד':null, bad:seen('spo2') && v.spo2<94},
+    {key:'spo2', k:'SpO₂', t:noMeter?'אין מד':seen('spo2')?v.spo2:null, bad:!noMeter && seen('spo2') && v.spo2<94},
     {key:'avpu', k:'הכרה', t:seen('avpu')?v.avpu:null, bad:seen('avpu') && v.avpu!=='A'},
-    {key:'bp_estimate', k:'ל״ד', t:seen('bp_estimate')?bpText:null, bad:seen('bp_estimate') && (bp.startsWith('carotid')||bp==='absent')}
+    {key:'bp_estimate', k:'ל״ד', t:seen('bp_estimate')?bpText:null, bad:seen('bp_estimate') && (bp.startsWith('carotid')||['absent','radial_weak','weak'].includes(bp))}
   ];
   if(!cells.some(c=>c.t!=null)) return '';
   const fromSweep=cells.some(c=>c.t!=null && p.vitalsObserved?.[c.key]?.src==='mstart');
-  return `<span class="mrow-vitals">${cells.map(c=>`<span class="${c.bad?'bad':''}">${c.k} <b><bdi>${c.t==null?'–':escAttr(c.t)}</bdi></b>${c.t==null?'':old(c.key)}</span>`).join('')}${fromSweep?'<span class="mrow-muted">(MSTART)</span>':''}</span>`;
+  return `<span class="mrow-vitals">${cells.map(c=>`<span class="${c.bad?'bad':''}">${c.bad?'! ':''}${c.k} <b><bdi>${c.t==null?'–':escAttr(c.t)}</bdi></b>${c.t==null?'':old(c.key)}</span>`).join('')}${fromSweep?'<span class="mrow-muted">(MSTART)</span>':''}</span>`;
 }
 // A real reading exists: taken on a phone (a range button counts), or known to the server, whose
 // last_vitals_at only VITALS_RECORDED sets. MSTART answers are not a vitals reading, and lastVitalsAt
 // alone may be only the clock's start. A patient saved by an older build has no vitalsObserved; there
 // a history point with a value is the reading.
 function hasVitalsReading(p={}){
+  const taken=Object.values(p.vitalsObserved||{}).filter(o=>o && o.src!=='mstart');
+  if(taken.some(o=>!o.unavailable) || p.vitals?.rr_range || p.vitals?.pulse_range) return true;
+  if(taken.length) return false; // only "אין מד סטורציה" was recorded: nothing was measured
   if(p.vitalsValuesAt || p.vitalsMeasuredAt || p.serverVitalsAt) return true;
-  if(p.vitals?.rr_range || p.vitals?.pulse_range) return true;
   if(p.sourcedFromRemote===true && Number(p.lastVitalsAt)>0) return true;
-  if(p.vitalsObserved) return Object.values(p.vitalsObserved).some(o=>o && o.src!=='mstart');
+  if(p.vitalsObserved) return false;
   return (p.vitalsHistory||[]).some(h=>h && OBSERVABLE_VITALS.some(k=>h[k]!=null));
 }
 function medicRowTimer(p){
@@ -11172,8 +11177,8 @@ function vitalsTimerLabel(p){
   if(!timer) return null;
   const board=C5Rules.vitalsBoardStatus(p, hasVitalsReading(p));
   if(board.state==='not_measured') return {cls:board.late||p.triage==='red'?'overdue':'warn',label:'⏱ לא נמדד'}; // never counted from 1970 or from the clock's start
-  if(timer.cls==='overdue') return {cls:timer.cls,label:`⏱ +${timer.minutes}m`};
-  return {cls:timer.cls,label:`⏱ ${timer.remainingMinutes}m`};
+  if(timer.cls==='overdue') return {cls:timer.cls,label:board.minutes?`⏱ באיחור ${board.minutes} דק׳`:'⏱ מדדים עכשיו'}; // lateness, as on the medic's list
+  return {cls:timer.cls,label:`⏱ בעוד ${timer.remainingMinutes} דק׳`};
 }
 function elapsedMinutes(ts){
   return C5Rules.elapsedMinutes(ts);
@@ -11596,8 +11601,9 @@ function patientPriorityScore(p){
 function sortedPatients(list=patients){
   return [...list].sort((a,b)=>patientPriorityScore(a)-patientPriorityScore(b) || String(a.id).localeCompare(String(b.id)));
 }
-// Medic board only: strict two-level sort - triage color is always the primary key (red < yellow
-// < green < black/pending), therapeutic urgency only breaks ties within the same color and can
+// Medic board only: strict two-level sort - triage color is always the primary key (red < pending
+// < yellow < green < black; pending moved up from last, owner 2026-12-29: an unsorted casualty may be
+// red, and the rescue chain's evacuation order puts it after the urgent ones too), therapeutic urgency only breaks ties within the same color and can
 // never let a lower-color patient outrank a higher one. Reuses the exact same urgency signals
 // patientPriorityScore already computes (active alert, deterioration, tourniquet, trapped, stale
 // vitals, needs full assessment) - just restructured so color always wins first. Other screens
@@ -11620,8 +11626,8 @@ function medicBoardUrgencyScore(p){
   return 8;
 }
 function medicBoardSortScore(p){
-  const colorOrder = {red:0, yellow:1, green:2, black:3, pending:4, unknown:4};
-  const color = colorOrder[triageKey(p.triage)] ?? 4;
+  const colorOrder = {red:0, pending:1, unknown:1, yellow:2, green:3, black:4};
+  const color = colorOrder[triageKey(p.triage)] ?? 1;
   return color*10 + medicBoardUrgencyScore(p);
 }
 function sortedPatientsByColorThenUrgency(list=patients){
@@ -11635,8 +11641,9 @@ function deteriorationIndex(p){
   const prev=h[h.length-2]||{};
   const cur=h[h.length-1]||p.vitals||{};
   const rrUp=Number(cur.rr||0) > Number(prev.rr||0)+5;
-  const avpuDown=avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
-  const bpDown=bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
+  // A vital that was not taken again is not a drop.
+  const avpuDown=!!cur.avpu && !!prev.avpu && avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
+  const bpDown=!!cur.bp_estimate && !!prev.bp_estimate && bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
   if((p.deterioration&&p.deterioration.length) || (rrUp && avpuDown) || bpDown) return {label:'↑↑ RR / ↓ AVPU', cls:'badge-red', detail:'חשד הידרדרות · הסלמה לחוג"ד'};
   return {label:'Stable', cls:'badge-green', detail:'שמור תזמון מעקב נוכחי'};
 }
@@ -13014,17 +13021,20 @@ function renderAlertCard(alert, mode='commander'){
 }
 function renderAlerts(){
   const medicAlerts=buildAlertObjects(patients).filter(a=>a.audience.includes('medic'));
-  // Most severe first: only the first one is open without a tap.
-  const critical=medicAlerts.filter(a=>a.category==='urgent').sort((a,b)=>severityRank(a)-severityRank(b));
+  // Most severe first: only the first one is open without a tap. Among equals, a casualty already
+  // marked "בטיפול" comes after one nobody has answered.
+  const answered=a=>patients.find(p=>p.id===a.patientId)?.alertAcknowledgedAt?1:0;
+  const bySeverity=(a,b)=>severityRank(a)-severityRank(b) || answered(a)-answered(b);
+  const critical=medicAlerts.filter(a=>a.category==='urgent').sort(bySeverity);
   const routine=medicAlerts.filter(a=>a.category==='complete');
-  const system=medicAlerts.filter(a=>a.category==='system'||a.category==='integrity');
+  const rest=medicAlerts.filter(a=>!['urgent','complete'].includes(a.category)).sort(bySeverity); // overdue vitals, trapped status, sync
   const criticalCount=document.getElementById('alert-critical-count');
   const routineCount=document.getElementById('alert-routine-count');
   const allCount=document.getElementById('alert-all-count');
   if(criticalCount) criticalCount.textContent=critical.length;
   if(routineCount) routineCount.textContent=routine.length;
   if(allCount) allCount.textContent=medicAlerts.length;
-  let list = alertFilter==='critical' ? critical : alertFilter==='routine' ? routine : [...critical,...routine,...system];
+  let list = alertFilter==='critical' ? critical : alertFilter==='routine' ? routine : [...critical,...rest,...routine];
   let h='';
   if(!list.length){
     h=`<div class="alert-banner muted"><span style="font-size:18px">✓</span><div><div class="alert-banner-title" style="color:var(--muted)">אין התראות ${alertFilter==='critical'?'קריטיות':alertFilter==='routine'?'אחרות':''}</div><div class="alert-banner-sub">אפשר לעבור בין הסינונים בלי להציף את החובש.</div></div></div>`;
@@ -13037,7 +13047,7 @@ function renderAlerts(){
   bar.setAttribute('aria-expanded', String(medicAlertsOpen));
   bar.innerHTML=`${medicAlertsOpen?'▴':'▾'} התראות: ${critical.length} עכשיו לטפל · ${medicAlerts.length-critical.length} אחרות${next?' · המלצה 1':''}`;
   document.getElementById('medic-alerts-panel').style.display=medicAlertsOpen?'':'none';
-  document.getElementById('alerts-top').innerHTML=!medicAlertsOpen && critical.length ? renderAlertCard(critical[0],'medic') : '';
+  document.getElementById('alerts-top').innerHTML=critical.length && !(medicAlertsOpen && alertFilter!=='routine') ? renderAlertCard(critical[0],'medic') : '';
 }
 // D1 (repo owner, 2026-10-20): the phone raises tourniquet time alerts itself, from its own clock,
 // whether or not it can reach the server. Before this, crossing 45/60/120 minutes only changed a
