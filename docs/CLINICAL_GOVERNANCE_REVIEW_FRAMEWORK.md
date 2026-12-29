@@ -106,7 +106,9 @@ None of these change triage or raise an alert. The slow pulse climb is a prompt 
 
 What the slow climb rule rests on: a simulation with our own counting-error assumptions (adults only, a check every 10 minutes, one hour), not patient data. It prompted for 54-69% of casualties climbing from 104 to 122 in 20 minutes and 85-90% climbing from 100 to 130 in an hour, and for 2-15% of casualties whose pulse was steady. The child limit was not simulated. It misses real climbs, so no prompt must never be read as "not bleeding".
 
-**Questions for the reviewer**: MSTART ignores the pulse, so a red casualty whose other vitals are normal is offered "שיפור במדדים" (a lower priority) even while the slow climb prompt is open: should that offer wait until the climb is checked? AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
+MSTART ignores the pulse, so it can suggest a lower priority ("שיפור במדדים") while the pulse climbs. That suggestion waits while the prompt is open, until "נבדק" or the end of the climb; a suggestion to raise the priority never waits (owner, 2026-12-29).
+
+**Questions for the reviewer**: AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
 
 ## What the System Already Does to Support Human Override
 

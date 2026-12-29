@@ -116,6 +116,40 @@ const look = (page) => page.evaluate((id) => {
     s = await look(page);
     assert.deepEqual([s.card, s.alert, s.flags.length], [null, true, 1]);
 
+    // Red with otherwise normal vitals: MSTART, which ignores the pulse, suggests a lower priority. It
+    // waits while the prompt is open (and says so), and comes after "checked" or when the climb ends.
+    const offer = () => page.evaluate((id) => {
+      const x = patients.find((q) => q.id === id);
+      goTo('dashboard'); renderDashboard();
+      const badge = /שקול קדימות/.test([...document.querySelectorAll('#patient-list .patient-card')].find((c) => c.getAttribute('onclick')?.includes(id)).innerText);
+      openPatient(id);
+      return { stored: x.priorityRecommendation?.direction || null, badge, card: document.querySelector('[data-priority-card]')?.dataset.priorityCard || null, held: !!document.querySelector('[data-held-improvement]'), triage: x.triage, log: x.events.find((e) => e.type === 'IMPROVEMENT_PRIORITY_RECOMMENDED')?.detail || '' };
+    }, ID);
+    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
+    await count(page, 120);
+    let o = await offer();
+    assert.deepEqual([o.stored, o.badge, o.card, o.held, o.triage], ['better', false, null, true, 'red']);
+    assert.match(o.log, /ממתין לבדיקת הדופק/);
+    await page.evaluate((id) => confirmPriorityRecommendation(id, 'update'), ID);
+    assert.equal((await offer()).triage, 'red', 'a tap on an old card cannot lower the priority');
+    await page.click('[data-pulse-climb] button:has-text("נבדק")');
+    o = await offer();
+    assert.deepEqual([o.badge, o.card, o.held], [true, 'better', false], 'after "checked"');
+    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
+    await count(page, 120); await count(page, 108);
+    assert.equal((await offer()).card, 'better', 'after the climb ended');
+    await setup(page, [[20, 88], [10, 92]], { triage: 'red' });
+    await count(page, 92);
+    o = await offer();
+    assert.deepEqual([o.card, /ממתין/.test(o.log)], ['better', false], 'no climb: offered as before');
+    // A worse suggestion never waits.
+    await setup(page, [[20, 104], [10, 112]], { triage: 'green' });
+    await page.evaluate((id) => { const x = patients.find((q) => q.id === id); Object.assign(x.vitals, { spo2: 91 }); x.vitalsHistory.forEach((h) => { h.spo2 = 91; }); }, ID);
+    await count(page, 120);
+    o = await offer();
+    assert.deepEqual([o.stored, o.card, o.held], ['worse', 'worse', false]);
+    assert.equal(await page.locator('[data-pulse-climb]').count(), 1);
+
     // With a red warning from the same check, the red one comes first.
     await setup(page, [[20, 104], [10, 112]]);
     await count(page, 120);

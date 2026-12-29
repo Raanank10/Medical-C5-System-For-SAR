@@ -4753,7 +4753,7 @@ function debtChipClass(p={}, key){
   return '';
 }
 function triageSourceInfo(p={}){
-  if(p.priorityRecommendation) return {label:'עדכון קדימות', detail:'עודכן בעקבות הידרדרות'};
+  if(shownPriorityRecommendation(p)) return {label:'עדכון קדימות', detail:'עודכן בעקבות הידרדרות'};
   if(p.mstart?.overrideReason) return {label:'חריגה', detail:`חריגה: ${p.mstart.overrideReason}`};
   if(p.mstart?.lifeThreateningHemorrhage) return {label:'חסם / דימום מסכן חיים', detail:'חסם הונח — סומן אדום/דחוף בגלל חשד לדימום מסכן חיים. ניתן לשינוי ידני.'};
   if((p.events||[]).some(e=>String(e.type).includes('OVERRIDE'))) return {label:'חריגה', detail:'חריגה ידנית נרשמה'};
@@ -11065,7 +11065,7 @@ function renderDashboard(){
           ${tq?`<span class="tq-timer ${tq.cls}">${tq.label}</span>`:''}
           ${det?`<span class="deteri-flag">⚠ הידרדרות</span>`:''}
           <span class="badge ${trend.cls}">${trend.label}</span>
-          ${p.priorityRecommendation?`<span class="badge badge-red">שקול קדימות: ${TRIAGE_LABELS[p.priorityRecommendation.suggested]||p.priorityRecommendation.suggested}</span>`:''}
+          ${shownPriorityRecommendation(p)?`<span class="badge badge-red">שקול קדימות: ${TRIAGE_LABELS[p.priorityRecommendation.suggested]||p.priorityRecommendation.suggested}</span>`:''}
           ${p.medicReminder?`<span class="badge badge-orange">${p.medicReminder}</span>`:''}
           <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">${p.time}</span>
         </div>
@@ -14130,11 +14130,15 @@ function openPulseClimb(p){
   const climb=C5Rules.slowPulseClimb(p);
   return climb && climb.at!==p.pulseClimbCheckedAt ? climb : null;
 }
+// MSTART does not use the pulse, so it can suggest a lower priority while the pulse climbs. That
+// suggestion waits until "נבדק" or the end of the climb (owner 2026-12-29); a worse one never waits.
+function heldImprovement(p){ return p.priorityRecommendation?.direction==='better' && !!openPulseClimb(p); }
+function shownPriorityRecommendation(p){ return p.priorityRecommendation && !heldImprovement(p) ? p.priorityRecommendation : null; }
 function renderPulseClimbPrompt(p){
   const c=openPulseClimb(p); if(!c) return '';
   return `<div data-pulse-climb="${c.at}" style="background:rgba(255,193,7,0.12);border:1px solid var(--yellow);border-radius:10px;padding:10px;margin-bottom:8px">
     <div style="font-weight:800;font-size:15px;color:var(--yellow)">דופק בעלייה הדרגתית: ספור שוב ובדוק דימום</div>
-    <div style="font-size:13px;margin:4px 0 8px"><bdi dir="ltr">${c.from} → ${c.to}</bdi> ב־${c.minutes} דק׳</div>
+    <div style="font-size:13px;margin:4px 0 8px"><bdi dir="ltr">${c.from} → ${c.to}</bdi> ב־${c.minutes} דק׳</div>${heldImprovement(p)?'<div data-held-improvement style="font-size:13px;margin-bottom:8px">הצעה להוריד קדימות ממתינה עד לבדיקה</div>':''}
     <div class="tap-grid tap-grid-2"><button class="tap-btn" onclick="openQuickVitals('${escAttr(p.id)}')">ספור שוב</button><button class="tap-btn" onclick="closePulseClimbPrompt('${escAttr(p.id)}',${c.at})">נבדק</button></div></div>`;
 }
 function closePulseClimbPrompt(id, at){
@@ -14627,7 +14631,7 @@ function speakMist(id){
 function canRequestPcReview(){ return PC_REVIEW_REQUEST_ROLES.has(evacuationActorRole()||'medic'); }
 const PC_REVIEW_REQUEST_ROLES=new Set(['medic','paramedic','admin']);
 function renderPriorityRecommendationCard(p){
-  const rec=p.priorityRecommendation; if(!rec) return '';
+  const rec=shownPriorityRecommendation(p); if(!rec) return '';
   const from=TRIAGE_LABELS[rec.current]||rec.current, to=TRIAGE_LABELS[rec.suggested]||rec.suggested;
   if(rec.direction==='better'){
     return `<div data-priority-card="better" style="background:rgba(52,199,89,0.10);border:1px solid var(--green);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:800;font-size:12px;color:var(--green);margin-bottom:5px">שיפור במדדים — שקול עדכון קדימות</div><div style="font-size:12px;margin-bottom:8px">${from} → ${to} · ודא במדידה חוזרת לפני הורדת קדימות</div><div class="tap-grid tap-grid-2"><button class="tap-btn" onclick="confirmPriorityRecommendation('${p.id}','update')">עדכן קדימות</button><button class="tap-btn" onclick="confirmPriorityRecommendation('${p.id}','keep')">השאר קדימות</button></div></div>`;
@@ -14636,12 +14640,12 @@ function renderPriorityRecommendationCard(p){
   return `<div data-priority-card="worse" style="background:rgba(255,107,53,0.12);border:1px solid var(--orange);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:800;font-size:12px;color:var(--orange);margin-bottom:5px">הידרדרות במדדים — מומלץ לשקול שינוי קדימות</div><div style="font-size:12px;margin-bottom:8px">${from} → ${to}</div><div class="tap-grid tap-grid-2"><button class="tap-btn" onclick="confirmPriorityRecommendation('${p.id}','update')">עדכן קדימות</button><button class="tap-btn" onclick="confirmPriorityRecommendation('${p.id}','keep')">השאר קדימות</button>${review}<button class="tap-btn" onclick="confirmPriorityRecommendation('${p.id}','doctor')">בקש פראמדיק/רופא</button></div></div>`;
 }
 function renderRedDeteriorationPrompt(p){
-  const prompt=p.redDeteriorationPrompt; if(!prompt || p.triage!=='red' || p.priorityRecommendation) return '';
+  const prompt=p.redDeteriorationPrompt; if(!prompt || p.triage!=='red' || shownPriorityRecommendation(p)) return '';
   const review=canRequestPcReview()?`<button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','pc_review')">בקש חוג"ד</button>`:'';
   return `<div data-priority-card="red-worse" style="background:rgba(230,57,70,0.12);border:1px solid var(--red);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:800;font-size:12px;color:var(--red);margin-bottom:5px">פצוע אדום מידרדר</div><div style="font-size:12px;margin-bottom:8px">${escAttr((prompt.flags||[]).join(' · '))}</div><div class="tap-grid tap-grid-2">${review}<button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','doctor')">בקש פראמדיק/רופא</button><button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','watch')">המשך מעקב</button></div></div>`;
 }
 function renderYellowTrendPrompt(p){
-  const prompt=p.yellowTrendPrompt; if(!prompt || p.triage!=='yellow' || p.priorityRecommendation) return '';
+  const prompt=p.yellowTrendPrompt; if(!prompt || p.triage!=='yellow' || shownPriorityRecommendation(p)) return '';
   const review=canRequestPcReview()?`<button class="tap-btn" onclick="answerYellowTrendPrompt('${p.id}','pc_review')">בקש חוג"ד</button>`:'';
   return `<div data-priority-card="yellow-trend" style="background:rgba(255,193,7,0.12);border:1px solid var(--yellow);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:800;font-size:12px;color:var(--yellow);margin-bottom:5px">מגמת החמרה בפצוע צהוב · ${prompt.streak} בדיקות ברצף</div><div style="font-size:12px;margin-bottom:8px">${escAttr((prompt.flags||[]).join(' · '))}</div><div class="tap-grid tap-grid-2">${review}<button class="tap-btn" onclick="answerYellowTrendPrompt('${p.id}','doctor')">בקש פראמדיק/רופא</button><button class="tap-btn" onclick="answerYellowTrendPrompt('${p.id}','watch')">המשך מעקב</button></div></div>`;
 }
@@ -14673,7 +14677,7 @@ function answerRedDeteriorationPrompt(id, action){
   openPatient(id);
 }
 function confirmPriorityRecommendation(id, action){
-  const p=patients.find(x=>x.id===id); if(!p || !p.priorityRecommendation) return;
+  const p=patients.find(x=>x.id===id); if(!p || !shownPriorityRecommendation(p)) return;
   const rec=p.priorityRecommendation;
   if(action==='update'){
     if(p.triage==='black' || p.patientStatus==='deceased'){ // WP-48: never from a recommendation
@@ -16741,6 +16745,7 @@ async function saveModalVitals(){
   if(!p.vitalsHistory) p.vitalsHistory = [];
   p.vitalsHistory.push({t:Date.now(), pulse:next.pulse, spo2:next.spo2, rr:next.rr, avpu:next.avpu, bp_estimate:next.bp_estimate});
   const climb=openPulseClimb(p);
+  if(improving && climb) p.events.find(e=>e.type==='IMPROVEMENT_PRIORITY_RECOMMENDED').detail+=' · ממתין לבדיקת הדופק העולה';
   if(climb && climb.at===p.vitalsHistory[p.vitalsHistory.length-1].t){ // raised by this check
     p.events.unshift({type:'PULSE_SLOW_CLIMB', time:nowT(), detail:`דופק בעלייה הדרגתית ${climb.from}→${climb.to} ב־${climb.minutes} דק׳: ספור שוב ובדוק דימום`, warn:true});
     toast('דופק בעלייה הדרגתית: ספור שוב ובדוק דימום');
