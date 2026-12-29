@@ -320,6 +320,43 @@ assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נ
 assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]); // still apnoeic: flag again
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
+
+// Sharp drop: 20% pulse or a worse pressure estimate, within 30 minutes only.
+assert.deepEqual(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, 5), { pulseDrop: true, bpWorsened: false });
+assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 81 }, 5), null);
+assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, 31), null);
+assert.ok(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, 30));
+assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, null), null);
+assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: null }, 5), null); // not counted is not zero
+assert.deepEqual(rules.sharpVitalsDrop({ bp_estimate: "radial" }, { bp_estimate: "carotid" }, 5), { pulseDrop: false, bpWorsened: true });
+
+// Deterioration from readings pulled from other phones (medical chamal, owner 2026-12-29).
+{
+  const T = 1_800_000_000_000, at = (m) => T + m * 60000;
+  const ok = { rr: 16, pulse: 90, spo2: 98, avpu: "A", bp_estimate: "radial" };
+  const yellow = { triage: "yellow", patientStatus: "stabilizing" }, red = { triage: "red" };
+  const run = (list, p = yellow) => rules.deteriorationFromReadings(list, p);
+  assert.equal(run([]), null);
+  assert.equal(run([{ at: at(0), vitals: ok }]), null);
+  assert.equal(run([{ at: at(0), vitals: ok }, { at: at(10), vitals: ok }]), null);
+  // Any order in; a vital not re-measured keeps its last known value.
+  assert.deepEqual(run([{ at: at(20), vitals: { ...ok, spo2: 95, rr: null } }, { at: at(10), vitals: { ...ok, spo2: null } }, { at: at(0), vitals: { ...ok, spo2: 100 } }]),
+    { at: at(20), flags: ["⬇ SpO₂ 100→95%"], suggestsRed: false });
+  // Only the newest reading counts: worse, then steady, is not flagged again.
+  assert.equal(run([{ at: at(0), vitals: { ...ok, pulse: 130 } }, { at: at(5), vitals: ok }, { at: at(15), vitals: ok }]), null);
+  assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, pulse: 72 } }]).flags, ["⚡ דופק 90→72"]); // 20%, under 25 beats
+  assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, bp_estimate: "radial_weak" } }]).flags, ["⬇ לחץ דם ירד"]);
+  assert.equal(run([{ at: at(0), vitals: { ...ok, bp_estimate: null } }, { at: at(5), vitals: { ...ok, bp_estimate: "radial_weak" } }]), null); // first estimate
+  // Reads red while sorted yellow or not sorted; a casualty already red has its own alert.
+  assert.deepEqual(run([{ at: at(0), vitals: { ...ok, rr: 34 } }]), { at: at(0), flags: [], suggestsRed: true });
+  assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], { triage: null }).suggestsRed, true);
+  assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], red), null);
+  assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], { triage: "yellow", patientAgeGroup: "pediatric", patientAge: 4 }), null); // child band
+  // Not breathing: always, also a red one; never for a black or dead casualty.
+  assert.ok(run([{ at: at(0), vitals: { rr: 0 } }], red).flags[0].includes("לא נושם"));
+  assert.equal(run([{ at: at(0), vitals: { rr: 0 } }], { triage: "black" }), null);
+  assert.equal(run([{ at: at(0), vitals: { rr: 0 } }], { triage: null, patientStatus: "deceased" }), null);
+}
 assert.equal(rules.computeMstartTriage({ rr: 1, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 
 // FINAL_PATIENT_STATUSES / canChangePatientStatus: once a patient reaches deceased,

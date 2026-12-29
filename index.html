@@ -3403,6 +3403,41 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     }
     return flags;
   }
+
+  // A sharp fall between two readings at most 30 minutes apart: pulse down 20% or more, or the
+  // pressure estimate worse. A pulse not counted this time is not a drop to zero (WP-26).
+  const BP_ESTIMATE_RANK = { radial_strong: 0, radial: 0, radial_weak: 1, weak: 1, carotid_strong: 2, carotid: 2, carotid_weak: 3, absent: 4 };
+  function sharpVitalsDrop(prev = {}, next = {}, minutesBetween) {
+    if (!minutesBetween || minutesBetween > 30) return null;
+    const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse) * 100 : 0;
+    const bpWorsened = (BP_ESTIMATE_RANK[next.bp_estimate] || 0) > (BP_ESTIMATE_RANK[prev.bp_estimate] || 0);
+    return pulseDrop >= 20 || bpWorsened ? { pulseDrop: pulseDrop >= 20, bpWorsened } : null;
+  }
+
+  // The same deterioration checks for a screen that only reads other phones' vitals (חמ״ל רפואי, owner
+  // 2026-12-29): `readings` are [{at, vitals}] of one casualty. The newest is compared with the last
+  // known value of each vital before it. suggestsRed: the values now known read red by MSTART while
+  // the casualty is not red. Null when nothing is wrong, or the casualty is black / dead.
+  const READING_VITALS = ["rr", "pulse", "spo2", "avpu", "bp_estimate"];
+  function deteriorationFromReadings(readings, patient) {
+    if (!patient || patient.triage === "black" || patient.patientStatus === "deceased") return null;
+    const list = (readings || []).filter((r) => r && r.vitals && Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+    if (!list.length) return null;
+    const last = list[list.length - 1];
+    const next = last.vitals;
+    const prev = {};
+    list.slice(0, -1).forEach((r) => READING_VITALS.forEach((k) => { if (r.vitals[k] != null) prev[k] = r.vitals[k]; }));
+    const flags = detectDeterioration(prev, next, patient);
+    const before = list.length > 1 ? list[list.length - 2] : null;
+    // A first pressure estimate has nothing to be worse than.
+    const sharp = before && sharpVitalsDrop(prev, prev.bp_estimate == null ? { ...next, bp_estimate: null } : next, (last.at - before.at) / 60000);
+    if (sharp && sharp.pulseDrop && !flags.some((f) => f.includes("דופק"))) flags.push(`⚡ דופק ${prev.pulse}→${next.pulse}`);
+    if (sharp && sharp.bpWorsened) flags.push("⬇ לחץ דם ירד");
+    const known = { ...prev };
+    READING_VITALS.forEach((k) => { if (next[k] != null) known[k] = next[k]; });
+    const suggestsRed = patient.triage !== "red" && computeMstartTriage(known, patient) === "red";
+    return flags.length || suggestsRed ? { at: last.at, flags, suggestsRed } : null;
+  }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
   // Where a rising breathing rate counts as a deterioration for a child under 8 (owner 2026-12-11,
@@ -3885,6 +3920,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     canWritePreEvacuationReport,
     computeMstartTriage,
     detectDeterioration,
+    sharpVitalsDrop,
+    deteriorationFromReadings,
     rrRiseFloor,
     elapsedMinutes,
     EVAC_POINT_WAIT_CRITICAL_MS,
@@ -12839,6 +12876,7 @@ function pushAlert(list, alert){
 }
 // Patient-level alerts only, from the patient fields alone, so the CC all-incidents view can run
 // the same checks on another incident's server rows (ccOverviewAlertGroups).
+function outOfFieldCare(p){ return p.patientStatus==='deceased' || LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus); }
 function patientAlertObjects(pts){
   const alerts=[];
   pts.forEach(p=>{
@@ -12847,7 +12885,12 @@ function patientAlertObjects(pts){
     const redOrYellow=['red','yellow'].includes(p.triage);
     if(isCriticalAlert(p)){
       const reason=(p.deterioration&&p.deterioration.length)?p.deterioration.join(' · '):TRIAGE_LABELS[p.triage]||'שינוי קריטי';
-      pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:reason});
+      pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:reason});
+    }else if(p.vitalsReadings && !p.alertAcknowledgedAt && !outOfFieldCare(p)){
+      // The phone that took the vitals raises the alert above only for itself. The חמ״ל רפואי (owner
+      // 2026-12-29) runs the same checks on the readings it pulled (setVitalsReadings).
+      const d=C5Rules.deteriorationFromReadings(p.vitalsReadings, p);
+      if(d) pushAlert(alerts,{...base,createdAt:new Date(d.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:[...d.flags,...(d.suggestsRed?['המדדים מתאימים לאדום']:[]),`נמדד ${timeAgoLabel(d.at)}`].join(' · ')});
     }
     // Until a vehicle takes the patient (owner, 2026-11-18): at the extraction site and at the
     // evacuation point the red patient is still the platoon's to evacuate; after it, no alert.
@@ -12858,11 +12901,11 @@ function patientAlertObjects(pts){
       pushAlert(alerts,{...base,id:`evac-${p.id}`,type:'RED_WITHOUT_EVAC_STATUS',severity:'high',owner:'pc',audience:['pc','cc'],escalatesTo:'cc',escalateAfterMin:5,actionRequired:'request_evac',scope:'patient',category:'evac',title:`${p.visualId||p.id} — אדום ללא סטטוס פינוי`,detail:'נדרש תעדוף / הקצאת פינוי או אישור עיכוב'});
     }
     // WP-32 (owner 2026-12-25): on the way without an arrival, at the נאפ״ל without a medic, or waiting
-    // there too long. To the medical company and the rescue chain (RPC / RCC) of the incident.
+    // there too long. To the medical company, the חמ״ל רפואי (owner 2026-12-29) and the rescue chain (RPC / RCC).
     const trip=transitIssue(p);
     if(trip){
       const crit=trip.level==='critical';
-      pushAlert(alerts,{...base,id:`${trip.kind}-${p.id}`,type:TRANSIT_ALERT_TYPES[trip.kind],severity:crit?'critical':'high',owner:'pc',audience:['medic','physician','pc','cc','rpc','rcc'],escalatesTo:'cc',escalateAfterMin:crit?0:10,actionRequired:trip.action,scope:'patient',category:'urgent',title:`${p.visualId||p.id} — ${trip.title}`,detail:trip.detail});
+      pushAlert(alerts,{...base,id:`${trip.kind}-${p.id}`,type:TRANSIT_ALERT_TYPES[trip.kind],severity:crit?'critical':'high',owner:'pc',audience:['medic','physician','pc','cc','chamal','rpc','rcc'],escalatesTo:'cc',escalateAfterMin:crit?0:10,actionRequired:trip.action,scope:'patient',category:'urgent',title:`${p.visualId||p.id} — ${trip.title}`,detail:trip.detail});
     }
     if(isVitalsOverdue(p)){
       pushAlert(alerts,{...base,id:`vitals-${p.id}`,type:redOrYellow?'STALE_VITALS_PRIORITY':'STALE_VITALS_GREEN',severity:redOrYellow?'high':'medium',owner:'medic',audience:redOrYellow?['medic','pc']:['medic'],escalatesTo:redOrYellow?'pc':null,escalateAfterMin:redOrYellow?5:null,actionRequired:'update_vitals',scope:'patient',category:redOrYellow?'data':'complete',title:`${p.visualId||p.id} — מדדים באיחור`,detail:`עדכון אחרון: ${timeAgoLabel(p.lastVitalsAt||patientClockStart(p))}`});
@@ -12875,14 +12918,14 @@ function patientAlertObjects(pts){
       pushAlert(alerts,{...base,id:`trap-missing-${p.id}`,type:'MISSING_TRAP_STATUS',severity:'medium',owner:'medic',audience:['medic','pc'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'rescue',title:`${p.visualId||p.id} — חסר לכוד / לא לכוד`,detail:'סטטוס חילוץ בינארי חסר ומשפיע על תמונת החילוץ'});
     }
     if(normalizeTrapStatus(p)==='trapped' && vitalsAgeMs(p)>=10*60*1000){
-      pushAlert(alerts,{...base,id:`trapped-silent-${p.id}`,type:'TRAPPED_NO_MEDIC_CONTACT',severity:'high',owner:'pc',audience:['pc','cc'],escalatesTo:'cc',escalateAfterMin:10,actionRequired:'assign_medic',scope:'patient',category:'rescue',title:`${p.visualId||p.id} — לכוד ללא קשר חובש`,detail:`${p.location} · ${timeAgoLabel(p.lastVitalsAt||patientClockStart(p))}`});
+      pushAlert(alerts,{...base,id:`trapped-silent-${p.id}`,type:'TRAPPED_NO_MEDIC_CONTACT',severity:'high',owner:'pc',audience:p.triage==='black'||outOfFieldCare(p)?['pc','cc']:['pc','cc','chamal'],escalatesTo:'cc',escalateAfterMin:10,actionRequired:'assign_medic',scope:'patient',category:'rescue',title:`${p.visualId||p.id} — לכוד ללא קשר חובש`,detail:`${p.location} · ${timeAgoLabel(p.lastVitalsAt||patientClockStart(p))}`});
     }
     // Levels from the rules module (60 min warn, 100 min decision, 120 min critical); the
     // 45-minute notice stays a timer and phone banner only, not a routed alert.
     const tqTimer=C5Rules.tourniquetTimer(p);
     if(tqTimer && ['warn','critical'].includes(tqTimer.cls)){
       const crit=tqTimer.cls==='critical', tqMin=tqTimer.minutes;
-      pushAlert(alerts,{...base,id:`tq-${p.id}`,type:crit?'TOURNIQUET_CRITICAL':'TOURNIQUET_WARNING',severity:crit?'critical':'high',owner:'medic',audience:crit?['medic','pc','cc']:['medic','pc'],escalatesTo:crit?'cc':'pc',escalateAfterMin:crit?0:10,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — חסם עורקים ${crit?'קריטי':tqTimer.stage==='decision'?'20 דק׳ ל-120':'אזהרה'}`,detail:`${p.tourniquet.limbLabel||p.tourniquet.limb||'גפה לא צוינה'} · ${tqMin} דק׳`});
+      pushAlert(alerts,{...base,id:`tq-${p.id}`,type:crit?'TOURNIQUET_CRITICAL':'TOURNIQUET_WARNING',severity:crit?'critical':'high',owner:'medic',audience:crit?['medic','pc','cc','chamal']:['medic','pc'],escalatesTo:crit?'cc':'pc',escalateAfterMin:crit?0:10,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — חסם עורקים ${crit?'קריטי':tqTimer.stage==='decision'?'20 דק׳ ל-120':'אזהרה'}`,detail:`${p.tourniquet.limbLabel||p.tourniquet.limb||'גפה לא צוינה'} · ${tqMin} דק׳`});
     }
   });
   return alerts;
@@ -16585,17 +16628,11 @@ async function saveModalVitals(){
   // ── High-risk critical deterioration event ───
   const timeDeltaMin = p.lastVitalsAt ? (Date.now() - p.lastVitalsAt) / 60000 : null;
   let criticalEvent = null;
-  if(timeDeltaMin && timeDeltaMin <= 30){
-    // A pulse not counted this time (null, V2.99.60) is not a drop to zero (WP-26: it raised a false
-    // CRITICAL on every re-check that skipped the pulse).
-    const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse * 100) : 0;
-    const bpRank={radial_strong:0,radial:0,radial_weak:1,weak:1,carotid_strong:2,carotid:2,carotid_weak:3,absent:4};
-    const bpWorsened = (bpRank[next.bp_estimate]||0) > (bpRank[prev.bp_estimate]||0);
-    if(pulseDrop >= 20 || bpWorsened){
-      criticalEvent = `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
-        (bpWorsened ? `, לחץ דם ${BP_LABELS[prev.bp_estimate]?.split('—')[0]}→${BP_LABELS[next.bp_estimate]?.split('—')[0]}` : '') +
-        ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
-    }
+  const sharp=C5Rules.sharpVitalsDrop(prev, next, timeDeltaMin);
+  if(sharp){
+    criticalEvent = `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
+      (sharp.bpWorsened ? `, לחץ דם ${BP_LABELS[prev.bp_estimate]?.split('—')[0]}→${BP_LABELS[next.bp_estimate]?.split('—')[0]}` : '') +
+      ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
   }
 
   // ── Post-triage monitoring: recommend priority review, do not silently re-run MSTART ──
@@ -19229,21 +19266,24 @@ async function pullAllIncidentTriage(client){
   }
 }
 // The חמ״ל רפואי view's own reads, per open incident: devices, rejected records, the official T0 and
-// site-clear, entered injury times, unknown tourniquet times, PC review requests and put-off tourniquet alerts. Each is its own query; one that fails keeps its last rows, and one
+// site-clear, entered injury times, unknown tourniquet times, PC review requests, put-off tourniquet alerts,
+// and the vitals readings, ages and alert acknowledgments its clinical alert needs. Each is its own query; one that fails keeps its last rows, and one
 // never received stays undefined so the card says so.
 let _chamalReadIssues=[];
-let _chamalOverviewData={}; // incidentId -> {devices, blocked, officialT0, cleared, injury, injuryRead, authorityRead, tqTimes, reviews, snoozes}
+let _chamalOverviewData={}; // incidentId -> {devices, blocked, officialT0, cleared, injury, injuryRead, authorityRead, tqTimes, reviews, snoozes, vitals, people}
 async function pullChamalOverviewData(client, ids){
   const query=async build=>{ try{ const r=await build(); return !r.error && Array.isArray(r.data) ? r.data : null; }catch(e){ return null; } };
   const user=currentUser?.id;
-  const [devices, errors, authority, injury, tqTimes, reviews, snoozes]=await Promise.all([
+  const [devices, errors, authority, injury, tqTimes, reviews, snoozes, vitals, people]=await Promise.all([
     query(()=>client.from('device_presence').select('incident_id,device_id,last_heartbeat_at').in('incident_id', ids)),
     query(()=>client.from('sync_ingestion_errors').select('id,incident_id').in('incident_id', ids).is('resolved_at', null).limit(1000)),
     query(()=>client.from('incident_site_authority').select(SITE_AUTHORITY_COLUMNS).in('incident_id', ids)),
     query(()=>client.from('patients').select('incident_id,'+INJURY_TIME_COLUMNS).in('incident_id', ids)),
     query(()=>client.from('tourniquets').select('id,incident_id,time_source').in('incident_id', ids).eq('is_active', true)),
     query(()=>client.from('medical_resource_requests').select(pcReviewColumns()).in('incident_id', ids).eq('request_kind','pc_review').order('requested_at',{ascending:false}).limit(500)),
-    Promise.all(ids.map(id=>query(()=>client.from('events').select('incident_id,patient_id,device_id,actor_role,local_timestamp,payload_json').eq('incident_id', id).eq('type','WATCHDOG_ALERT').order('local_timestamp',{ascending:false}).limit(500))))
+    Promise.all(ids.map(id=>query(()=>client.from('events').select('incident_id,patient_id,device_id,actor_role,local_timestamp,payload_json').eq('incident_id', id).eq('type','WATCHDOG_ALERT').order('local_timestamp',{ascending:false}).limit(500)))),
+    Promise.all(ids.map(id=>query(()=>client.from('events').select('incident_id,patient_id,local_timestamp,payload_json').eq('incident_id', id).eq('type','VITALS_RECORDED').order('local_timestamp',{ascending:false}).limit(1000)))),
+    query(()=>client.from('patients').select('incident_id,is_pediatric,pediatric_age_years,'+ALERT_ACK_COLUMNS).in('incident_id', ids))
   ]);
   if(!isChamalOverviewMode() || currentUser?.id!==user) return; // signed out or an incident opened while the reads were on their way
   const prev=_chamalOverviewData, out={};
@@ -19253,6 +19293,8 @@ async function pullChamalOverviewData(client, ids){
     // into a "silent device" ten minutes after coming back here.
     if(devices) d.devices=of(devices).filter(r=>r.device_id!==getDeviceId());
     if(reviews) d.reviews=of(reviews).map(overviewPcReviewFromRow).filter(Boolean);
+    if(vitals[i]) d.vitals=vitalsReadingsByPatient(vitals[i]);
+    if(people) d.people=of(people);
     if(snoozes[i]) d.snoozes=tourniquetSnoozeList(snoozes[i]);
     if(errors) d.blocked=of(errors).length;
     if(authority){ const row=of(authority)[0]; d.officialT0=row?.official_t0||null; d.cleared=!!row?.site_cleared_at; d.authorityRead=true; }
@@ -19261,7 +19303,7 @@ async function pullChamalOverviewData(client, ids){
     out[id]=d;
   });
   _chamalOverviewData=out;
-  _chamalReadIssues=[[devices,'מכשירים'],[errors,'אירועים חסומים'],[authority,'T0 רשמי'],[injury,'שעות פציעה'],[tqTimes,'מקור שעת החסם'],[reviews,'בקשות חוג״ד'],[snoozes.every(Boolean),'דחיות התראת חסם']].filter(([ok])=>!ok).map(([,label])=>label);
+  _chamalReadIssues=[[devices,'מכשירים'],[errors,'אירועים חסומים'],[authority,'T0 רשמי'],[injury,'שעות פציעה'],[tqTimes,'מקור שעת החסם'],[reviews,'בקשות חוג״ד'],[snoozes.every(Boolean),'דחיות התראת חסם'],[vitals.every(Boolean),'מדדים'],[people,'גיל ואישורי התראות']].filter(([ok])=>!ok).map(([,label])=>label);
   applyOverviewOfficialT0();
 }
 // list_open_incidents() does not return the official T0; the injury timers count it (incidentAlertTimeMs).
@@ -19272,7 +19314,14 @@ function applyChamalOverviewTimes(){
   Object.entries(_allIncidentAlertData).forEach(([id,d])=>{
     const rows=new Map((_chamalOverviewData[id]?.injury||[]).map(r=>[r.id,r]));
     const sources=new Map((_chamalOverviewData[id]?.tqTimes||[]).map(r=>[`SRV-${r.id}`,r.time_source]));
+    const people=new Map((_chamalOverviewData[id]?.people||[]).map(r=>[r.id,r])), vitals=_chamalOverviewData[id]?.vitals||{};
     d.patients.forEach(p=>{
+      const person=people.get(p.id);
+      if(person){
+        p.patientAgeGroup=person.is_pediatric?'pediatric':'adult'; p.patientAge=person.pediatric_age_years??null;
+        p.alertAcknowledgedAt=person.alert_acknowledged_at||null;
+      }
+      if(vitals[p.id]) p.vitalsReadings=vitals[p.id];
       // A tourniquet already on the casualty with no known time: its timer is a lower limit.
       (p.tourniquets||[]).forEach(tq=>{ if(sources.get(tq.id)==='unknown'){ tq.timeSource='unknown'; tq.timeUnknown=true; } });
       const row=rows.get(p.id), ms=Date.parse(row?.t_injury||''), source=String(row?.t_injury_source||'');
@@ -21703,7 +21752,29 @@ async function pullRemoteVitals(incidentId){
   try{ r=await client.from('events').select('patient_id,device_id,actor_role,local_timestamp,payload_json').eq('incident_id', incidentId).eq('type','VITALS_RECORDED').order('local_timestamp',{ascending:false}).limit(1000); }
   catch(e){ return; }
   if(r.error || !Array.isArray(r.data)) return;
+  setVitalsReadings(r.data);
   applyRemoteVitals(r.data);
+}
+// Every phone's vitals readings of one incident, newest 20 per casualty: patient_id -> [{at, vitals}].
+function vitalsReadingsByPatient(rows){
+  const out={};
+  [...rows].filter(r=>r && r.patient_id && Number.isFinite(Date.parse(r.local_timestamp)))
+    .sort((a,b)=>Date.parse(b.local_timestamp)-Date.parse(a.local_timestamp)).forEach(row=>{
+      const list=out[row.patient_id]||(out[row.patient_id]=[]);
+      if(list.length<20) list.push({at:Date.parse(row.local_timestamp), vitals:sanitizeRemoteVitals(row.payload_json)});
+    });
+  return out;
+}
+// Only the חמ״ל רפואי keeps them, for its clinical alert (patientAlertObjects).
+function setVitalsReadings(rows){
+  if(currentUser?.role!=='chamal') return;
+  const by=vitalsReadingsByPatient(rows);
+  let changed=false;
+  patients.forEach(p=>{
+    if(!by[p.id] || JSON.stringify(by[p.id])===JSON.stringify(p.vitalsReadings)) return;
+    p.vitalsReadings=by[p.id]; changed=true;
+  });
+  if(changed){ saveDemoState(); refreshActiveScreenData(); }
 }
 function applyRemoteVitals(rows){
   const me=getDeviceId();

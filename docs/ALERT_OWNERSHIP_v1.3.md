@@ -26,9 +26,11 @@ Medic alerts focus on direct action: treat, reassess, complete missing rescue-cr
 
 Medical Chamal alerts focus on data integrity and cross-incident picture quality: sync gaps, external report conflicts, duplicate suspicion, and official incident visibility.
 
+**Clinical alerts for the medical Chamal (owner, 2026-12-29).** It also sees `TOURNIQUET_CRITICAL` (120 minutes), the three trip alerts below, `TRAPPED_NO_MEDIC_CONTACT` (living casualties still in the field) and `CRITICAL_CLINICAL_ACTION`, for awareness: owners, escalation and every other role's audience are unchanged. The phone that takes the vitals raises `CRITICAL_CLINICAL_ACTION` only for itself, so the medical Chamal runs the same checks on the synced readings (`deteriorationFromReadings`): a change flagged by `detectDeterioration`, a sharp drop within 30 minutes (`sharpVitalsDrop`), or values that read red by MSTART while the casualty is not red. "בטיפול" on any phone removes it. Known gap: a PC or CC phone still does not see that alert for vitals taken on another phone.
+
 ### Trip alerts (WP-32)
 
-`EVAC_TRANSIT_LONG` (on the way, no arrival), `EVAC_POINT_NO_MEDIC` and `EVAC_POINT_WAIT_LONG`: owner `pc`, audience medic, physician, PC, CC, RPC and RCC, escalates to `cc` (at once when critical, else after 10 minutes). Actions `contact_transit_team`, `send_medic_evac_point`, `request_evac`, `complete_handover`. `EVAC_POINT_MEDIC_NEEDED` (no medic at the נאפ״ל and none sent; again after it emptied): PC, and CC after 5 minutes. `EVAC_POINT_MEDIC_UNCONFIRMED` (sent 10 minutes ago, not confirmed): PC, and CC after 15 minutes, action `contact_evac_medic`. They close when the arrival, the medic's takeover or the handover is recorded, not by "בטיפול".
+`EVAC_TRANSIT_LONG` (on the way, no arrival), `EVAC_POINT_NO_MEDIC` and `EVAC_POINT_WAIT_LONG`: owner `pc`, audience medic, physician, PC, CC, medical Chamal (since 2026-12-29), RPC and RCC, escalates to `cc` (at once when critical, else after 10 minutes). Actions `contact_transit_team`, `send_medic_evac_point`, `request_evac`, `complete_handover`. `EVAC_POINT_MEDIC_NEEDED` (no medic at the נאפ״ל and none sent; again after it emptied): PC, and CC after 5 minutes. `EVAC_POINT_MEDIC_UNCONFIRMED` (sent 10 minutes ago, not confirmed): PC, and CC after 15 minutes, action `contact_evac_medic`. They close when the arrival, the medic's takeover or the handover is recorded, not by "בטיפול".
 
 ## Commander UI Buckets
 
