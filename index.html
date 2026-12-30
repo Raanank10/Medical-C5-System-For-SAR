@@ -3232,6 +3232,12 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   // breathing (-> black) and a black casualty who breathes again (-> red: back in the evacuation order).
   const PRIORITY_RANK = { green: 1, yellow: 2, red: 3 };
   const MSTART_CATEGORIES = ["green", "yellow", "red", "black"];
+  // A red casualty whose last pulse felt by hand is a weak radial one is probably in hypovolemic shock and
+  // may lose it again: no suggestion to lower the priority until a strong one is felt (owner 2026-12-30).
+  function weakPulseKeepsRed(currentTriage, bpEstimate) {
+    return currentTriage === "red" && ["radial_weak", "weak"].includes(bpEstimate);
+  }
+
   function priorityRecommendationDirection(current, suggested) {
     if (!MSTART_CATEGORIES.includes(suggested) || current === suggested) return null;
     const from = PRIORITY_RANK[current];
@@ -4108,6 +4114,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     shouldPromptYellowTrend,
     pcReviewState,
     priorityRecommendationDirection,
+    weakPulseKeepsRed,
     supplyCancelReasonValid,
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
@@ -4813,10 +4820,13 @@ function hasMeasuredVitals(p={}){ return FULL_SET_VITALS.every(k=>vitalObserved(
 // minutes. Checks that skip it carry the old value on, so its age is the observation's, never the
 // last check's, and one inferred from walking was not felt.
 // p.lastFelt keeps one that a newer reading from another phone, without a palpation, replaced.
-function lastFeltPulse(p, nowMs){
+function newestFeltPulse(p){ // of any age
   const own=legacyObserved(p).bp_estimate;
-  const felt=[own?.at && p.vitals?.bp_estimate ? {value:p.vitals.bp_estimate, at:own.at} : null, p.lastFelt]
-    .filter(f=>f?.value && f.at).sort((a,b)=>b.at-a.at)[0];
+  return [own?.at && p.vitals?.bp_estimate ? {value:p.vitals.bp_estimate, at:own.at} : null, p.lastFelt]
+    .filter(f=>f?.value && f.at).sort((a,b)=>b.at-a.at)[0] || null;
+}
+function lastFeltPulse(p, nowMs){
+  const felt=newestFeltPulse(p);
   if(!felt || nowMs-felt.at>30*60000) return null;
   return {value:felt.value, minutes:Math.max(0,(nowMs-felt.at)/60000)};
 }
@@ -14498,7 +14508,11 @@ function dropLowerPrioritySuggestion(p){ if(p.priorityRecommendation?.direction=
 // After a colour change: a suggestion to raise stays only if it still raises the new colour. Green to
 // yellow on a casualty who is red by now would lower them.
 function settlePrioritySuggestion(p){
-  if(p.triage!=='red') delete p.redDeteriorationPrompt; // it belongs to a red casualty's last check
+  // Raised to red after a check that warned: the red card shows right away (owner 2026-12-30), once per
+  // check, and not when another phone's newer reading has replaced that check.
+  if(p.triage!=='red'){ if(p.redDeteriorationPrompt) p.redWarningAnsweredFor=p.lastVitalsAt; delete p.redDeteriorationPrompt; }
+  else if(!p.redDeteriorationPrompt && p.lastVitalsAt && p.redWarningAnsweredFor!==p.lastVitalsAt && !p.vitalsFrom && warningReasons(p).length)
+    p.redDeteriorationPrompt={at:new Date().toISOString(), flags:warningReasons(p)};
   dropLowerPrioritySuggestion(p);
   const rec=p.priorityRecommendation; if(!rec) return;
   if(p.triage==='black' || C5Rules.priorityRecommendationDirection(p.triage, rec.suggested)!=='worse') delete p.priorityRecommendation;
@@ -14511,7 +14525,7 @@ function mstartFromObserved(v, p){
 }
 function currentPriorityRecommendation(p){
   const rec=p.priorityRecommendation; if(!rec || rec.direction!=='better') return rec||null;
-  if(rec.current!==p.triage || p.patientStatus==='deceased') return null;
+  if(rec.current!==p.triage || p.patientStatus==='deceased' || C5Rules.weakPulseKeepsRed(p.triage, newestFeltPulse(p)?.value)) return null;
   const v={}; ['rr','pulse','spo2','avpu','bp_estimate'].forEach(k=>{ v[k]=vitalObserved(p,k) ? p.vitals?.[k] ?? null : null; });
   return mstartFromObserved(v,p)===rec.suggested ? rec : null;
 }
@@ -15066,7 +15080,7 @@ function answerRedDeteriorationPrompt(id, action){
     createMedicalResourceRequest({resourceType:'paramedic',reasonCodes:['red_patient'],urgency:'immediate',siteId:p.siteId||'SITE_A',targetLocation:p.location||siteData.name,linkedPatientIds:[p.id],requestedByRole:'medic',requestedByName:currentMedicName(),freeText:'בקשת פראמדיק/רופא — פצוע אדום מידרדר',auto:true});
     p.events.unshift({type:'SENIOR_MEDICAL_REVIEW_REQUESTED',time:nowT(),detail:'בקשת פראמדיק/רופא — פצוע אדום מידרדר',warn:true});
   }
-  delete p.redDeteriorationPrompt;
+  delete p.redDeteriorationPrompt; p.redWarningAnsweredFor=p.lastVitalsAt;
   p.lastModifiedAt=new Date().toISOString();
   saveDemoState();
   renderDashboard();
@@ -15080,7 +15094,7 @@ function confirmPriorityRecommendation(id, action){
       delete p.priorityRecommendation; saveDemoState(); renderDashboard(); openPatient(id); return;
     }
     const old=p.triage;
-    p.triage=rec.suggested;
+    p.triage=rec.suggested; settlePrioritySuggestion(p);
     p.events.unshift({type:'PRIORITY_UPDATED_AFTER_DETERIORATION',time:nowT(),detail:`קדימות עודכנה לאחר הידרדרות: ${TRIAGE_LABELS[old]||old} → ${TRIAGE_LABELS[p.triage]||p.triage}`,warn:['red','black'].includes(p.triage)});
   }else if(action==='keep'){
     p.events.unshift({type:'PRIORITY_RECOMMENDATION_DECLINED',time:nowT(),detail:'הידרדרות נצפתה אך הקדימות נשארה ללא שינוי',warn:false});
@@ -17095,8 +17109,9 @@ async function saveModalVitals(){
   // A check that raised a deterioration flag or CRITICAL offers no lower priority (owner 2026-12-30):
   // the warning wins, and the improvement can come from a later check without one.
   const warned = flags.length>0 || !!criticalEvent;
+  const feltNow = measuredNow.includes('bp_estimate') ? next.bp_estimate : newestFeltPulse(p)?.value;
   const priorityRecommendation = !deceasedOrBlack && suggestedPriority && suggestedPriority !== p.triage
-    && !(warned && C5Rules.priorityRecommendationDirection(p.triage, suggestedPriority)==='better') ? suggestedPriority : null;
+    && !((warned || C5Rules.weakPulseKeepsRed(p.triage, feltNow)) && C5Rules.priorityRecommendationDirection(p.triage, suggestedPriority)==='better') ? suggestedPriority : null;
   // WP-26 (owner 2026-11-21): an improvement is not a deterioration. It gets its own card (update /
   // keep, no PC review) and raises no alert; a change the other way keeps the four choices.
   const recDirection=C5Rules.priorityRecommendationDirection(p.triage, priorityRecommendation);
