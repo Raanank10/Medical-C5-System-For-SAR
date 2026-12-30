@@ -14,7 +14,7 @@ const ID = 'tour-r1';
 // Resets the casualty: rows are [minutes ago, pulse].
 const setup = (page, rows, patch = {}) => page.evaluate(([id, list, extra]) => {
   const x = patients.find((q) => q.id === id), n = Date.now();
-  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'lastFelt', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
+  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'lastFelt', 'feltRow', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
   const rest = { spo2: 97, rr: 18, avpu: 'A', bp_estimate: 'radial' };
   Object.assign(x, { triage: 'green', patientStatus: 'in_treatment', alert: false, deterioration: [], events: [] });
   x.vitalsHistory = list.map(([a, pulse]) => ({ t: n - a * 60000, pulse, ...rest }));
@@ -236,6 +236,7 @@ const look = (page) => page.evaluate((id) => {
         goTo('dashboard'); openQuickVitals(id);
         counts.mpulse15 = 25; markCounted('mpulse15');
         if (more.whileOpen) pull();
+        if (more.refusedFirst) { const was = counts.mpulse15; countedVitals.delete('mpulse15'); await saveModalVitals(); counts.mpulse15 = was; markCounted('mpulse15'); }
         if (next) document.querySelector(`#modal-bp-grid .bp-btn[data-bp="${next}"]`).click();
         modalTreatmentNeeded = false;
         await saveModalVitals();
@@ -273,6 +274,25 @@ const look = (page) => page.evaluate((id) => {
     assert.deepEqual([c.bp, c.age], ['radial_strong', 20]);
     c = await feel(['radial_strong', 20], null, { remote: [[1, { bp_estimate: 'radial_weak' }]], whileOpen: true });
     assert.deepEqual([c.bp, c.age], ['radial_weak', 1]);
+    // The same after a refused save: what was not touched is still not new.
+    for (const [was, theirs] of [['absent', 'radial_strong'], ['radial_strong', 'radial_weak']]) {
+      c = await feel([was, 20], null, { remote: [[1, { bp_estimate: theirs }]], whileOpen: true, refusedFirst: true });
+      assert.deepEqual([c.bp, c.age, c.text], [theirs, 1, null]);
+    }
+    // Another phone carries on a pulse older than the one felt here.
+    c = await feel(['carotid_weak', 5], null, { remote: [[1, { bp_estimate: 'radial_strong', bp_estimate_age_min: 20 }]] });
+    assert.deepEqual([c.bp, c.age], ['carotid_weak', 5]);
+    // A phone whose clock is 15 minutes fast: what is felt here afterwards is the newer one.
+    await feel(null, null, { remote: [[-15, { bp_estimate: 'radial_strong' }]] });
+    const feels = [];
+    for (const bp of ['radial_weak', 'radial_weak', 'radial_strong', 'radial_weak']) feels.push(await page.evaluate(async ([id, next]) => {
+      const x = patients.find((q) => q.id === id);
+      await new Promise((r) => setTimeout(r, 20));
+      openQuickVitals(id); document.querySelector(`#modal-bp-grid .bp-btn[data-bp="${next}"]`).click();
+      modalTreatmentNeeded = false; await saveModalVitals();
+      return !!x.criticalVitals;
+    }, [ID, bp]));
+    assert.deepEqual(feels, [true, false, false, true]);
     c = await feel(['radial_strong', 20], 'radial_strong');
     assert.deepEqual([c.bp, c.age], ['radial_strong', undefined]);
     c = await feel(['radial_strong', null], 'radial_strong'); // inferred from walking, now really felt

@@ -4819,7 +4819,7 @@ function lastFeltPulse(p, nowMs){
 // and says how many minutes old it was (bp_estimate_age_min; an older build does not say).
 function remoteFelt(row, at){
   const pl=row.payload_json||{}, value=sanitizeRemoteVitals(pl).bp_estimate, age=Number(pl.bp_estimate_age_min);
-  return value ? {value, at:at-(Number.isFinite(age) && age>0 ? age*60000 : 0)} : null;
+  return value ? {value, row, at:at-(Number.isFinite(age) && age>0 ? age*60000 : 0)} : null;
 }
 function vitalSourceTag(p={}, key){
   const o=p.vitalsObserved?.[key];
@@ -17020,13 +17020,14 @@ async function saveModalVitals(){
   const next={...modalVitals};
   // An AVPU / perfusion carried over untouched is a new observation only if it was one before.
   const obs=legacyObserved(p);
+  const atOpen={...modalVitalsAtOpen}; // a copy: a refused save leaves the sheet open as it was
   ['avpu','bp_estimate'].forEach(k=>{
     // Another phone's newer answer that arrived while the sheet was open is the one carried over.
-    if(!modalTapped.has(k) && next[k]===modalVitalsAtOpen[k] && prev[k]!=null) next[k]=modalVitalsAtOpen[k]=prev[k];
-    if(next[k]!=null && next[k]===modalVitalsAtOpen[k] && !obs[k] && !modalTapped.has(k)) next[k]=null;
+    if(!modalTapped.has(k) && next[k]===atOpen[k] && prev[k]!=null) next[k]=atOpen[k]=prev[k];
+    if(next[k]!=null && next[k]===atOpen[k] && !obs[k] && !modalTapped.has(k)) next[k]=null;
   });
   const lastFelt=lastFeltPulse(p, Date.now());
-  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k] && !modalTapped.has(k)));
+  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===atOpen[k] && obs[k] && !modalTapped.has(k)));
   // Saving with nothing counted or chosen would only restart the reassessment clock and tell the
   // server vitals were taken (owner, 2026-10-23): refused instead.
   if(!measuredNow.length && !modalSpo2Unavailable){
@@ -22146,14 +22147,25 @@ function applyRemoteVitals(rows){
   patients.forEach(p=>{
     const hit=latest[p.id];
     const own=legacyObserved(p).bp_estimate, had=own?.at && p.vitals?.bp_estimate ? {value:p.vitals.bp_estimate, at:own.at} : null;
-    const newestFelt=[had, felt[p.id], p.lastFelt].filter(Boolean).sort((a,b)=>b.at-a.at)[0];
+    // A phone with a fast clock: its palpation counts from when it was first received here.
+    const dated=(f,row)=>{
+      if(!f) return null;
+      if(p.feltRow?.row!==row.local_timestamp || p.feltRow.value!==f.value) return {...f, at:Math.min(f.at, Date.now())};
+      return {...f, at:p.feltRow.at};
+    };
+    const theirs=dated(felt[p.id], felt[p.id]?.row);
+    if(theirs) p.feltRow={row:theirs.row.local_timestamp, value:theirs.value, at:theirs.at};
+    const newestFelt=[had, theirs && {value:theirs.value, at:theirs.at}, p.lastFelt].filter(Boolean).sort((a,b)=>b.at-a.at)[0];
     if(newestFelt && newestFelt.at!==p.lastFelt?.at){ p.lastFelt=newestFelt; changed=true; }
     if(!hit || hit.at<=vitalsValuesTime(p)) return;
     const v=sanitizeRemoteVitals(hit.row.payload_json);
+    let bpAt=dated(remoteFelt(hit.row, hit.at), hit.row)?.at, bpSrc='remote';
+    // A pulse carried on by the other phone never replaces one felt later than it.
+    if(v.bp_estimate && newestFelt && newestFelt.at>bpAt){ v.bp_estimate=newestFelt.value; bpAt=newestFelt.at; if(newestFelt===had) bpSrc=own.src; }
     if(v.pulse==null && v.spo2==null && v.rr==null && v.bp_estimate==null && v.avpu==null) return;
     p.vitals=v;
     p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, hit.at, 'remote')};
-    if(v.bp_estimate) p.vitalsObserved.bp_estimate.at=remoteFelt(hit.row, hit.at).at;
+    if(v.bp_estimate) p.vitalsObserved.bp_estimate={at:bpAt, src:bpSrc};
     p.vitalsValuesAt=hit.at;
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
     p.vitalsHistory=p.vitalsHistory||[];
