@@ -805,6 +805,59 @@ textarea{resize:vertical;min-height:70px;}
 .aar-table-wrap{overflow-x:auto;}
 .aar-table{border-collapse:collapse;width:100%;min-width:560px;font-size:12px;}
 .aar-table th,.aar-table td{border-bottom:1px solid var(--border);padding:6px;text-align:right;}
+/* Stored closing report: a light debrief page for a big screen, a laptop or A4 landscape. */
+.aar-report{--surface:#fff;--surface2:#fff;--border:#c4c4c4;--text:#191919;--muted:#4a4a4a;--orange:#9a3a00;background:#fff;color:#191919;margin:16px;font-size:15px;line-height:1.4;color-scheme:light;}
+#screen-incident-report .aar-report{max-width:1500px;width:calc(100% - 32px);margin:16px auto;}
+.aar-report .aar-head{color:#191919;}
+.aar-report .demo-strip-sub{color:var(--muted);}
+.aar-report h3{font-size:17px;margin:0;}
+.aar-counts{display:flex;flex-wrap:wrap;gap:4px 22px;margin:0 0 10px;font-size:17px;}
+.aar-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-bottom:12px;}
+.aar-tile,.aar-panel{border:1px solid var(--border);border-radius:8px;padding:12px 14px;min-width:0;break-inside:avoid;}
+.aar-tile-t{font-weight:700;font-size:17px;} .aar-tile-s{color:var(--muted);font-size:13px;}
+.aar-tile-v{font-size:36px;font-weight:800;line-height:1.15;} .aar-tile-v small{font-size:15px;font-weight:400;color:var(--muted);}
+.aar-tile-n{font-size:14px;}
+.aar-scale{direction:ltr;position:relative;border-bottom:1px solid #999;margin:0 8px 8px;}
+.aar-scale b{position:absolute;width:9px;height:9px;margin-left:-4.5px;border-radius:50%;background:#257de0;}
+.aar-scale i{position:absolute;top:18px;bottom:-4px;border-left:2px dashed #444;}
+.aar-scale span{position:absolute;top:0;transform:translateX(-50%);direction:rtl;white-space:nowrap;font-size:13px;color:var(--muted);}
+#aar-timeline-panel{margin-bottom:12px;break-inside:auto;}
+.aar-panel-h{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;margin-bottom:6px;}
+.aar-legend{display:flex;gap:16px;font-size:14px;} .aar-legend span{display:flex;align-items:center;gap:6px;}
+.aar-report i.reg,.aar-report i.ho{display:inline-block;width:13px;height:13px;border-radius:50%;border:2.5px solid #191919;background:#fff;} .aar-report i.ho{background:#191919;}
+.aar-tl{position:relative;--lab:150px;}
+.aar-tl-row{display:flex;align-items:center;min-height:29px;break-inside:avoid;} .aar-tl-row:nth-child(even){background:#f4f4f4;}
+.aar-tl-lab{width:var(--lab);flex:0 0 var(--lab);display:flex;gap:10px;font-weight:700;padding-right:4px;} .aar-tl-lab .aar-tri{font-weight:400;}
+.aar-tl-lane{position:relative;flex:1;height:29px;direction:ltr;}
+.aar-tl-lane u{position:absolute;top:12.5px;height:4px;background:#257de0;} .aar-tl-lane i{position:absolute;top:8px;margin-left:-6.5px;}
+.aar-tl-lane span{position:absolute;top:4px;white-space:nowrap;font-size:14px;} .aar-tl-lane small{font-size:inherit;font-weight:400;}
+.aar-tl-grid{position:absolute;inset:24px var(--lab) 0 0;direction:ltr;} .aar-tl-grid i{position:absolute;top:0;bottom:0;border-left:1px solid #d4d4d4;}
+.aar-tl-axis,.aar-tl-axis .aar-tl-lane{min-height:24px;height:24px;background:none!important;} .aar-tl-axis em{position:absolute;top:3px;transform:translateX(-50%);font-style:normal;font-size:13px;color:var(--muted);} .aar-tl-axis em:first-child{transform:none;}
+.aar-tri{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;} .aar-tri i{width:13px;height:13px;border-radius:3px;border:1px solid #191919;background:#fff;}
+.aar-tri i.red{background:#ec4647;} .aar-tri i.yellow{background:#f2a600;} .aar-tri i.green{background:#008a17;} .aar-tri i.black{background:#191919;}
+.aar-two{display:grid;grid-template-columns:1.3fr 1fr;gap:12px;} .aar-two ol{margin:8px 20px 0 0;} .aar-two li{margin-bottom:6px;}
+.aar-hist{direction:ltr;position:relative;display:flex;align-items:flex-end;height:104px;border-bottom:1px solid #777;} .aar-hist>div:not(.aar-hist-line){flex:1;display:flex;flex-direction:column;align-items:center;}
+.aar-hist em{font-style:normal;font-weight:700;} .aar-hist b{width:24px;max-width:70%;background:#257de0;border-radius:3px 3px 0 0;}
+.aar-hist-line{position:absolute;top:0;bottom:0;border-left:2px dashed #444;} .aar-hist-line span{position:absolute;top:-3px;left:5px;white-space:nowrap;font-size:13px;}
+.aar-hist-x{direction:ltr;display:flex;font-size:12px;color:var(--muted);} .aar-hist-x span{flex:1;text-align:center;}
+.aar-report .aar-details-title{margin:22px 0 6px;} .aar-report .aar-table{font-size:14px;}
+.aar-actions{margin-top:12px;} .aar-actions table{width:100%;border-collapse:collapse;margin-top:6px;table-layout:fixed;} .aar-actions th,.aar-actions td{border:1px solid #999;padding:5px 8px;text-align:right;} .aar-actions td{height:40px;}
+@media (max-width:719px){ .aar-two{grid-template-columns:1fr;} .aar-tl{--lab:104px;} .aar-tl-lab{gap:5px;font-size:12px;} .aar-tl-lane span{font-size:11px;} .aar-tl-lane small{display:none;} .aar-actions{display:none;} .aar-hist-x{font-size:9px;} }
+@page{size:A4 landscape;margin:8mm;}
+@media print{
+  html:has(#screen-incident-report.active),body:has(#screen-incident-report.active){background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+  body:has(#screen-incident-report.active)>:not(#screen-incident-report),#screen-incident-report>.header{display:none!important;}
+  #screen-incident-report.active{padding:0!important;margin:0!important;min-height:0!important;opacity:1!important;animation:none!important;transform:none!important;background:#fff!important;}
+  #screen-incident-report .aar-report{margin:0!important;padding:0!important;border:0!important;width:100%;max-width:none;font-size:12px;line-height:1.3;}
+  .aar-report .aar-head{margin-bottom:4px;} .aar-counts{margin-bottom:6px;font-size:14px;}
+  .aar-tiles{grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:8px;} .aar-tile,.aar-panel{padding:6px 10px;} .aar-tile-t,.aar-report h3{font-size:14px;} .aar-tile-s{font-size:11px;} .aar-tile-v{font-size:25px;} .aar-tile-n{font-size:12px;}
+  .aar-tl-row{min-height:20px;} .aar-tl-lane{height:20px;} .aar-tl-lane u{top:8px;} .aar-tl-lane i{top:3.5px;} .aar-tl-lane span{top:1px;font-size:12px;} .aar-tl-axis,.aar-tl-axis .aar-tl-lane{height:20px;} .aar-tl-grid{top:20px;}
+  .aar-two{grid-template-columns:1.3fr 1fr;gap:8px;break-inside:avoid;} .aar-two ol{margin-top:4px;} .aar-two li{margin-bottom:3px;} .aar-hist{height:94px;} .aar-hist-x{font-size:10px;} #aar-timeline-panel{margin-bottom:8px;}
+  .aar-report .aar-details-title{break-before:page;margin:0;} .aar-report .aar-note{border:0;padding:0;margin:0 0 5px;font-size:11px;}
+  .aar-report .aar-grid{grid-template-columns:repeat(7,1fr);gap:5px;padding:0;margin-bottom:6px;} .aar-report .aar-box{padding:5px;gap:2px;break-inside:avoid;} .aar-report .aar-v{font-size:16px;} .aar-report .aar-k,.aar-report .aar-box .demo-strip-sub{font-size:10px;line-height:1.25;margin:0;} .aar-report .aar-chip{font-size:10px;padding:0 4px;margin:0 0 2px 2px;}
+  .aar-report .aar-table{font-size:11px;line-height:1.2;} .aar-report .aar-table th,.aar-report .aar-table td{padding:2.5px 5px;} .aar-report .aar-table tr{break-inside:avoid;} .aar-table-wrap{overflow:visible;}
+  .aar-actions{display:block;break-inside:avoid;margin-top:8px;} .aar-actions td{height:32px;}
+}
 .incident-merge-panel{margin-top:8px;padding:10px;border:1px solid var(--orange);border-radius:10px;background:rgba(255,107,53,0.08);}
 .incident-merge-panel select,.incident-merge-panel input{width:100%;margin:0 0 8px;padding:8px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;}
 .open-dupes{background:rgba(255,107,53,0.12);border:1px solid var(--orange);border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px;}
@@ -1005,9 +1058,9 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
       <div class="header-subtitle">C5 SENTINEL-SAR // AAR</div>
       <div class="header-title">דוח סיכום אירוע</div>
     </div>
-    <button class="demo-mini-btn" onclick="openIncidentPicker()">חזרה</button>
+    <div style="display:flex;gap:8px"><button class="demo-mini-btn" id="incident-report-print" onclick="window.print()">🖨️ הדפסה / PDF</button><button class="demo-mini-btn" onclick="openIncidentPicker()">חזרה</button></div>
   </div>
-  <div class="demo-panel" style="margin:16px" id="incident-report-body"></div>
+  <div class="demo-panel aar-report" id="incident-report-body"></div>
 </div>
 
 <!-- ══════════════════════ SET PASSWORD (invite / recovery) ══ -->
@@ -19959,6 +20012,92 @@ function aarCountChips(obj, labels){
   if(!entries.length) return '<span class="demo-strip-sub">אין</span>';
   return entries.map(([k,v])=>`<span class="aar-chip">${escAttr((labels&&labels[k])||k)}: <b>${escAttr(v)}</b></span>`).join('');
 }
+// ── Debrief page of the stored report (owner 2026-12-30) ──
+// Made for a big screen, a laptop or A4 landscape. It uses only what the stored report holds: a part an
+// older report lacks says so, never 0. The 60 / 30 / 5 minute targets and the 120 minute tourniquet limit
+// are existing project rules. Times of the first vitals, the tourniquet and the arrival at the נאפ״ל are
+// not stored per casualty, so the timeline shows registration and handover only.
+const AAR_TARGETS={handover:60, evacPoint:30, tourniquet:120};
+const AAR_NOT_IN_REPORT='לא נכלל בגרסה זו של הדוח';
+const aarNum=v=>v===null||v===undefined||v===''||!Number.isFinite(Number(v))?null:Number(v);
+function aarHandoverMinutes(gh){
+  return (gh?.patient_rows||[]).map(r=>({id:r.visual_id, v:aarNum(r.minutes_start_to_handover??r.minutes_injury_to_handover)})).filter(x=>x.v!==null&&x.v>=0);
+}
+function aarScaleHtml(points, limit, word){
+  if(!points.length) return '';
+  const scale=Math.max(limit*1.25, ...points.map(x=>x.v*1.05)), placed=[];
+  const dots=[...points].sort((a,b)=>a.v-b.v).map(x=>{ const at=x.v/scale*100; let k=0; while(placed.some(o=>o.k===k&&at-o.at<4)) k++; placed.push({at,k}); return `<b style="left:${at}%;bottom:${3+k*10}px"></b>`; }).join('');
+  const levels=Math.max(...placed.map(o=>o.k))+1, at=limit/scale*100;
+  return `<div class="aar-scale" aria-hidden="true" style="height:${Math.max(44, 24+levels*10)}px">${dots}<i style="left:${at}%"></i><span style="left:${at}%">${word} ${limit}</span></div>`;
+}
+function aarTileHtml(key, title, sub, value, unit, scale, verdict){
+  return `<div class="aar-tile" data-aar-tile="${key}"><div class="aar-tile-t">${title}</div><div class="aar-tile-s">${sub}</div>${value===null?'':`<div class="aar-tile-v">${value} <small>${unit}</small></div>`}${scale}<div class="aar-tile-n">${verdict}</div></div>`;
+}
+function aarTilesHtml(rep, gh, ghEarliest){
+  const pt=rep.patients||{}, tq=rep.tourniquets||null, ep=rep.evac_point||null, id=x=>`<bdi>${escAttr(x)}</bdi>`;
+  const tiles=[];
+  { const pts=aarHandoverMinutes(gh), med=aarNum(gh?.median_minutes_injury_to_handover), within=aarNum(gh?.handed_over_within_60)||0, after=aarNum(gh?.handed_over_after_60)||0, all=within+after, open=aarNum(gh?.not_handed_over_past_60)||0;
+    const top=pts.reduce((m,x)=>!m||x.v>m.v?x:m,null);
+    const verdict=!gh ? AAR_NOT_IN_REPORT : !all ? 'לא תועדה מסירה' : `<strong>${after?`▲ ${after} מתוך ${all} אחרי 60 דק׳`:`✓ ${all} מתוך ${all} בתוך 60 דק׳`}</strong>${top?`<br>הארוך: ${id(top.id)}, ${top.v} דק׳${top.v>AAR_TARGETS.handover?` (חריגה ${top.v-AAR_TARGETS.handover} דק׳)`:''}`:''}`;
+    tiles.push(aarTileHtml('handover', ghEarliest||!gh?'מתחילת האירוע עד מסירה':'מפציעה עד מסירה', 'נקודה לכל פצוע שנמסר', med, 'דק׳ חציון', aarScaleHtml(pts, AAR_TARGETS.handover, 'יעד'), verdict+(open?`<br><strong>▲ ${open} לא נמסרו ועברו 60 דק׳</strong>`:''))); }
+  { const arrived=aarNum(ep?.arrived)||0, med=aarNum(ep?.median_minutes), longest=aarNum(ep?.longest_minutes), over=aarNum(ep?.over_30_minutes)||0, waiting=aarNum(ep?.waiting_at_close)||0, unknown=aarNum(ep?.left_time_unknown)||0;
+    // No tick while someone's time is unknown: "in target" is said only of those who were timed.
+    const verdict=!ep ? AAR_NOT_IN_REPORT : !arrived ? 'לא תועדה הגעה לנאפ״ל' : `<strong>${over?`▲ ${over} מתוך ${arrived} מעל 30 דק׳`:unknown?`${arrived-unknown} מתוך ${arrived} עד 30 דק׳`:`✓ ${arrived} מתוך ${arrived} עד 30 דק׳`}</strong>${longest!==null?`<br>הארוכה ${longest} דק׳${longest>AAR_TARGETS.evacPoint?` (חריגה ${longest-AAR_TARGETS.evacPoint} דק׳)`:''}`:''}${waiting?`<br>${waiting} המתינו בסגירה`:''}${unknown?`<br>${unknown} ללא שעת מסירה`:''}`;
+    tiles.push(aarTileHtml('evac-point', 'המתנה בנאפ״ל', longest!==null?'מהגעה עד מסירה · הנקודה: ההמתנה הארוכה':'מהגעה עד מסירה', med, 'דק׳ חציון', longest!==null?aarScaleHtml([{v:longest}], AAR_TARGETS.evacPoint, 'יעד'):'', verdict)); }
+  { const total=aarNum(tq?.total), max=aarNum(tq?.max_minutes), over=aarNum(tq?.over_120_minutes)||0;
+    const verdict=total===null ? AAR_NOT_IN_REPORT : !total ? 'לא תועדו חסמי עורקים' : max===null ? `${total} תועדו, ללא שעת הנחה` : `<strong>${over?`▲ ${over} מתוך ${total} מעל 120 דק׳`:`✓ אף חסם עם שעת הנחה לא עבר 120 דק׳`}</strong><br>${total} חסמים · פעילים בסגירה ${aarNum(tq.active_at_close)||0}`;
+    tiles.push(aarTileHtml('tourniquet', 'חסם עורקים', 'מהנחה עד שחרור או סגירת האירוע', max, 'דק׳ הארוך ביותר', max!==null?aarScaleHtml([{v:max}], AAR_TARGETS.tourniquet, 'גבול'):'', verdict)); }
+  { const total=aarNum(pt.total), v=aarNum(pt.with_vitals);
+    const verdict=total===null||v===null ? AAR_NOT_IN_REPORT : `<strong>${v} מתוך ${total} עם מדדים</strong>${total>v?`<br>ל-${total-v} לא תועדו מדדים (כולל שחורים)`:''}<br>הזמן עד המדידה הראשונה (יעד 5 דק׳) אינו נשמר בדוח`;
+    tiles.push(aarTileHtml('vitals', 'מדדים ראשונים', 'כמה פצועים נמדדו', null, '', '', verdict)); }
+  return `<div class="aar-tiles">${tiles.join('')}</div>`;
+}
+const AAR_TRIAGE_ORDER={red:0, yellow:1, green:2, black:3, pending:4};
+const AAR_TRIAGE_WORD={red:'אדום', yellow:'צהוב', green:'ירוק', black:'שחור', pending:'ממתין'};
+const aarTriageTag=t=>`<span class="aar-tri"><i class="${AAR_TRIAGE_WORD[t]?t:'unknown'}"></i>${AAR_TRIAGE_WORD[t]||'לא ידוע'}</span>`;
+function aarTimelineHtml(rep, gh, ghEarliest){
+  const rows=(rep.patient_rows||[]).map(r=>({id:r.visual_id||'', t:r.triage, st:r.status, a:aarNum(r.minutes_from_open), b:aarNum(r.minutes_to_handover)}));
+  if(!rows.length) return '<div class="aar-panel" id="aar-timeline-panel"><h3>מה קרה לכל פצוע</h3><div>אין פצועים בדוח</div></div>';
+  const late=new Map(aarHandoverMinutes(gh).filter(x=>x.v>AAR_TARGETS.handover).map(x=>[x.id,x.v])); // its clock can start before the opening, so the number is shown with its own words
+  const times=rows.flatMap(r=>[r.a,r.b]).filter(v=>v!==null);
+  const lo=Math.min(0,...times), hi=Math.max(30, aarNum(rep.incident?.duration_minutes)||0, ...times);
+  const step=[5,10,15,30,60,120,240,480,1440].find(x=>(hi-lo)/x<=8)||2880;
+  const from=Math.floor(lo/step)*step, to=Math.ceil(hi/step)*step, pc=v=>(v-from)/(to-from)*82; // the last 18% is for the text at the end of a line
+  const ticks=[]; for(let v=from; v<=to; v+=step) ticks.push(v);
+  rows.sort((x,y)=>(AAR_TRIAGE_ORDER[x.t]??5)-(AAR_TRIAGE_ORDER[y.t]??5)||(y.b??-1)-(x.b??-1));
+  const body=rows.map(r=>{
+    const end=r.b??r.a, bar=r.a!==null&&r.b!==null&&r.b>r.a;
+    const text=r.b!==null?`${r.b}${late.has(r.id)?` · <strong>▲ ${late.get(r.id)}<small> ${ghEarliest?'מתחילת האירוע':'מהפציעה'}</small></strong>`:''}`:`${escAttr(AAR_STATUS_LABELS[r.st]||r.st||'לא ידוע')}${r.st==='handed_over'?' · ללא שעת מסירה':''}`;
+    return `<div class="aar-tl-row"><div class="aar-tl-lab"><bdi>${escAttr(r.id)}</bdi>${aarTriageTag(r.t)}</div><div class="aar-tl-lane">${bar?`<u style="left:${pc(r.a)}%;width:${pc(r.b)-pc(r.a)}%"></u>`:''}${r.a!==null?`<i class="reg" style="left:${pc(r.a)}%"></i>`:''}${r.b!==null?`<i class="ho" style="left:${pc(r.b)}%"></i>`:''}<span dir="rtl" style="left:calc(${end===null?0:pc(end)}% + 12px)">${text}</span></div></div>`;
+  }).join('');
+  return `<div class="aar-panel" id="aar-timeline-panel"><div class="aar-panel-h"><h3>מה קרה לכל פצוע · דקות מפתיחת האירוע</h3><div class="aar-legend"><span><i class="reg"></i>רישום</span><span><i class="ho"></i>מסירה</span></div></div>
+    <div class="aar-tl"><div class="aar-tl-grid">${ticks.map(v=>`<i style="left:${pc(v)}%"></i>`).join('')}</div><div class="aar-tl-row aar-tl-axis"><div class="aar-tl-lab"></div><div class="aar-tl-lane">${ticks.map(v=>`<em style="left:${pc(v)}%">${v}</em>`).join('')}</div></div>${body}</div></div>`;
+}
+function aarDiscussionPoints(rep, gh){
+  const out=[], ep=rep.evac_point||{}, tq=rep.tourniquets||{}, pt=rep.patients||{}, n=v=>aarNum(v)||0;
+  const handed=n(gh?.handed_over_within_60)+n(gh?.handed_over_after_60);
+  if(n(tq.over_120_minutes)) out.push(`<strong>${n(tq.over_120_minutes)} חסמי עורקים מעל 120 דק׳.</strong> מה מנע פינוי או החלטה מוקדמת יותר?`);
+  if(n(gh?.not_handed_over_past_60)) out.push(`<strong>${n(gh.not_handed_over_past_60)} לא נמסרו ועברו 60 דק׳.</strong> מה עיכב אותם, והאם המסירה תועדה?`);
+  if(n(gh?.handed_over_after_60)) out.push(`<strong>${n(gh.handed_over_after_60)} מתוך ${handed} נמסרו אחרי 60 דק׳.</strong> מה עיכב: חילוץ, שליחה לנאפ״ל או רכב?`);
+  if(n(ep.over_30_minutes)) out.push(`<strong>${n(ep.over_30_minutes)} המתינו בנאפ״ל מעל 30 דק׳.</strong> האם היה איתם חובש?`);
+  if(aarNum(pt.with_vitals)!==null && n(pt.total)>n(pt.with_vitals)) out.push(`<strong>ל-${n(pt.total)-n(pt.with_vitals)} פצועים לא תועדו מדדים.</strong> לא נמדדו, או נמדדו ולא תועדו?`);
+  return out.slice(0,3);
+}
+function aarStoryHtml(rep, gh, ghEarliest){
+  const points=aarDiscussionPoints(rep, gh), pts=aarHandoverMinutes(gh);
+  let hist=`<div>${gh?'לא תועדו זמני מסירה':AAR_NOT_IN_REPORT}</div>`;
+  if(pts.length){
+    const top=Math.max(...pts.map(x=>x.v)), step=[15,30,60,120,240,480].find(x=>top/x<=10)||1440, bins=Array(Math.max(Math.ceil(top/step), Math.ceil(60/step)+1)).fill(0);
+    pts.forEach(x=>{ bins[Math.max(0, Math.ceil(x.v/step)-1)]++; });
+    const max=Math.max(...bins), line=step<=60?`<div class="aar-hist-line" style="left:${60/step/bins.length*100}%"><span dir="rtl">יעד 60</span></div>`:'';
+    hist=`<div class="aar-hist">${bins.map(b=>`<div><em>${b||''}</em><b style="height:${b/max*70}px"></b></div>`).join('')}${line}</div><div class="aar-hist-x">${bins.map((_,i)=>`<span>${i?i*step+1:0}-${(i+1)*step}</span>`).join('')}</div>`;
+    hist=`<h3>${ghEarliest?'מתחילת האירוע':'מפציעה'} עד מסירה · מספר פצועים לכל ${step} דק׳</h3>${hist}`;
+  } else hist=`<h3>זמן עד מסירה</h3>${hist}`;
+  const tri=Object.entries(rep.patients?.by_triage||{}).sort((x,y)=>(AAR_TRIAGE_ORDER[x[0]]??5)-(AAR_TRIAGE_ORDER[y[0]]??5));
+  return `<div class="aar-story" id="aar-story"><div class="aar-counts" id="aar-counts"><span><strong>${aarNum(rep.patients?.total)??'—'}</strong> פצועים</span>${tri.map(([t,v])=>`<span>${aarTriageTag(t)} <strong>${aarNum(v)??'—'}</strong></span>`).join('')}</div>${aarTilesHtml(rep, gh, ghEarliest)}${aarTimelineHtml(rep, gh, ghEarliest)}
+    <div class="aar-two"><div class="aar-panel" id="aar-points"><h3>נקודות לדיון</h3>${points.length?`<ol>${points.map(x=>`<li>${x}</li>`).join('')}</ol>`:'<div>לא נמצאו חריגות בנתונים שנשמרו בדוח. נתון חסר אינו נבדק.</div>'}</div><div class="aar-panel" id="aar-handover-hist">${hist}</div></div></div>`;
+}
+const AAR_ACTIONS_HTML=`<div class="aar-panel aar-actions"><h3>מה עושים עכשיו · למילוי בתחקיר</h3><table><thead><tr><th>לשמר</th><th>לשפר</th><th>אחראי (תפקיד)</th><th>תאריך יעד</th></tr></thead><tbody>${'<tr><td></td><td></td><td></td><td></td></tr>'.repeat(3)}</tbody></table></div>`;
 function renderIncidentReport(){
   const el=document.getElementById('incident-report-body');
   if(!el) return;
@@ -20019,6 +20158,8 @@ function renderIncidentReport(){
   el.innerHTML=`
     ${headHtml}
     ${lateHtml}
+    ${aarStoryHtml(rep, gh, ghEarliest)}
+    <h3 class="aar-details-title">פירוט</h3>
     <div class="aar-note">דוח סטטיסטי בלבד: ללא שמות וללא פרטים מזהים. פצועים מוצגים לפי מספר זמני.</div>
     <div class="aar-grid">
       <div class="aar-box"><div class="aar-k">פצועים</div><div class="aar-v">${pt.total??0}</div><div>${aarCountChips(pt.by_triage, TRIAGE_LABELS)}</div></div>
@@ -20037,7 +20178,8 @@ function renderIncidentReport(){
       <div class="aar-box"><div class="aar-k">בעיות סנכרון</div><div>${aarCountChips(rep.sync_problems)}</div></div>
       <div class="aar-box"><div class="aar-k">פצועים לפי יחידה</div><div>${aarCountChips(rep.patients_by_unit)}</div></div>
     </div>
-    <div class="aar-table-wrap"><table class="aar-table"><thead><tr><th>מספר</th><th>מיון</th><th>מצב</th><th>דקות מפתיחה</th><th>דקות עד מסירה</th><th>${ghEarliest?'מתחילת האירוע עד מסירה':'מפציעה עד מסירה'}</th><th>יעד פינוי</th><th>מד״א</th><th>חסמים</th></tr></thead><tbody>${rows||'<tr><td colspan="9">אין פצועים</td></tr>'}</tbody></table></div>`;
+    <div class="aar-table-wrap"><table class="aar-table"><thead><tr><th>מספר</th><th>מיון</th><th>מצב</th><th>דקות מפתיחה</th><th>דקות עד מסירה</th><th>${ghEarliest?'מתחילת האירוע עד מסירה':'מפציעה עד מסירה'}</th><th>יעד פינוי</th><th>מד״א</th><th>חסמים</th></tr></thead><tbody>${rows||'<tr><td colspan="9">אין פצועים</td></tr>'}</tbody></table></div>
+    ${AAR_ACTIONS_HTML}`;
 }
 
 // ── Incident close guard (database/040_close_incident_guard.sql) ──
