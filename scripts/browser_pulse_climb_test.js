@@ -195,6 +195,21 @@ const look = (page) => page.evaluate((id) => {
       return { flags: x.deterioration.length, text, buttons, sent: pcReviews[0].freeText };
     }, ID);
     assert.equal(critical.flags, 0, 'no pulse flag: the card is from CRITICAL alone');
+    const lists = await page.evaluate((id) => {
+      const x = patients.find((q) => q.id === id);
+      goTo('dashboard'); renderDashboard();
+      return [document.querySelector(`#patient-list [data-patient-row="${id}"]`).innerText, deteriorationIndex(x).detail, patientAlertObjects([x]).find((a) => a.type === 'CRITICAL_CLINICAL_ACTION').detail];
+    }, ID);
+    assert.match(lists[0], /הידרדרות: .*CRITICAL.*100→76/, 'the row says why');
+    assert.match(lists[1], /חשד הידרדרות/, 'never "keep the current schedule"');
+    assert.match(lists[2], /CRITICAL.*100→76/, 'and so does the alert');
+    // The climb line stays on the row beside another warning.
+    const both = await page.evaluate((id) => {
+      const x = patients.find((q) => q.id === id), keep = [x.vitalsHistory, x.vitals], now = Date.now();
+      x.vitalsHistory = [[20, 104], [10, 114], [0, 122]].map(([m, pulse]) => ({ t: now - m * 60000, pulse }));
+      const html = medicPatientRowHtml(x); [x.vitalsHistory, x.vitals] = keep; return html;
+    }, ID);
+    assert.match(both, /הידרדרות:/); assert.match(both, /↑ דופק בעלייה/);
     assert.match(critical.text, /CRITICAL.*100→76/);
     assert(critical.buttons >= 2, 'with its call buttons');
     assert.match(critical.sent, /CRITICAL.*100→76/, 'the PC reads why');

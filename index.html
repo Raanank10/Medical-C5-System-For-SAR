@@ -11204,9 +11204,9 @@ function medicPatientRowHtml(p){
   const ageBand=ageBandOf(p);
   const age=ageBand==='infant'?'תינוק':ageBand==='child'?'ילד':ageBand==='elderly'?'קשיש':'';
   const color={red:'אדום',yellow:'צהוב',green:'ירוק',black:'שחור',pending:'ממתין סיווג'}[triage]||'ממתין סיווג';
-  const trend=deteriorationIndex(p);
-  const getsWorse=(p.deterioration&&p.deterioration.length) || trend.cls==='badge-red';
-  const climb=trend.label==='↑ דופק' ? trend.detail : ''; // the slow pulse climb prompt, also after "נבדק"
+  const reasons=warningReasons(p);
+  const getsWorse=reasons.length || deteriorationIndex(p).cls==='badge-red';
+  const climb=pulseClimbLine(p); // beside a warning too
   const tqUnknown=activeTourniquets(p).some(tourniquetTimeUnknown);
   const flags=[
     patientSyncRejection(p)?'⛔ לא הגיע לשרת':'',
@@ -11224,7 +11224,7 @@ function medicPatientRowHtml(p){
       <span class="mrow-top"><span class="mrow-pill ${triage}">${color}</span><bdi class="mrow-id">${p.visualId||p.id}</bdi><span>${escAttr(injuryLabel(p))}${age?` · <b>${age}</b>`:''}</span>${isPatientHandledByMe(p)?'<span class="mrow-muted mrow-mine">✓ טיפלתי</span>':''}</span>
       <span>${escAttr(place||'מיקום חסר')} · <span class="${['trapped','access_blocked'].includes(trap)?'mrow-trap':''}">${trap&&trap!=='unknown'?TRAP_LABELS[trap]:'לכידות לא תועדה'}</span> · ${patientStatusLabel(p)}</span>
       ${tq?`<span class="mrow-strip ${tq.cls}" data-row-tq>${tq.cls==='critical'?'! ':''}${tq.label}${tqUnknown?' · שעה לא ידועה':''}</span>`:''}
-      ${getsWorse?`<span class="mrow-strip critical">! הידרדרות${(p.deterioration||[]).length?`: ${escAttr(p.deterioration.join(' · '))}`:''}</span>`:''}
+      ${getsWorse?`<span class="mrow-strip critical">! הידרדרות${reasons.length?`: ${escAttr(reasons.join(' · '))}`:''}</span>`:''}
       ${flags.map(f=>`<span class="mrow-strip">${f}</span>`).join('')}
       ${lifeSaving?`<span>טופל: ${escAttr(lifeSaving)}</span>`:''}
       ${medicRowVitals(p)}
@@ -11715,6 +11715,12 @@ function medicBoardSortScore(p){
 function sortedPatientsByColorThenUrgency(list=patients){
   return [...list].sort((a,b)=>medicBoardSortScore(a)-medicBoardSortScore(b) || String(a.id).localeCompare(String(b.id)));
 }
+// Why the last check on this phone warned: CRITICAL (which can come alone) and the deterioration flags.
+function warningReasons(p){ return [p.criticalVitals?.text, ...(p.deterioration||[])].filter(Boolean); }
+function pulseClimbLine(p){ // also after "נבדק": a pulse still climbing is not "Stable"
+  const climb=C5Rules.slowPulseClimb(p); if(!climb) return '';
+  return openPulseClimb(p)?'דופק בעלייה הדרגתית: ספור שוב ובדוק דימום':`דופק בעלייה הדרגתית ${climb.from}→${climb.to} · נבדק`;
+}
 function deteriorationIndex(p){
   const h=p.vitalsHistory||[];
   // Nothing measured is not "stable" (the patient flow stores one empty history point).
@@ -11726,9 +11732,9 @@ function deteriorationIndex(p){
   // A vital that was not taken again is not a drop.
   const avpuDown=!!cur.avpu && !!prev.avpu && avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
   const bpDown=!!cur.bp_estimate && !!prev.bp_estimate && bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
-  if((p.deterioration&&p.deterioration.length) || (rrUp && avpuDown) || bpDown) return {label:'↑↑ RR / ↓ AVPU', cls:'badge-red', detail:'חשד הידרדרות · הסלמה לחוג"ד'};
-  const climb=C5Rules.slowPulseClimb(p); // also after "נבדק": a pulse still climbing is not "Stable"
-  if(climb) return {label:'↑ דופק', cls:'badge-yellow', detail:openPulseClimb(p)?'דופק בעלייה הדרגתית: ספור שוב ובדוק דימום':`דופק בעלייה הדרגתית ${climb.from}→${climb.to} · נבדק`};
+  if(warningReasons(p).length || (rrUp && avpuDown) || bpDown) return {label:'↑↑ RR / ↓ AVPU', cls:'badge-red', detail:'חשד הידרדרות · הסלמה לחוג"ד'};
+  const climb=pulseClimbLine(p);
+  if(climb) return {label:'↑ דופק', cls:'badge-yellow', detail:climb};
   return {label:'Stable', cls:'badge-green', detail:'שמור תזמון מעקב נוכחי'};
 }
 function zoneLabel(){
@@ -12990,7 +12996,7 @@ function patientAlertObjects(pts){
     const base={patientId:p.id, siteId, createdAt:p.lastModifiedAt||p.createdAt||new Date().toISOString()};
     const redOrYellow=['red','yellow'].includes(p.triage);
     if(isCriticalAlert(p)){
-      const reason=(p.deterioration&&p.deterioration.length)?p.deterioration.join(' · '):TRIAGE_LABELS[p.triage]||'שינוי קריטי';
+      const reason=warningReasons(p).join(' · ')||TRIAGE_LABELS[p.triage]||'שינוי קריטי';
       pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:reason});
     }
     // Until a vehicle takes the patient (owner, 2026-11-18): at the extraction site and at the
