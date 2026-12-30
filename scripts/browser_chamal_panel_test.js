@@ -727,8 +727,26 @@ async function checkAllIncidents(browser, viewport) {
     const strip = () => renderCommandStatusStrip('pc', patients, buildAlertObjects(patients).filter((a) => a.audience.includes('pc')));
     const has = () => seen('pc').includes('CRITICAL_CLINICAL_ACTION');
     out.pcPanel = { before: has(), html: strip(), button: strip().includes("acknowledgeAlert('in1')") };
-    acknowledgeAlert('in1'); out.pcPanel.acked = has();
-    setVitalsReadings([reading('in1', 12, {}), reading('in1', -5, { avpu: 'P' }), reading('in1', -6, { avpu: 'U' })]); out.pcPanel.worse = has();
+acknowledgeAlert('in1'); out.pcPanel.acked = has();
+    // Phone A's clock is 5 min ahead; phone B's worse reading comes after the tap, stamped before A's.
+    const A = [reading('in1', 12, {}), reading('in1', -5, { avpu: 'P' })];
+    setVitalsReadings([...A, { ...reading('in1', -1, { avpu: 'U' }), device_id: 'dev-b' }]); out.pcPanel.worse = has();
+    // Measured before the tap on an offline phone, received after it: never seen here, so it alerts.
+    const okThen = () => { fresh(); setVitalsReadings([reading('in1', 12, {})]); };
+    const lateRow = { ...reading('in1', 2, { avpu: 'U', rr: 0 }), device_id: 'dev-b' };
+    okThen(); acknowledgeAlert('in1'); setVitalsReadings([reading('in1', 12, {}), lateRow]); out.pcPanel.late = has();
+    // The same acknowledgment from another phone covers what was measured before it.
+    patients[0].alertAckFromServer = true; out.pcPanel.otherPhone = has();
+    // The PC's own open alert names the synced deterioration too.
+    okThen(); patients[0].alert = true; setVitalsReadings([reading('in1', 12, {}), lateRow]);
+    out.pcPanel.both = buildAlertObjects(patients).find((a) => a.type === 'CRITICAL_CLINICAL_ACTION').detail;
+    // Re-measured on this phone with no connection: the older reading no longer alerts.
+    fresh(); setVitalsReadings([reading('in1', 12, {}), lateRow]); out.pcPanel.beforeOwn = has();
+    const own = reading('in1', 0, {}).payload_json;
+const vitalsEvent = (v) => saveLocalEvent({ type: 'VITALS_RECORDED', patient_id: 'in1', payload_json: v, detail: '' });
+    vitalsEvent({ ...own, avpu: 'U' }); state.localEvents[state.localEvents.length - 1].local_timestamp = ago(30);
+    vitalsEvent(own); keepOwnVitalsReading(patients[0], own); out.pcPanel.afterOwn = has();
+    fresh(); setVitalsReadings([reading('in1', 12, {}), lateRow]);
     failing.add('VITALS_RECORDED'); await pullRemoteVitals('inc-a'); out.pcPanel.issue = strip().includes('data-vitals-read-issue'); failing.clear();
     await pullRemoteVitals('inc-a'); out.pcPanel.issueGone = !strip().includes('data-vitals-read-issue');
     currentUser = keepUser; fresh();
@@ -804,6 +822,9 @@ async function checkAllIncidents(browser, viewport) {
   assert(r.keeps.pc && !r.keeps.medic && !r.keeps.cc, `${tag}: only the PC (and chamal) keep synced readings: ${j(r.keeps)}`);
   assert(r.pcPanel.before && r.pcPanel.button && r.pcPanel.html.includes('הידרדרות'), `${tag}: the PC strip shows the synced clinical alert with "בטיפול": ${r.pcPanel.html}`);
   assert(r.pcPanel.acked === false && r.pcPanel.worse, `${tag}: "בטיפול" closes it even with a fast clock, a later worse reading reopens it: ${j({ ...r.pcPanel, html: '' })}`);
+  assert(r.pcPanel.late && !r.pcPanel.otherPhone, `${tag}: a reading received after "בטיפול" alerts even when measured before it: ${j({ ...r.pcPanel, html: '' })}`);
+  assert(r.pcPanel.both.includes('נמדד'), `${tag}: the PC's own alert names the synced deterioration: ${r.pcPanel.both}`);
+  assert(r.pcPanel.beforeOwn && !r.pcPanel.afterOwn, `${tag}: the PC's own newer reading replaces the older alert`);
   assert(r.pcPanel.issue && r.pcPanel.issueGone, `${tag}: the PC strip says when vitals were not read`);
   assert(r.insideIssue.includes('לא התקבלו') && r.insideIssueGone === '', `${tag}: inside an incident unread vitals are said: ${r.insideIssue}`);
   assert(!r.ackBtn.chamal && r.ackBtn.others, `${tag}: no "בטיפול" for the chamal on an awareness alert, other roles keep it: ${j(r.ackBtn)}`);

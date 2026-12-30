@@ -12881,11 +12881,22 @@ function pushAlert(list, alert){
 // Patient-level alerts only, from the patient fields alone, so the CC all-incidents view can run
 // the same checks on another incident's server rows (ccOverviewAlertGroups).
 function outOfFieldCare(p){ return p.patientStatus==='deceased' || LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus); }
-// "בטיפול" covers what was measured before it, and the readings on screen when it was pressed here: a
-// measuring phone whose clock runs ahead must not leave the alert standing after the tap.
-function alertAckCovers(p, at){
+// The clinical alert from vitals taken on any phone: the phone that took them raises its own alert only
+// for itself, so the חמ״ל רפואי (owner 2026-12-29) and the PC (owner 2026-12-30) check the readings they
+// pulled (setVitalsReadings). "בטיפול" pressed on this phone covers only the readings it held then: one
+// measured earlier but received later was never seen here, so it still alerts. An acknowledgment from
+// another phone does not say what was seen there, so it covers what was measured before it.
+function syncedClinicalAlert(p){
+  if(!p.vitalsReadings || outOfFieldCare(p)) return null;
   const ack=Date.parse(p.alertAcknowledgedAt||'');
-  return Number.isFinite(ack) && (ack>=at || (p.alertAckReadingAt||0)>=at);
+  const seen=!p.alertAckFromServer && p.alertAckSeen && p.alertAckSeen.ackAt===ack ? p.alertAckSeen.keys : null;
+  // A reading held at the tap cannot be later than the tap: its phone's clock runs ahead, and it must
+  // not hide a worse reading that came after it.
+  const list=(seen ? p.vitalsReadings.map(r=>seen.includes(r.key)?{...r, at:Math.min(r.at, ack)}:r) : [...p.vitalsReadings]).sort((a,b)=>a.at-b.at);
+  const d=C5Rules.deteriorationFromReadings(list, p);
+  const last=list[list.length-1];
+  if(!d || (seen ? seen.includes(last.key) : ack>=d.at)) return null;
+  return {at:d.at, ownDevice:last.dev===getDeviceId(), text:[...d.flags,...(d.suggestsRed?['המדדים מתאימים לאדום']:[]),`נמדד ${timeAgoLabel(d.at)}`].join(' · ')};
 }
 function patientAlertObjects(pts){
   const alerts=[];
@@ -12893,15 +12904,12 @@ function patientAlertObjects(pts){
     const siteId=p.siteId||'SITE_A';
     const base={patientId:p.id, siteId, createdAt:p.lastModifiedAt||p.createdAt||new Date().toISOString()};
     const redOrYellow=['red','yellow'].includes(p.triage);
+    const synced=syncedClinicalAlert(p);
     if(isCriticalAlert(p)){
       const reason=(p.deterioration&&p.deterioration.length)?p.deterioration.join(' · '):TRIAGE_LABELS[p.triage]||'שינוי קריטי';
-      pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:reason});
-    }else if(p.vitalsReadings && !outOfFieldCare(p)){
-      // The phone that took the vitals raises the alert above only for itself. The חמ״ל רפואי (owner
-      // 2026-12-29) and the PC (owner 2026-12-30) run their own checks on the readings they pulled (setVitalsReadings). "בטיפול" covers
-      // only what was measured before it: a later worse reading is listed again.
-      const d=C5Rules.deteriorationFromReadings(p.vitalsReadings, p);
-      if(d && !alertAckCovers(p, d.at)) pushAlert(alerts,{...base,createdAt:new Date(d.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:[...d.flags,...(d.suggestsRed?['המדדים מתאימים לאדום']:[]),`נמדד ${timeAgoLabel(d.at)}`].join(' · ')});
+      pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:synced && !synced.ownDevice ? `${reason} · ${synced.text}` : reason});
+    }else if(synced){
+      pushAlert(alerts,{...base,createdAt:new Date(synced.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:synced.text});
     }
     // Until a vehicle takes the patient (owner, 2026-11-18): at the extraction site and at the
     // evacuation point the red patient is still the platoon's to evacuate; after it, no alert.
@@ -16722,6 +16730,7 @@ async function saveModalVitals(){
   // all — vitals recorded through this modal never synced. VITALS_RECORDED is the server's
   // actual recognized type (client-only VITALS_UPDATED above is kept for the in-app timeline).
   saveLocalEvent({type:'VITALS_RECORDED', detail, warn:flags.length>0, patient_id:p.id, payload_json:{...next, siteId:p.siteId}});
+  keepOwnVitalsReading(p, next);
   const treatmentText=modalTreatmentText();
   queueModalTreatmentEvents(p, treatmentText, medicName);
   if(modalTreatmentNeeded===false){
@@ -16797,7 +16806,7 @@ function acknowledgeAlert(id){
   const p=patients.find(x=>x.id===id); if(!p) return;
   p.alertAcknowledgedAt=new Date().toISOString();
   p.alertAcknowledgedBy=getDeviceId();
-  p.alertAckReadingAt=Math.max(0, ...(p.vitalsReadings||[]).map(r=>r.at));
+  p.alertAckSeen=p.vitalsReadings ? {ackAt:Date.parse(p.alertAcknowledgedAt), keys:p.vitalsReadings.map(r=>r.key)} : null;
   p.alertAcknowledgedByName=null; // this device: shown as "את/ה"
   p.alertAckFromServer=false;
   p.lastTouchedBy=getDeviceId();
@@ -21785,13 +21794,23 @@ async function pullRemoteVitals(incidentId){
   setVitalsReadings(r.data);
   applyRemoteVitals(r.data);
 }
+function vitalsReading(dev, time, vitals){
+  const at=Date.parse(time);
+  return {at, dev, key:`${dev}|${at}`, vitals:sanitizeRemoteVitals(vitals)};
+}
+// Measured here: while offline, the synced-vitals alert must not keep showing the reading before it.
+// Dated by its own event, so it is the same reading when it comes back from the server.
+function keepOwnVitalsReading(p, vitals){
+  const e=[...(state.localEvents||[])].reverse().find(x=>x.type==='VITALS_RECORDED' && x.patient_id===p.id);
+  if(p.vitalsReadings && e?.local_timestamp) p.vitalsReadings=[vitalsReading(getDeviceId(), e.local_timestamp, vitals), ...p.vitalsReadings].slice(0,20);
+}
 // Every phone's vitals readings of one incident, newest 20 per casualty: patient_id -> [{at, vitals}].
 function vitalsReadingsByPatient(rows){
   const out={};
   [...rows].filter(r=>r && r.patient_id && Number.isFinite(Date.parse(r.local_timestamp)))
     .sort((a,b)=>Date.parse(b.local_timestamp)-Date.parse(a.local_timestamp)).forEach(row=>{
       const list=out[row.patient_id]||(out[row.patient_id]=[]);
-      if(list.length<20) list.push({at:Date.parse(row.local_timestamp), vitals:sanitizeRemoteVitals(row.payload_json||row)});
+      if(list.length<20) list.push(vitalsReading(row.device_id, row.local_timestamp, row.payload_json||row));
     });
   return out;
 }
