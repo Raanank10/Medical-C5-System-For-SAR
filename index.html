@@ -1125,7 +1125,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99125</div>
+      <div class="demo-kicker">Demo V2.99127</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1223,7 +1223,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99125</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99127</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1233,7 +1233,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99125</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99127</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -4130,7 +4130,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.125';
+const APP_VERSION = '2.99.127';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -9745,7 +9745,7 @@ function openCommandBlockedEvents(role){
   setTimeout(()=>document.getElementById('cmd-panel-quarantine')?.scrollIntoView({block:'start'}), 50);
 }
 // Triage totals of a command strip. Casualties not yet sorted have their own cell, so the colours
-// always add up to every casualty (before V2.99.125 they were silently missing); trapped is a
+// always add up to every casualty (before V2.99.127 they were silently missing); trapped is a
 // separate count, across colours. null: nothing received yet, shown as "—", never as 0.
 function commandTriageStripHtml(pts){
   const c={...emptyTriageCounts(), trapped:0};
@@ -9886,7 +9886,7 @@ function chamalDevicesHtml(pts){
   const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name"${d.id==='UNKNOWN'?' style="font-family:inherit;letter-spacing:0"':''}>${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} ממתינים לשליחה</div></div><div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div></div>`).join('');
   return roleSection(`מכשירים · ${silent} שקטים מתוך ${rows.length}`, list);
 }
-// ── חמ״ל רפואי all-incidents view (V2.99.125) ──
+// ── חמ״ל רפואי all-incidents view (V2.99.127) ──
 // Signed in, the control room starts with no incident open and sees every open incident, like the
 // CC: the strip has the totals and one alert line per incident (the alerts routed to chamal, the
 // same checks as inside an incident), then one card per incident. Server rows only and read only.
@@ -16953,7 +16953,7 @@ function canSeeCommandSite(siteId){
 }
 function defaultCommandSite(){ return commandRole==='pc' ? pcPlatoonSite() : 'ALL'; }
 function ensureCommandSiteVisible(){ if(!canSeeCommandSite(cmdActiveSite)) cmdActiveSite=defaultCommandSite(); }
-// The role buttons follow commandRole however the screen was opened (V2.99.125: opened from the
+// The role buttons follow commandRole however the screen was opened (V2.99.127: opened from the
 // חמ״ל רפואי or CC panel, the חוג"ד button stayed marked).
 function syncCommandRoleSlicer(){
   document.querySelectorAll('#command-role-slicer [data-command-role]').forEach(b=>b.classList.toggle('active', b.dataset.commandRole===commandRole));
@@ -19618,7 +19618,7 @@ async function enterIncidentContextAfterLogin(){
   if(currentUser.role==='cc'){ enterCcAllIncidentsView(); return; }
   // RCC and RPC too (owner, 2026-11-19): their incidents table first. Offline with an incident from
   // before the reload, they keep working in it, as every field role does (offline-first).
-  // The חמ״ל רפואי too (V2.99.125), under the same offline rule.
+  // The חמ״ל רפואי too (V2.99.127), under the same offline rule.
   if(['rcc','rpc','chamal'].includes(currentUser.role)){
     if(stored && !listed){ await activateIncident(stored); return; }
     enterAllIncidentsView(currentUser.role); return;
