@@ -1,5 +1,5 @@
 -- 114: the stored after-action report says how long casualties waited at the נאפ״ל (WP-32 step 2,
--- docs/GAP_CLOSURE_PLAN.md). NOT APPLIED LIVE: waits for the owner's approval.
+-- docs/GAP_CLOSURE_PLAN.md). Approved by the owner, applied live 2026-12-27.
 --
 -- Why. The report counts who was still at the evacuation point at the close (rescue part, 085) but
 -- not how long anyone waited there, so a drill cannot show whether the 30-minute rule held.

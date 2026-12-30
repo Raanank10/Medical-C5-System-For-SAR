@@ -65,7 +65,9 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   if (request.mode === 'navigate') {
-    event.respondWith(pageNetworkFirst(request));
+    // Only the app itself. handover.html (the receiving crew's page) lives in the same folder: it must
+    // never be stored as the app's page, and offline it must not open the app instead.
+    if (/(\/|\/index\.html)$/.test(new URL(request.url).pathname)) event.respondWith(pageNetworkFirst(request));
     return;
   }
   if (request.url === SUPABASE_JS) {
