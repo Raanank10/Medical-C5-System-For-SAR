@@ -300,6 +300,20 @@ const look = (page) => page.evaluate((id) => {
     await setup(page, [[10, 100]], { triage: 'yellow' });
     await count(page, 76);
     assert.equal((await offer()).card, null, 'the red card is for red casualties only');
+    // A weak radial pulse on a yellow one, everything else normal or nothing else known: suggest red (owner 2026-12-30).
+    for (const rr of [16, null]) {
+      await setup(page, [[10, 100]], { triage: 'yellow' });
+      const raise = await page.evaluate(async ([id, rate]) => {
+        const x = patients.find((q) => q.id === id);
+        x.vitals.rr = rate; if (rate == null) delete x.vitalsObserved.rr;
+        openQuickVitals(id); counts.mpulse15 = 24; markCounted('mpulse15');
+        document.querySelector('#modal-bp-grid .bp-btn[data-bp="radial_weak"]').click();
+        modalTreatmentNeeded = false; await saveModalVitals(); openPatient(id);
+        return [x.triage, x.priorityRecommendation?.suggested, x.priorityRecommendation?.direction, document.querySelector('[data-priority-card]')?.dataset.priorityCard,
+          document.querySelector('[data-vital="bp_estimate"] .vital-value').style.color];
+      }, [ID, rr]);
+      assert.deepEqual(raise, ['yellow', 'red', 'worse', 'worse', 'var(--red)'], `breathing ${rr}`);
+    }
     // A weak radial pulse on a red casualty: no lower priority on the first check, the second, or one that
     // skips the palpation; a strong one brings the suggestion back (owner 2026-12-30).
     await feel(null, 'radial_weak');

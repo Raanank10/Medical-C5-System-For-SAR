@@ -292,7 +292,8 @@ async function pullReviews(page) {
 }
 const reviews = (page) => page.evaluate(() => pcReviews.map((r) => ({ id: r.id, serverId: r.serverId || null, status: r.status, urgency: r.urgency, outcome: r.outcome, snoozedUntil: r.snoozedUntil, linked: r.linkedPatientIds, by: r.requestedByName })));
 const rows = (pid) => SERVER.medical_resource_requests.filter((r) => r.request_kind === 'pc_review' && (!pid || r.linked_patient_ids.includes(pid)));
-const VIT = { yellow: { rr: 18, pulse: 96, spo2: 96, avpu: 'A', bp_estimate: 'radial_weak' }, red: { rr: 20, pulse: 110, spo2: 92, avpu: 'A', bp_estimate: 'radial' } };
+// Yellow: the pulse was not felt yet (a weak radial pulse is red since 2026-12-30, a strong one green).
+const VIT = { yellow: { rr: 18, pulse: 96, spo2: 96, avpu: 'A', bp_estimate: null }, red: { rr: 20, pulse: 110, spo2: 92, avpu: 'A', bp_estimate: 'radial' } };
 // A casualty this phone registered (local) and the server row the 094 creation check looks for.
 async function addPatient(page, id, visualId, triage, local = true) {
   if (!SERVER.patients.some((p) => p.id === id)) SERVER.patients.push({ id, incident_id: INC1, visual_id: visualId, current_triage: triage, current_status: 'identified' });

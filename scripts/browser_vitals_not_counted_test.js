@@ -196,6 +196,15 @@ async function patientFlows(browser) {
   });
   assert(JSON.stringify(rapid) === JSON.stringify(['רדיאלי חזק|radial_strong|1|true', 'רדיאלי חלש|radial_weak|1|true', 'קרוטיד בלבד|carotid_weak|1|true', 'לא נמוש|absent|1|true']), `rapid form pulse buttons (got ${JSON.stringify(rapid)})`);
 
+  // ... and it suggests red, like the sweep (owner 2026-12-30); a strong one with the same answers green.
+  const suggested = await page.evaluate(() => ['radial_weak', 'radial_strong'].map((bp) => {
+    startNewPatient('quick'); goTo('step4');
+    selectRapidBreathing(null, true); selectRapidAvpu(null, 'A'); selectRapidBp(null, bp); flowVitals.rr = 18; // the rate is counted after the taps
+    state.triage = null; showMstartSuggestion();
+    return [document.getElementById('triage-suggestion-text').innerText.slice(0, 5).trim(), state.triage];
+  }));
+  assert(suggested[0][1] === 'red' && suggested[0][0].startsWith('אדום') && suggested[1][1] === 'green', `weak radial suggests red in the rapid form (got ${JSON.stringify(suggested)})`);
+
   const full = await page.evaluate(() => {
     startNewPatient('extended');
     selectFlowMode(document.querySelector('#flow-mode-grid .tap-btn') || document.createElement('button'), 'extended');
