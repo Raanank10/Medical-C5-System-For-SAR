@@ -470,6 +470,7 @@ IF RR < 10                 → RED   (was "< 8" here; the code has used 10. The 
                                      phone's evacuation order follow 10 since 2026-12-11; the
                                      rescue board with database/104, WP-48)
 IF BP = None               → RED
+IF radial pulse is weak    → RED   (owner 2026-12-30; also a carotid pulse only)
 IF AVPU = Unresponsive     → RED
 IF AVPU = Pain             → YELLOW
 ELSE                       → GREEN

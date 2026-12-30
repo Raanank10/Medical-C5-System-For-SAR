@@ -244,10 +244,19 @@ async function checkFile(browser, file) {
       tourniquets: tqMin == null ? [] : [{ limb: 'leg', status: 'applied', appliedAt: now - tqMin * 60000 }] });
     const list = [mk('dead-tq', 'black', 'deceased', 110), mk('dead-red', 'red', 'deceased', null), mk('pending', 'pending', 'identified', null),
       mk('green', 'green', 'identified', null), mk('tq', 'yellow', 'identified', 30)];
-    return { order: sortedPatientsByEvacPriority(list).map((p) => p.id), deadPriority: rescuePriorityOf(list[0]), deadRedPriority: rescuePriorityOf(list[1]) };
+    // Every red before a stabilized yellow (owner 2026-12-30), also in the PC/CC priority list, which left a plain red out.
+    const vit = (p, vitals) => ({ ...p, visualId: p.id, location: 'חצר', trapStatus: 'not_trapped', vitals: { rr: 16, avpu: 'A', bp_estimate: 'radial_weak', ...vitals } });
+    const reds = [vit(mk('yellow-obs', 'yellow', 'observing', null)), vit(mk('yellow-stab', 'yellow', 'stabilizing', null)), vit(mk('red-plain', 'red', 'stabilizing', null)),
+      vit(mk('red-breathing', 'red', 'identified', null), { rr: 36 }), vit(mk('yellow-tq', 'yellow', 'stabilizing', 30))];
+    const box = document.createElement('div'); box.innerHTML = companyEvacuationPriorityRows(reds);
+    return { reds: sortedPatientsByEvacPriority(reds).map((p) => p.id), listed: (box.textContent.match(/עדיפות \d — [^·]+· [a-z-]+/g) || []),
+      order: sortedPatientsByEvacPriority(list).map((p) => p.id), deadPriority: rescuePriorityOf(list[0]), deadRedPriority: rescuePriorityOf(list[1]) };
   });
   assert(JSON.stringify(evacOrder.order.slice(0, 3)) === JSON.stringify(['tq', 'green', 'pending']) && evacOrder.order.slice(3).every((id) => id.startsWith('dead')),
     `${rel}: deceased patients must be last in the medical evacuation order, even with a tourniquet (got ${JSON.stringify(evacOrder.order)})`);
+  assert(evacOrder.reds.join() === 'yellow-tq,red-breathing,red-plain,yellow-obs,yellow-stab', `${rel}: every red before a stabilized yellow (got ${evacOrder.reds})`);
+  assert(evacOrder.listed.join('|') === 'עדיפות 1 — חסם פעיל · yellow-tq|עדיפות 2 — אדום הכרה / נשימה · red-breathing|עדיפות 3 — אדום · red-plain|עדיפות 4 — צהוב מיוצב · yellow-obs|עדיפות 4 — צהוב מיוצב · yellow-stab',
+    `${rel}: the priority list names every step (got ${evacOrder.listed.join('|')})`);
   assert(evacOrder.deadPriority === 'not_urgent' && evacOrder.deadRedPriority === 'not_urgent', `${rel}: a deceased patient is never "urgent" for the rescue chain (got ${JSON.stringify(evacOrder)})`);
 
   // 2. RPC: the tactical board only - priority, never the colour or the tourniquet.
