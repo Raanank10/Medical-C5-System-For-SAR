@@ -331,8 +331,15 @@ async function checkFile(browser, file) {
     `${rel}: Golden Hour counts from the earliest of incident start and entered injury time (got ${JSON.stringify(golden)})`);
 
   // MIST: the injury time is said; mechanism and injuries are no longer the same text.
-  const mist = await m1.page.evaluate((pid) => mistTextForPatient(patients.find((p) => p.id === pid)), id);
-  assert(mist.includes(`שעת פציעה: ${code50.slice(0, 2)}:${code50.slice(2)}, לפני 50 דק׳`) && !mist.includes('משוערת'),
+  // The entered time is in whole minutes, so its age turns 51 when the clock's minute changes during the test.
+  const { mist, minutes } = await m1.page.evaluate((pid) => {
+    const p = patients.find((x) => x.id === pid), age = () => Math.floor((Date.now() - p.tInjury) / 60000);
+    let before, text;
+    do { before = age(); text = mistTextForPatient(p); } while (age() !== before);
+    return { mist: text, minutes: before };
+  }, id);
+  assert(minutes === 50 || minutes === 51, `${rel}: the entered time is 50 minutes ago (got ${minutes})`);
+  assert(mist.includes(`שעת פציעה: ${code50.slice(0, 2)}:${code50.slice(2)}, לפני ${minutes} דק׳`) && !mist.includes('משוערת'),
     `${rel}: MIST says the entered injury time (got "${mist}")`);
   const mech = mist.match(/מנגנון: ([^.]*)\./)?.[1]; const inj = mist.match(/פציעות: ([^.]*)\./)?.[1];
   assert(mech && inj && mech !== inj, `${rel}: MIST mechanism and injuries must not repeat one field (got "${mech}" / "${inj}")`);
