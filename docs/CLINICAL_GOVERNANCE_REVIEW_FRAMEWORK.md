@@ -93,7 +93,7 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 
 **Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
 
-## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.125)
+## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.126)
 
 Display only: none of these change triage or raise an alert.
 
