@@ -14690,7 +14690,7 @@ function clearBlackMarks(p, triage, atMs, label='הסימון השחור בוט�
   p.blackUndoneAt=Number.isFinite(atMs)?atMs:Date.now();
   p.needsFullAssessment=needsAssessmentAfterUndo(p);
 }
-// The black cleared needs_full_assessment and the server brings it back only with database/117, so a phone
+// The black cleared needs_full_assessment and the server brings it back since database/117; also offline, a phone
 // that saw the undo keeps asking until vitals are recorded, which is what clears it on the server too.
 function needsAssessmentAfterUndo(p){ return Number.isFinite(p.blackUndoneAt) && !((p.lastVitalsAt||0)>=p.blackUndoneAt); }
 // The certification request of a casualty who is alive again is closed only once the server accepted the

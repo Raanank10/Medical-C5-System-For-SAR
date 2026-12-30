@@ -1,5 +1,5 @@
 -- After a black is undone the casualty needs a full assessment again, on every phone.
--- NOT APPLIED LIVE. Waits for the owner's approval (and the drill, WP-21).
+-- Approved by the owner and applied live 2026-12-30 with apply_migration.
 --
 -- Gap (V2.99.121, docs/GAP_CLOSURE_PLAN.md): project_patient_state() (041) clears
 -- patients.needs_full_assessment when a casualty becomes black, and a winning red / yellow / green
