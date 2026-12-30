@@ -35,6 +35,10 @@
 --   2. app.build_incident_aar(): the body of 114 plus one key, timeline.
 -- Limits.
 --   - A phone clock that is slow, or fast by less than its sync delay, cannot be detected.
+--   - Registration and vitals are compared with when the server received them. The handover, release and
+--     application times are compared only with the time of the report: a fast phone's handover passes once
+--     the incident closes after it, and can lengthen or shorten a tourniquet's minutes (review 2026-12-30;
+--     no such record existed live that day).
 --   - Minutes can be negative: a casualty moved here by merge_incident() from an incident that opened
 --     earlier, or a tourniquet time entered from before the opening. True, and not clamped.
 --   - A release or cancel that reaches the server after the handover changes no tourniquet row (100), so

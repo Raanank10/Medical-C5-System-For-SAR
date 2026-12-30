@@ -36,7 +36,7 @@ Elapsed minutes between patient creation and first `VITALS_RECORDED` event.
 
 Target in demo analytics: 5 minutes.
 
-The stored closing report (`timeline`, `database/119`) uses the phones' clocks for both ends and the same 5 minutes. A registration time known only from the server, or a negative result, counts as unusable, never as in target. Black casualties without vitals are listed apart.
+The stored closing report (`timeline`, `database/119`) uses the phones' clocks for both ends and the same 5 minutes. A registration time known only from the server, or a negative result, counts as unusable, never as in target. So does a record saved together with the registration (the full assessment form stamps both when it is saved). Only a record with at least one reading counts (a number, a range button, blood pressure or AVPU). Black casualties without vitals are listed apart.
 
 Decision use: identifies patients registered but not yet clinically assessed.
 
@@ -67,11 +67,11 @@ Decision use: command-level patient flow and evacuation pressure.
 
 ### Waiting At The Evacuation Point (stored report)
 
-From the arrival at the נאפ״ל to the handover (`database/114`). Target: 30 minutes. Someone still waiting at the close counts with the wait so far. Black casualties and arrivals at an ambulance are counted apart, never timed.
+From the arrival at the נאפ״ל to the handover (`database/114`). Target: 30 minutes. Someone still waiting at the close counts with the wait so far in the over-30 count and the longest wait; the median uses finished waits only. Black casualties and arrivals at an ambulance are counted apart, never timed.
 
 ### Tourniquet Time (stored report)
 
-From the application until the release, the handover or the incident's close, whichever is first (`timeline.tourniquet_times`, `database/119`; owner 2026-12-30: the count stops at handover). Limit ("גבול", not a target): 120 minutes. Reports stored before 119 count to the close even after a handover, and the screen says so.
+From the application until the release, the handover or the incident's close, whichever is first (`timeline.tourniquet_times`, `database/119`; owner 2026-12-30: the count stops at handover). Limit ("גבול", not a target): 120 minutes. No minutes are counted when the end is unknown (died, left alone or closed with no release or handover time) or the times cannot be true; those are listed as without a usable time. Reports stored before 119 count to the close even after a handover, and the screen says so.
 
 ### Tourniquet Reassessment Due
 

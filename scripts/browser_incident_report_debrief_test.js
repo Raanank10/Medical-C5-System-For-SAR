@@ -147,6 +147,25 @@ const copy = (fn) => change(FULL, fn), timed = (fn) => change(TIMED, fn);
     has(s.all, ['חישוב הזמנים של כל פצוע נכשל', 'נקלט בשרת'], 'a failed timeline says so');
     s = await show(timed((r) => { r.incident.duration_minutes = 34000; }));
     assert(!/(^|\s)1440(\s|$)/.test(await page.evaluate(() => document.querySelector('.aar-tl-axis').innerText)), 'a drill closed days later keeps a readable time scale');
+    // 4c. Second clinical review, same day.
+    s = await show(timed((r) => { r.golden_hour = { basis: 'earliest_start_to_handover', handed_over_within_60: 1, handed_over_after_60: 0, not_handed_over_past_60: 0, median_minutes_injury_to_handover: 30, patient_rows: [{ visual_id: 'P-01', minutes_start_to_handover: 30, start_source: 'alert' }] };
+      r.patients.handed_over = 1; r.patient_rows = r.patient_rows.slice(0, 3); r.timeline.rows = r.timeline.rows.slice(0, 3); r.patient_rows[1].status = 'treating'; r.patient_rows[2].status = 'treating'; }));
+    assert(!s.tiles.handover.includes('✓') && s.tiles.handover.includes('2 לא נמסרו עד הסגירה') && s.points.includes('2 לא נמסרו עד הסגירה'), `people still open under 60 minutes are named, no tick (got ${s.tiles.handover} / ${s.points})`);
+    s = await show(timed((r) => { r.timeline.rows.forEach((x) => { if (x.first_vitals_min !== null) x.first_vitals_min = x.registered_min; }); }));
+    assert(!/[✓]|חציון/.test(s.tiles.vitals) && s.tiles.vitals.includes('10 נשמרו יחד עם הרישום: זמן המדידה לא ידוע'), `vitals saved with the registration are not "0 minutes" (got ${s.tiles.vitals})`);
+    s = await show(timed((r) => { r.patients.with_vitals = 11; }));
+    has(s.tiles.vitals, ['ל-1 לא תועדו מדדים, או שאין להם שעה שמישה'], 'vitals dropped for a wrong clock are not "not recorded"');
+    s = await show(timed((r) => { r.golden_hour.patient_rows[0].minutes_start_to_handover = 60; r.golden_hour.handed_over_within_60 = 0; r.golden_hour.handed_over_after_60 = 10; }));
+    has(s.rows.find((x) => x.startsWith('P-01')), ['▲ מעט מעל 60'], 'a rounded 60 that was over');
+    s = await show(timed((r) => { r.timeline.tourniquet_times.longest_minutes = 120.4; r.timeline.tourniquet_times.over_120_minutes = 1; }));
+    has(s.all, ['הארוך 120.4 דק׳'], 'the details box just over the limit');
+    s = await show(copy((r) => { Object.assign(r.tourniquets, { max_minutes: 120, over_120_minutes: 1 }); }));
+    has(s.tiles.tourniquet, ['מעט מעל 120'], 'an older report just over the limit');
+    s = await show(timed((r) => { [1, 2, 3].forEach((i, k) => { r.patient_rows[i].status = 'evacuating'; r.patient_rows[i].minutes_to_handover = null; Object.assign(r.timeline.rows[i], { handed_over_min: null, evac_arrived_min: [40, 75, 95][k] }); });
+      Object.assign(r.evac_point, { waiting_at_close: 3, longest_waiting_at_close_minutes: 95, over_30_minutes: 5 }); r.golden_hour.not_handed_over_past_60 = 3; }));
+    assert(await page.evaluate(() => document.querySelectorAll('[data-aar-tile="evac-point"] .aar-scale b').length) === 10, 'everyone still waiting has a dot too');
+    has(s.tiles['evac-point'], ['חציון למי שנמסרו'], 'the median covers finished waits only');
+    has(s.rows.find((x) => x.startsWith('P-02')), ['▲ לא נמסר, מעל 60'], 'an open casualty past 60 minutes is marked on its row');
     for (const width of [390, 1440]) { await page.setViewportSize({ width, height: 900 }); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}px with the times`); }
 
     // 5. The rescue chain sees no debrief page, and stored text is escaped.
