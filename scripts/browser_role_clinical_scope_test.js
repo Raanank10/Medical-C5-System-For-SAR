@@ -227,8 +227,10 @@ async function checkFile(browser, file) {
   // The mark is stored with the patients (encrypted at rest) and comes back after a reload.
   const kept = await medic.page.evaluate(async (ids) => {
     await saveDemoState();
-    handledPatientIds = {};
-    await loadStoredDemoState();
+    // As after a reload: memory is empty and the signed-in copy is read back (V2.99.126).
+    handledPatientIds = {}; patients = []; _savedWorkRead = false;
+    await readSavedWork();
+    restoreSavedWork(_savedWork); _savedWork = null;
     return ids.every((id) => isPatientHandledByMe(patients.find((p) => p.id === id)));
   }, mine);
   assert(kept, `${rel}: the medic's marks must survive a reload of the stored state`);
