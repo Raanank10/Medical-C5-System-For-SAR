@@ -140,6 +140,17 @@
     return { cls: "ok", minutes: Math.floor(age / 60000), remainingMinutes };
   }
 
+  // Did the pulse felt by hand get worse (CRITICAL, owner 2026-12-30)? With nothing felt earlier there
+  // is nothing to compare: a first weak radial pulse is not a drop. No radial pulse at all (carotid
+  // only, or none) is dangerous on a first check too.
+  const PERFUSION_RANK = { radial_strong: 0, radial: 0, radial_weak: 1, weak: 1, carotid_strong: 2, carotid: 2, carotid_weak: 3, absent: 4 };
+  function perfusionWorsened(previous, next) {
+    const to = PERFUSION_RANK[next];
+    const from = PERFUSION_RANK[previous];
+    if (to === undefined) return false;
+    return from === undefined ? to >= PERFUSION_RANK.carotid_strong : to > from;
+  }
+
   // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
   // 2026-12-28: "low" below the first, "high" above the second. "High" is also where slowPulseClimb
   // starts. MSTART never uses pulse.
@@ -1198,5 +1209,6 @@
     vitalTrend,
     slowPulseClimb,
     pulseLimits,
+    perfusionWorsened,
   };
 });

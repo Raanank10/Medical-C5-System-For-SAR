@@ -219,19 +219,30 @@ const look = (page) => page.evaluate((id) => {
     assert.deepEqual([o.triage, o.card], ['red', null]);
     await count(page, 80);
     assert.equal((await offer()).card, 'better', 'the next check with no warning clears it');
-    // Blood pressure alone: a first reading says "not measured", and two radial grades are told apart.
-    for (const [before, words] of [[null, /לא נמדד → .*רדיאלי חלש/], ['radial_strong', /רדיאלי חזק → .*רדיאלי חלש/]]) {
-      await setup(page, [[10, 100]], { triage: 'red' });
-      const text = await page.evaluate(async ([id, bp]) => {
+    // The pulse felt by hand, with the count unchanged (owner 2026-12-30): a first weak radial pulse is
+    // not a drop; no radial pulse is CRITICAL on a first check too, and a check that skipped the
+    // palpation does not hide the change from the one before it.
+    for (const [earlier, before, now, words] of [
+      [null, null, 'radial_weak', null],
+      [null, null, 'carotid_weak', /מישוש ראשון.*קרוטיד חלש/],
+      [null, null, 'absent', /מישוש ראשון.*לא נמוש/],
+      [null, 'radial_strong', 'radial_weak', /ירידה חדה.*רדיאלי חזק → .*רדיאלי חלש/],
+      ['radial_strong', null, 'radial_weak', /ירידה חדה.*רדיאלי חזק → .*רדיאלי חלש/],
+    ]) {
+      await setup(page, [[20, 100], [10, 100]], { triage: 'red' });
+      const r = await page.evaluate(async ([id, was, bp, next]) => {
         const x = patients.find((q) => q.id === id);
         x.vitals = { ...x.vitals, bp_estimate: bp };
+        x.vitalsHistory = x.vitalsHistory.map((h, k) => ({ ...h, bp_estimate: k === 0 ? was : null }));
         goTo('dashboard'); openQuickVitals(id);
         counts.mpulse15 = 25; markCounted('mpulse15');
-        modalVitals.bp_estimate = 'radial_weak'; modalTreatmentNeeded = false;
+        modalVitals.bp_estimate = next; modalTreatmentNeeded = false;
         await saveModalVitals();
-        return x.criticalVitals && x.criticalVitals.text;
-      }, [ID, before]);
-      assert.match(text, words); assert.doesNotMatch(text, /undefined|null/);
+        return { text: x.criticalVitals ? x.criticalVitals.text : null, card: !!x.redDeteriorationPrompt };
+      }, [ID, earlier, before, now]);
+      const what = JSON.stringify([earlier, before, now, r]);
+      if (!words) { assert.deepEqual(r, { text: null, card: false }, what); continue; }
+      assert.match(r.text, words, what); assert.doesNotMatch(r.text, /undefined|null/, what); assert.equal(r.card, true, what);
     }
     await setup(page, [[10, 100]], { triage: 'yellow' });
     await count(page, 76);

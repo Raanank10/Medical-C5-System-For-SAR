@@ -1011,6 +1011,14 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   for (const st of ["identified", "handed_over", "evacuated", undefined]) assert.equal(rules.blackReversalAllowed({ triage: "black", patientStatus: st }, "physician").reason, "not_black");
 }
 
+// The pulse felt by hand (owner 2026-12-30): a first weak radial pulse is not a drop.
+for (const [from, to, worse] of [
+  [null, "radial_weak", false], [undefined, "weak", false], [null, "radial_strong", false],
+  [null, "carotid_strong", true], [null, "carotid", true], [null, "carotid_weak", true], [null, "absent", true],
+  ["radial_strong", "radial_weak", true], ["radial", "weak", true], ["radial_weak", "carotid_strong", true], ["carotid_weak", "absent", true],
+  ["radial_weak", "radial_weak", false], ["absent", "radial_weak", false], ["radial_strong", null, false], ["absent", null, false],
+]) assert.equal(rules.perfusionWorsened(from, to), worse, `${from} -> ${to}`);
+
 // How a vital moved (patient screen, owner 2026-12-28).
 {
   const m = 60000;
