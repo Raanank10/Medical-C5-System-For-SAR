@@ -17,6 +17,7 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '..');
 const PIN = '135790';
 const INC1 = '11111111-aaaa-4aaa-8aaa-111111111111';
+const INC2 = '22222222-aaaa-4aaa-8aaa-222222222222';
 const RPC = '11111111-1111-4111-8111-111111111111';
 const RCC = '22222222-2222-4222-8222-222222222222';
 const PC = '33333333-3333-4333-8333-333333333333';
@@ -325,6 +326,8 @@ async function main() {
       await login(page, 'rpc@test');
       await enter(page);
       await waitForWorker(page);
+      // A "חשד לנפטר" mark removed, not acknowledged yet: a real reload must not lose the alert.
+      await page.evaluate((id) => { _rescueDeadRemoved = [{ key: 'k1', dead: `${id}:x`, at: Date.now(), where: id, incidentName: 'בדיקה', patientId: 'x', visualId: 'P001', identity: '', stage: 'dead_removed', text: 'הסימון הוסר' }]; return saveDemoState(); }, INC1);
       await setNetwork(context, false);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await unlock(page);
@@ -333,6 +336,8 @@ async function main() {
       assert(st.user === RPC && st.role === 'rpc' && st.offline, `offline, the saved profile must sign the user back in (got ${JSON.stringify(st)})`);
       assert(st.inc === INC1, `the active incident must come back offline (got ${JSON.stringify(st)})`);
       assert(st.strip.includes('לא מקוון'), `the auth strip must say the profile is the saved one (got ${st.strip})`);
+      await page.evaluate(() => checkRescueDeadRemoved());
+      assert(await page.evaluate(() => _rescueDeadRemoved.map((m) => m.key).join()) === 'k1', 'the "mark removed" alert must survive a reload');
       await page.evaluate(() => rescueUpdateBuildingStatus('rpc', 'unstable', 'SITE_A'));
       await page.evaluate(async () => { try { await syncPush(); } catch (e) {} });
       assert(!SERVER.events.length, 'nothing can reach the server while offline');
@@ -371,6 +376,92 @@ async function main() {
       await unlock(page);
       await page.waitForTimeout(1000);
       assert(await page.evaluate(() => !currentUser && document.querySelector('.screen.active')?.id === 'screen-login'), 'after sign-out, an offline reload must stay on the login screen');
+      assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
+      await context.close();
+    }
+    // 5. Signed in as a medic: casualties, site data and tourniquet alerts survive an offline reopen
+    // (V2.99.126; before it the list came back empty and the saved copy was overwritten).
+    {
+      SERVER = newServer();
+      SERVER.incidents.push({ ...SERVER.incidents[0], id: INC2, visual_id: 'INC-TEST-2' });
+      SERVER.members.push({ incident_id: INC2, profile_id: MEDIC, role_at_incident: 'medic', assigned_by: null, created_at: new Date().toISOString() });
+      NET_DOWN = false;
+      const context = await browser.newContext({ viewport: { width: 420, height: 900 } });
+      await context.exposeBinding('__fakeServer', (_source, req) => serve(req));
+      const { page, errors } = await openPhone(context, base);
+      const work = () => page.evaluate(async () => ({ mem: patients.map((p) => p.visualId), zone: siteData.currentZone, stored: JSON.parse(await secureGetItem(DEMO_STORAGE_KEY) || '{}').patients?.map((p) => p.visualId), inc: activeIncident?.id }));
+      const reopen = async (label) => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await unlock(page);
+        await waitFor(page, label, () => !!currentUser && !!activeIncident, 10000);
+        await page.waitForTimeout(300);
+      };
+      await login(page, 'medic@test');
+      await enter(page);
+      await waitForWorker(page);
+      await setNetwork(context, false);
+      await page.evaluate(() => {
+        siteData.currentZone = 'קומה 2';
+        const at = Date.now() - 44 * 60000;
+        const mk = (visualId, extra) => ({ id: newUuid(), visualId, triage: 'red', siteId: 'SITE_A', createdAt: new Date(at).toISOString(), lastVitalsAt: at, vitals: {}, vitalsHistory: [], events: [], treatments: [], ...extra });
+        patients.push(mk('P001', { hasTourniquet: true, tourniquets: [{ id: newUuid(), limb: 'left_leg', appliedAt: at, active: true }] }), mk('P002'));
+        return saveDemoState();
+      });
+      await reopen('step 5: offline reload');
+      let w = await work();
+      assert(w.mem.join() === 'P001,P002' && w.stored.join() === 'P001,P002', `the casualties must survive an offline reopen (got ${JSON.stringify(w)})`);
+      assert(w.zone === 'קומה 2', `the site data must survive too (got ${w.zone})`);
+      assert(await page.evaluate(() => nextVisualId().startsWith('P003')), 'numbering must go on after the restored casualties');
+      assert(await page.evaluate(() => C5Rules.tourniquetTimer && patients[0].tourniquets[0].active === true && Date.now() - patients[0].tourniquets[0].appliedAt >= 44 * 60000), 'the tourniquet must keep its real time');
+      // The level crossed while the app was closed alerts on open.
+      await page.evaluate(() => { patients[0].tourniquets[0].appliedAt -= 2 * 60000; return saveDemoState(); });
+      await reopen('step 5: second offline reload');
+      await waitFor(page, 'step 5: the 45-minute alert after the reopen', () => !!document.querySelector('[data-tq-action="open"]')?.offsetParent, 5000);
+      // Sent to the background after the PIN and before the sign-in came back: nothing is overwritten.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => { window.__realEnter = enterIncidentContextAfterLogin; enterIncidentContextAfterLogin = async () => {}; });
+      await unlock(page);
+      await waitFor(page, 'step 5: unlocked', () => !!_localEncKey, 5000);
+      await page.evaluate(async () => { flushLocalStateForUnload(); await saveDemoState(); });
+      w = await work();
+      assert(!w.mem.length && w.stored.join() === 'P001,P002', `a save before the incident is entered must not erase the casualties (got ${JSON.stringify(w)})`);
+      await waitFor(page, 'step 5: signed in, incident not entered', () => !!currentUser, 10000);
+      await page.evaluate(async () => { await readSavedWork(); await saveDemoState(); });
+      assert((await work()).stored.join() === 'P001,P002', 'nor a save between the sign-in and the incident');
+      await page.evaluate(() => window.__realEnter());
+      await waitFor(page, 'step 5: entered', () => !!activeIncident, 10000);
+      assert((await work()).mem.join() === 'P001,P002', 'the casualties come back when the incident is entered');
+      // Online reopen: the same, and another incident never gets them.
+      await setNetwork(context, true);
+      await reopen('step 5: online reload');
+      assert((await work()).mem.join() === 'P001,P002', 'the casualties must survive an online reopen');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => { enterIncidentContextAfterLogin = async () => {}; });
+      await unlock(page);
+      await waitFor(page, 'step 5: signed in', () => !!currentUser, 10000);
+      await page.evaluate(async (id) => { await refreshOpenIncidents(); await enterIncidentFromPicker(id); }, INC2);
+      await waitFor(page, 'step 5: second incident', () => !!activeIncident, 5000);
+      await page.evaluate(() => saveDemoState());
+      w = await work();
+      assert(w.inc === INC2 && !w.mem.length && !w.stored.length, `another incident must not show them (got ${JSON.stringify(w)})`);
+      // Another user on the same phone and incident starts empty.
+      await enter(page);
+      await page.evaluate(() => { patients.push({ id: newUuid(), visualId: 'P009', triage: 'green', siteId: 'SITE_A', vitals: {}, events: [] }); return saveDemoState(); });
+      await page.evaluate(() => signOut());
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await unlock(page);
+      await login(page, 'pc@test');
+      await enter(page);
+      assert(!(await work()).mem.length, 'another user must not get the previous user\'s casualties');
+      // An incident closed meanwhile: its casualties leave the phone.
+      await page.evaluate(() => { patients.push({ id: newUuid(), visualId: 'P010', triage: 'green', siteId: 'SITE_A', vitals: {}, events: [] }); return saveDemoState(); });
+      SERVER.incidents[0].status = 'closed';
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await unlock(page);
+      await waitFor(page, 'step 5: closed incident, picker', () => document.querySelector('.screen.active')?.id === 'screen-incident-picker', 10000);
+      await page.evaluate(() => saveDemoState());
+      w = await work();
+      assert(!w.mem.length && !w.stored.length, `a closed incident's casualties must not stay on the phone (got ${JSON.stringify(w)})`);
       assert(errors.length === 0, `page errors: ${errors.join(' | ')}`);
       await context.close();
     }
