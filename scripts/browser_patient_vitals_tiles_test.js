@@ -1,4 +1,4 @@
-// Real-browser test of the vital signs on the patient screen (owner 2026-12-28, V2.99.123):
+// Real-browser test of the vital signs on the patient screen (owner 2026-12-28, V2.99.125):
 // value + word, range bar for pulse and SpO₂, change since the current rise or fall began, an
 // overdue value never green, nothing unmeasured shown as measured, child limits, and the trend
 // graph (labels clear of the points, a check that skipped the pulse is not a pulse of 0).

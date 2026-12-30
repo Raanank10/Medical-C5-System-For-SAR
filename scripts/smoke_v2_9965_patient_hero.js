@@ -10,7 +10,7 @@ function assert(c, m) { if (!c) throw new Error(m); }
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assertVersionLabels(html, 'index.html');
 const start = html.indexOf('function openPatient(id){');
-// The hero's vitals block is its own function since V2.99.123 (it redraws itself): read it in place.
+// The hero's vitals block is its own function since V2.99.125 (it redraws itself): read it in place.
 const heroStart = html.indexOf('function patientHeroVitalsHtml(p){');
 assert(heroStart >= 0 && heroStart < start, 'hero vitals block missing');
 const fn = html.slice(start, html.indexOf('function markPatientAtCollectionPoint', start)).replace('patientHeroVitalsHtml(p)', () => html.slice(heroStart, start));
