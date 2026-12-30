@@ -93,7 +93,7 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 
 **Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
 
-## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.125)
+## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.126)
 
 None of these change triage or raise an alert. The slow pulse climb is a prompt to count again and check for bleeding.
 
@@ -102,7 +102,7 @@ None of these change triage or raise an alert. The slow pulse climb is a prompt 
 | Pulse word and color (`pulseLimits`) | Adults: low below 60, high above 100. Children under 8: low below 70, high above 140 | Clinically verified by the owner, 2026-12-28 |
 | SpO2 word and color | Low below 94, borderline 94-96 | Existing color limits; the words were approved with the screen design, 2026-12-28 |
 | Trend (`vitalTrend`) | From the start of the current rise or fall; a step back of up to pulse 4, breathing 2, SpO2 1 is counting noise | The noise steps come from how each vital is counted; not separately reviewed |
-| Slow pulse climb (`slowPulseClimb`, V2.99.126) | Two rising checks in a row, 16 or more since the climb began, within 90 minutes, to above 100 (children under 8: above 140); again only after another 16 | Clinically approved by the owner, 2026-12-28 |
+| Slow pulse climb (`slowPulseClimb`, V2.99.127) | Two rising checks in a row, 16 or more since the climb began, within 90 minutes, to above 100 (children under 8: above 140); again only after another 16 | Clinically approved by the owner, 2026-12-28 |
 
 What the slow climb rule rests on: a simulation with our own counting-error assumptions (adults only, a check every 10 minutes, one hour), not patient data. It prompted for 54-69% of casualties climbing from 104 to 122 in 20 minutes and 85-90% climbing from 100 to 130 in an hour, and for 2-15% of casualties whose pulse was steady. The child limit was not simulated. It misses real climbs, so no prompt must never be read as "not bleeding".
 
