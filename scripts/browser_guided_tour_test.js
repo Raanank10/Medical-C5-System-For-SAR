@@ -204,7 +204,7 @@ async function walkTour(page, label, opts = {}) {
           check(storedAfter === storedBefore, `${vp} signed-in PC: the real outbox, conflict log, bags and signed-in user must be unchanged\n  before ${storedBefore}\n  after  ${storedAfter}`);
           // The exit re-saves the phone's state (encrypted): it must be the real patients, never the sample ones.
           await page.waitForTimeout(500);
-          const saved = await page.evaluate(async () => { const raw = await secureGetItem(DEMO_STORAGE_KEY); return raw ? JSON.parse(raw).patients.map((p) => p.id) : null; });
+          const saved = await page.evaluate(async () => { const raw = await secureGetItem(stateStorageKey()); return raw ? JSON.parse(raw).patients.map((p) => p.id) : null; });
           check(saved && saved.includes('real-1') && !saved.some((id) => id.startsWith('tour-')), `${vp} signed-in PC: stored state after the tour must hold the real patients only (got ${JSON.stringify(saved)})`);
         }
         check(!errors.length, `${vp} signed-in PC: page errors ${errors.join(' | ')}`);

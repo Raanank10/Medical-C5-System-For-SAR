@@ -449,7 +449,7 @@ async function checkSuspectedDead(browser, rel, file, user) {
   al = await alarm();
   assert(al.n === 0 && !al.row, `${where}: a failed marks call is not a correction, no alert (got ${JSON.stringify(al)})`);
   // ... also when the app was reloaded in between (the mark is saved as shown, not only on the casualty).
-  await page.evaluate(async () => { await saveDemoState(); _rescueDeadShown = new Set(); _rescueDeadSaved = JSON.parse(await secureGetItem(DEMO_STORAGE_KEY)).rescueDead; });
+  await page.evaluate(async () => { await saveDemoState(); _rescueDeadShown = new Set(); _rescueDeadSaved = JSON.parse(await secureGetItem(stateStorageKey())).rescueDead; });
   SERVER.dead = { [INC1]: [] }; await refresh(); al = await alarm();
   assert(al.n === 1, `${where}: the correction is announced once the server answers again (got ${JSON.stringify(al)})`);
   await page.evaluate(() => dismissRccEvacBanner());
