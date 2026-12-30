@@ -359,6 +359,13 @@ assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 
   assert.equal(run([felt(0, "radial_strong"), felt(5, "radial_weak", 20)], red), null);
   assert.deepEqual(run([felt(0, "radial_strong"), felt(20, "radial_strong", 20), felt(28, "radial_weak")], red).flags, worse);
   assert.equal(run([felt(0, "radial_strong"), felt(20, "radial_strong", 20), felt(35, "radial_weak")], red), null); // felt 35 minutes ago
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(30, "radial_weak")], red).flags, worse);
+  assert.equal(run([felt(0, "radial_strong"), felt(31, "radial_weak")], red), null);
+  // Known differences from the measuring phone on a casualty already red (ALERT_OWNERSHIP_v1.3.md, owner
+  // decision open): a first synced check has nothing to compare, and only the newest check is judged.
+  assert.equal(run([felt(0, "carotid_weak")], red), null);
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "radial_strong", 10)], red), null);
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "radial_strong", 10)]).suggestsRed, true); // yellow: stays
   // Weak radial reads red (owner 2026-12-30), until a strong one is felt; one carried on from before it does not count.
   assert.equal(run([felt(0, null), felt(5, "radial_weak")]).suggestsRed, true);
   assert.equal(run([felt(0, "radial_weak"), felt(5, "radial_strong", 10)]).suggestsRed, true);
