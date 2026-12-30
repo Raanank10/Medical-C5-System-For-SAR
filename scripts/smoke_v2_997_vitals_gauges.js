@@ -34,7 +34,7 @@ for (const rel of files) {
   assert(vitalsFn.includes('{from:94,to:97,color:Y}') && vitalsFn.includes("spo2<94?['נמוך',R]:spo2<97?['גבולי',Y]"), `${rel}: SpO2 zones, colour and word must share the existing 94/97 thresholds`);
   assert(!vitalsFn.includes('bp_estimate') || vitalsFn.includes('BP_LABELS[v.bp_estimate]'), `${rel}: BP stays a categorical field-estimate label, not a fabricated numeric gauge`);
   assert(vitalsFn.includes("bpCol=bp=>"), `${rel}: BP label must be color-coded`);
-  assert(vitalsFn.includes("['absent','carotid','carotid_strong','carotid_weak','weak','radial_weak'].includes(bp)) return R"), `${rel}: BP color must reuse computeMstartTriage's lowBP category, not new thresholds`);
+  assert(vitalsFn.includes("['absent','carotid','carotid_strong','carotid_weak','weak','radial_weak'].includes(bp)) return R"), `${rel}: BP color must reuse computeMstartTriage's poorPulse category, not new thresholds`);
   assert(vitalsFn.includes("['radial','radial_strong'].includes(bp)) return G"), `${rel}: BP color must reuse computeMstartTriage's hasPerfusion category, not new thresholds`);
 
   assert(opiFn.includes('renderGaugeArc({value:opi.score'), `${rel}: PC dashboard Operational Pressure Index must use the gauge`);

@@ -205,6 +205,19 @@ async function patientFlows(browser) {
   }));
   assert(suggested[0][1] === 'red' && suggested[0][0].startsWith('אדום') && suggested[1][1] === 'green', `weak radial suggests red in the rapid form (got ${JSON.stringify(suggested)})`);
 
+  // Going back to change the pulse: the preselected colour follows, a colour the medic chose stays.
+  const back = await page.evaluate(() => {
+    const to = (bp) => { goTo('step4'); selectRapidBp(null, bp); flowVitals.rr = 18; goTo('step5'); return [state.triage, document.querySelector('#triage-grid .selected')?.className.match(/triage-(\w+)/)?.[1]].join(); };
+    startNewPatient('quick'); state.triage = null; goTo('step4'); selectRapidAvpu(null, 'A');
+    const out = [to('radial_strong'), to('radial_weak'), to('radial_weak'), to('radial_strong')];
+    document.querySelector('#triage-grid .triage-yellow').click();
+    out.push(to('radial_weak'), to('radial_strong'));
+    document.querySelector('#triage-grid .triage-green').click(); // the same as the suggestion, but chosen
+    out.push(to('radial_weak'));
+    return out;
+  });
+  assert(back.join(' ') === 'green,green red,red red,red green,green yellow,yellow yellow,yellow green,green', `the preselected colour follows the vitals (got ${back.join(' ')})`);
+
   const full = await page.evaluate(() => {
     startNewPatient('extended');
     selectFlowMode(document.querySelector('#flow-mode-grid .tap-btn') || document.createElement('button'), 'extended');

@@ -270,16 +270,15 @@ body.field-mode .patient-card{padding:16px 15px;margin-top:8px;margin-bottom:8px
 .bp-btn[data-bp="radial"].selected{border-color:var(--green);background:rgba(42,157,143,0.12);}
 .bp-btn[data-bp="carotid"].selected{border-color:var(--yellow);background:rgba(244,162,97,0.12);}
 .bp-btn[data-bp="radial_strong"].selected{border-color:var(--green);background:rgba(42,157,143,0.12);}
-.bp-btn[data-bp="radial_weak"].selected{border-color:var(--yellow);background:rgba(244,162,97,0.12);}
-.bp-btn[data-bp="carotid_strong"].selected{border-color:var(--yellow);background:rgba(244,162,97,0.12);}
+.bp-btn[data-bp="radial_weak"].selected,.bp-btn[data-bp="carotid_strong"].selected{border-color:var(--orange);background:rgba(255,107,53,0.12);}
 .bp-btn[data-bp="carotid_weak"].selected{border-color:var(--orange);background:rgba(255,107,53,0.12);}
 .bp-btn[data-bp="absent"].selected{border-color:var(--red);background:rgba(230,57,70,0.12);}
 /* Same unmistakable selected state as the tap choices (V2.99.59): solid fill, ring, check mark. */
 .bp-btn{position:relative;}
 .bp-btn.selected .bp-btn-desc,.bp-btn.selected .bp-btn-value{color:#fff !important;}
 .bp-btn[data-bp="radial"].selected,.bp-btn[data-bp="radial_strong"].selected{background:rgba(52,199,89,0.38);box-shadow:0 0 0 3px var(--green);}
-.bp-btn[data-bp="carotid"].selected,.bp-btn[data-bp="radial_weak"].selected,.bp-btn[data-bp="carotid_strong"].selected{background:rgba(255,204,0,0.32);box-shadow:0 0 0 3px var(--yellow);}
-.bp-btn[data-bp="carotid_weak"].selected{background:rgba(255,107,53,0.4);box-shadow:0 0 0 3px var(--orange);}
+.bp-btn[data-bp="carotid"].selected{background:rgba(255,204,0,0.32);box-shadow:0 0 0 3px var(--yellow);}
+.bp-btn[data-bp="radial_weak"].selected,.bp-btn[data-bp="carotid_strong"].selected,.bp-btn[data-bp="carotid_weak"].selected{background:rgba(255,107,53,0.4);box-shadow:0 0 0 3px var(--orange);}
 .bp-btn[data-bp="absent"].selected{background:rgba(230,57,70,0.5);box-shadow:0 0 0 3px var(--red);}
 .bp-btn.selected::after{content:'✓';position:absolute;top:-10px;inset-inline-start:-6px;box-shadow:0 0 0 2px var(--surface);width:22px;height:22px;border-radius:50%;background:#fff;color:#111;font-size:14px;font-weight:900;line-height:22px;text-align:center;font-family:var(--sans);}
 
@@ -1917,12 +1916,12 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
       <button class="tap-btn triage-red" onclick="selectTriage(this,'red');hideBlackSkip()">
         <div style="font-size:15px;font-weight:800;color:var(--red)">אדום</div>
         <div style="font-size:13px;color:var(--red);font-weight:700">דחוף — טיפול וחילוץ מיידי</div>
-        <div style="font-size:11px;color:var(--muted)">נשימה &gt;30 · אין דופק רדיאלי · AVPU ≠ A</div>
+        <div style="font-size:11px;color:var(--muted)">נשימה &gt;30 · דופק רדיאלי חלש או חסר · AVPU ≠ A</div>
       </button>
       <button class="tap-btn triage-yellow" onclick="selectTriage(this,'yellow');hideBlackSkip()">
         <div style="font-size:15px;font-weight:800;color:var(--yellow)">צהוב</div>
         <div style="font-size:13px;color:var(--yellow);font-weight:700">דחוף — טיפול וחילוץ</div>
-        <div style="font-size:11px;color:var(--muted)">נשימה תקינה · דופק רדיאלי נמוש · AVPU = A</div>
+        <div style="font-size:11px;color:var(--muted)">נשימה תקינה · דופק רדיאלי חזק · AVPU = A</div>
       </button>
       <button class="tap-btn triage-green" onclick="selectTriage(this,'green');hideBlackSkip()">
         <div style="font-size:15px;font-weight:800;color:var(--green)">ירוק</div>
@@ -3515,7 +3514,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     if (v.avpu === "A" && (v.bp_estimate === "radial" || v.bp_estimate === "radial_strong") && v.rr > 0 && !rrOutOfMstartBand(v.rr, patient)) {
       return { triage: "green", reason: "מדדים תקינים · AVPU A", reasons: [] };
     }
-    return { triage: "yellow", reason: "מידע חלקי / מדדים בינוניים — לא מסווג אוטומטית כירוק", reasons: [] };
+    return { triage: "yellow", reason: "מידע חלקי — לא מסווג אוטומטית כירוק", reasons: [] };
   }
 
   function suggestedSweepColor(m = {}) {
@@ -13723,7 +13722,7 @@ function markImmediateLifeSavingAction(btn, kind){
   }
   if(kind==='airway' && !state.immediate.actions[kind]) delete state.immediate.airwayRecheck; // no airway, no black (WP-48)
   if(kind==='airway') syncImmediateAirwayUi();
-  state.triage='red';
+  state.triage='red'; state.triageSuggested=null;
   saveActiveRecoveryState(activeScreenId());
 }
 function setImmediateField(btn, key, value){
@@ -15605,7 +15604,7 @@ function selectRapidWalking(btn, canWalk){
   const wasAutoFilled = !!state.rapidAutoFilled;
   state.rapidWalking=canWalk;
   if(canWalk){
-    state.triage='green';
+    state.triage='green'; state.triageSuggested=null;
     selectRapidBreathing(null, true, true);
     selectRapidAvpu(null, 'A', true);
     selectRapidBp(null, 'radial_strong', true);
@@ -16373,7 +16372,7 @@ function toggleLimb(btn, key){
 }
 
 // Step 7 — Triage
-function selectTriage(btn, val){
+function selectTriage(btn, val, suggested=false){
   document.querySelectorAll('#triage-grid .tap-btn').forEach(b=>b.classList.remove('selected'));
   btn.classList.add('selected');
   document.getElementById('btn-step5').disabled = false;
@@ -16382,6 +16381,7 @@ function selectTriage(btn, val){
     return;
   }
   state.triage = val;
+  state.triageSuggested = suggested ? val : null;
 }
 function showMstartSuggestion(){
   const suggestion=C5Rules.suggestMstartTriage({vitals:triageVitalsFromFlow(),accessibility:state.accessibility,patient:state});
@@ -16391,9 +16391,11 @@ function showMstartSuggestion(){
   const modeNote=state.flowMode === 'quick' && !reason.includes('נתיב אוויר') ? 'מדדים בינאריים — יש לקחת מדדים' : reason;
   document.getElementById('triage-suggestion-text').innerHTML=`<span style="color:${colors[triage]}">${short[triage]}</span> <span style="font-size:12px;color:var(--muted);font-weight:400">— ${modeNote}</span>`;
   document.getElementById('triage-suggestion').style.display='block';
-  const selectedTriage=state.triage || triage;
+  // Only a colour the medic chose stays; one the app preselected follows the vitals (back, change, return).
+  const chosen=state.triage && state.triage!==state.triageSuggested;
+  const selectedTriage=chosen ? state.triage : triage;
   const btn=document.querySelector(`#triage-grid .tap-btn.triage-${selectedTriage}`);
-  if(btn) selectTriage(btn, selectedTriage);
+  if(btn) selectTriage(btn, selectedTriage, !chosen);
   if(triage==='black') showBlackSkip(); else hideBlackSkip();
 }
 
@@ -17142,7 +17144,8 @@ async function saveModalVitals(){
       detail:`${improving?'שיפור במדדים — שקול עדכון קדימות':'הידרדרות במדדים — מומלץ לשקול שינוי קדימות'}: ${TRIAGE_LABELS[p.triage]||p.triage} → ${TRIAGE_LABELS[priorityRecommendation]||priorityRecommendation}`,
       warn:!improving && ['red','black'].includes(priorityRecommendation)
     });
-  }else if(p.priorityRecommendation?.direction==='better') delete p.priorityRecommendation; // no longer true
+  }else if(p.priorityRecommendation && (p.priorityRecommendation.direction==='better'
+    || C5Rules.priorityRecommendationDirection(p.triage, computeMstartTriage(effective, p))!=='worse')) delete p.priorityRecommendation; // no longer true: nothing known now supports it
   // A red casualty who gets worse stays red, so MSTART suggests nothing: the medic still gets the
   // choice to ask the PC or a paramedic to look (owner 2026-11-21).
   // CRITICAL alone too (owner 2026-12-30): 100 to 76 is a drop of 24%, under the 25 of the pulse flag.
