@@ -72,6 +72,19 @@ const ID = 'tour-r1';
       startSweepCasualtyMarker(); tap('walking', 'yes'); const c = late(12); setSweepAgeBand('child'); out.child = c.triage; setSweepAgeBand('adult'); out.adult = c.triage;
       startSweepCasualtyMarker(); tap('walking', 'yes'); const l = late(36); saveAndNextSweepCasualty(); out.lateRate = [l.triage, l.mstart.walking || null].join();
       startSweepCasualtyMarker(); tap('walking', 'yes'); const h = p(), sid = h.id; manualTriageOverride(sid, 'red'); goTo('sweep'); activeSweepPatientId = sid; renderMstartSweep(); tap('trapped', 'not_trapped'); out.byHand = h.triage;
+      // A colour set elsewhere is never lowered by an unrelated sweep answer; a new red finding still raises it.
+      const normal = () => { startSweepCasualtyMarker(); tap('walking', 'no'); tap('breathing', 'yes'); tap('perfusion', 'radial_strong'); tap('avpu', 'A'); return p(); };
+      const card = (x, colour) => { manualTriageOverride(x.id, colour); goTo('sweep'); activeSweepPatientId = x.id; renderMstartSweep(); };
+      const outside = (x, colour) => { x.triage = colour; settlePrioritySuggestion(x); };
+      const taps = { trapped: () => tap('trapped', 'not_trapped'), age: () => setSweepAgeBand('child'), walk: () => tap('walking', 'yes'), avpu: () => tap('avpu', 'A') };
+      out.elsewhere = Object.values(taps).map((t) => { const x = normal(); outside(x, 'red'); t(); const once = x.triage; tap('avpu', 'A'); return [once, x.triage].join(); });
+      out.cardThenRed = Object.values(taps).map((t) => { const x = normal(); card(x, 'yellow'); outside(x, 'red'); t(); return x.triage; });
+      out.cardThenFinding = [['breathing', 'no'], ['perfusion', 'absent'], ['avpu', 'P']].map(([k, v]) => { const x = normal(); card(x, 'green'); tap(k, v); return x.triage; });
+      { const x = normal(); outside(x, 'red'); tap('avpu', 'A'); overrideSweepColor('yellow'); tap('trapped', 'not_trapped'); out.loweredOnPurpose = x.triage; }
+      // A black from another phone, or a refused undo: no sweep answer changes it.
+      out.realBlack = Object.values(taps).map((t) => { const x = normal(); outside(x, 'black'); x.patientStatus = 'deceased'; t(); return [x.triage, x.patientStatus, x.mstart.blackPending].join(); });
+      { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); confirmSuspectedNotSalvageable(true); tap('breathing', 'yes'); out.realBlack.push([x.triage, x.patientStatus, x.mstart.blackPending].join()); }
+      { startSweepCasualtyMarker(); const x = p(); tap('walking', 'yes'); recordSweepTreatment('airway'); out.airwayAfter = x.triage; }
       return out;
     });
     assert.deepEqual(sweep, {
@@ -80,6 +93,8 @@ const ID = 'tour-r1';
       normal: 'yellow,no,A,false', black: 'true,red,false,', chosen: 'yellow',
       cancelled: ['black,red,red,stabilizing', 'black,red,red,stabilizing', 'black,red,red,stabilizing'], oldCancel: 'red,true',
       airway: 'yellow,', child: 'red', adult: 'yellow', lateRate: 'red,', byHand: 'red',
+      elsewhere: Array(4).fill('red,red'), cardThenRed: Array(4).fill('red'), cardThenFinding: Array(3).fill('red'), loweredOnPurpose: 'yellow',
+      realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'yellow',
     });
 
     // 2. The vitals sheet: a full normal check.
@@ -112,9 +127,21 @@ const ID = 'tour-r1';
         chosen: (() => { run([['walking', 'לא הולך']]); document.querySelector('#triage-grid .triage-red').click(); goTo('step4'); btn(...W); goTo('step5'); return state.triage; })(),
         overImmediate: (() => { startNewPatient('quick'); state.triage = null; state.immediate = { walking: true }; goTo('step4');
           [['walking', 'לא הולך'], ['breathing', 'נושם'], ['avpu', 'AVPU = A'], ['bp', 'רדיאלי חזק']].forEach(([g, t]) => btn(g, t)); flowVitals.rr = 18; goTo('step5'); return state.triage; })(),
+        kept: (() => { run([]); flowVitals.rr = 18; goTo('step4'); btn('avpu', 'AVPU = A'); flowVitals.rr = 18; btn(...W); return [flowVitals.rr, state.autoVitals.join('+')].join(); })(),
         apnoea: run([['breathing', 'לא נושם'], W]), rechecked: run([['avpu', 'P/U'], W, ['avpu', 'A'], W]) };
     });
-    assert.deepEqual(rapid, { walks: 'green,green,true,A', then: 'red,red,,', before: 'red,red,,P', rate: 'red,red,,', bleeding: 'red,red,,', bleedingAfter: 'red,red,,', corrected: 'yellow,yellow,false,', correctedLate: 'yellow', chosen: 'red', overImmediate: 'yellow', apnoea: 'red,red,,', rechecked: 'green,green,true,A' });
+    assert.deepEqual(rapid, { walks: 'green,green,true,A', then: 'red,red,,', before: 'red,red,,P', rate: 'red,red,,', bleeding: 'red,red,,', bleedingAfter: 'red,red,,', corrected: 'yellow,yellow,false,', correctedLate: 'yellow', chosen: 'red', overImmediate: 'yellow', kept: '18,bp_estimate', apnoea: 'red,red,,', rechecked: 'green,green,true,A' });
+
+    // The immediate screen's findings reach the rapid form of the same casualty, until answered again there.
+    const both = await page.evaluate(() => {
+      const btn = (grid, text) => [...document.querySelectorAll(`#rapid-${grid}-grid .tap-btn`)].find((x) => x.innerText.includes(text)).click();
+      const run = (im, steps) => { startNewPatient('quick'); state.triage = null; state.immediate = im; goTo('step4'); steps.forEach(([g, t]) => btn(g, t)); goTo('step5');
+        return [state.triage, state.rapidWalking, /אדום/.test(document.getElementById('triage-suggestion-text').innerText)].join(); };
+      const W = ['walking', 'הולך'];
+      return { found: [{ bleeding: true }, { breathing: false }, { conscious: false }, { actions: { airway: true } }].map((im) => run(im, [W])), trapped: run({ trapStatus: 'trapped' }, [W]),
+        answered: run({ conscious: false }, [['avpu', 'AVPU = A'], W]), stopped: run({ bleeding: true }, [['bleeding', 'לא'], W]) };
+    });
+    assert.deepEqual(both, { found: Array(4).fill('red,,true'), trapped: 'yellow,,false', answered: 'green,true,false', stopped: 'green,true,false' });
 
     // 4. The immediate screen.
     const immediate = await page.evaluate(() => {

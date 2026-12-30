@@ -12044,6 +12044,7 @@ function clearWalkingBecause(p, message){
 // key: the answer just given; p.mstartAt keeps when each one was. The newest finding wins: a tap on
 // something else never replaces what the vitals sheet or another phone found after the sweep answer.
 function syncPatientFromSweep(p, key=null){
+  const before=p.triage;
   // WP-48 (owner 2026-11-29): MSTART's black ("לא נושם אחרי פתיחת נתיב אוויר") is only a
   // suggestion until "אשר חשד" passes the 2/2; until then the casualty stays red, so nothing black
   // reaches the server or another phone on one tap. A confirmed or overridden black stays black.
@@ -12083,7 +12084,17 @@ function syncPatientFromSweep(p, key=null){
   const finding=blackDecided || !['green','yellow'].includes(suggested) ? '' : redFinding(p);
   if(finding){ p.mstart.color='red'; if(!p.sweepWarning) p.sweepWarning=`אדום לפי ממצא: ${finding}`; }
   else if(String(p.sweepWarning||'').startsWith('אדום לפי ממצא')) p.sweepWarning='';
-  p.triage=p.mstart.color; settlePrioritySuggestion(p);
+  // A colour set elsewhere since the last sweep answer (the card, an accepted suggestion, another phone) is
+  // never lowered by a sweep answer; a more urgent one still counts. The medic lowers it on purpose.
+  const rank={green:1,yellow:2,red:3};
+  if(before!==(p.mstart.sweepColor||null) && rank[before]) p.mstart.heldColor=before;
+  if(rank[p.mstart.heldColor]>(rank[p.mstart.color]||0)) p.mstart.color=p.mstart.heldColor;
+  // A confirmed black is changed only by its own undo (who may, and why), never by a sweep answer.
+  if(before==='black' || p.patientStatus==='deceased'){
+    p.mstart.color=before; p.mstart.blackPending=false;
+    p.sweepWarning='הפצוע מסומן שחור. תשובה בסריקה לא משנה את הסיווג — לשינוי בטל את הסימון.';
+  }
+  p.triage=p.mstart.sweepColor=p.mstart.color; settlePrioritySuggestion(p);
   p.alert=['red','black'].includes(p.triage);
 }
 function startSweepCasualtyMarker(){
@@ -12399,6 +12410,7 @@ function recordSweepTreatment(type, meta={}){
     event.payload={airway_opened:true,breathing_after:p.mstart?.breathing||'unknown'};
     p.mstart.airwayOpened=true;
     p.mstart.airwayPrompt='check_breathing';
+    if(p.triage==='green') syncPatientFromSweep(p, 'airway'); // green came from "walks", which this contradicts
     if(p.patientStatus!=='evacuating') p.patientStatus='stabilizing';
     reconcileSupplySource(`sweep:${p.id}:airway`, 'airwayEquipment', 1, p.id, {silentPopup:true,silentWarnings:true,suppressAutoResupply:true});
   }
@@ -15317,7 +15329,6 @@ function manualTriageOverride(id, triage, confirmed=false){
   if(triage==='black' && !confirmed){ confirmBlackTwice(()=>manualTriageOverride(id, 'black', true)); return; }
   const old=p.triage;
   p.triage=triage; settlePrioritySuggestion(p);
-  if(p.mstart) Object.assign(p.mstart, {color:triage, overrideReason:'סיווג ידני בכרטיס', blackUndone:false}); // like the sweep's own override: a later sweep tap keeps it
   p.lastModifiedAt=new Date().toISOString();
   p.unsyncedEvents=(p.unsyncedEvents||0)+1;
   if(['red','black'].includes(triage)){
@@ -15665,8 +15676,19 @@ function clearRapidAutoSelections(){
   state.autoVitals = [];
 }
 // A red finding beats "walking" here too (owner 2026-12-30), whichever was tapped first.
+// The immediate screen before it is the same casualty: its findings hold until the same thing is answered
+// here by a tap (what "walking" filled in is no answer).
+function immediateRedFinding(){
+  const im=state.immediate||{}, auto=state.autoVitals||[];
+  if(im.breathing===false && !(flowVitals.rr>0) && !(state.rapidBreathing==='yes' && !auto.includes('breathing'))) return 'לא נושם';
+  if(im.conscious===false && !(flowVitals.avpu && !auto.includes('avpu'))) return 'הכרה לא תקינה';
+  if(im.bleeding===true && state.rapidMajorBleeding!==false) return 'דימום מסיבי';
+  return Object.values(im.actions||{}).some(Boolean) ? 'בוצעה פעולה מצילת חיים' : '';
+}
 function rapidFindingAgainstWalking(){
   if(state.rapidMajorBleeding) return 'דימום מאסיבי';
+  const before=immediateRedFinding() || (state.immediate?.trapStatus==='trapped' ? 'לכוד' : '');
+  if(before) return before;
   const auto=state.autoVitals||[], v=triageVitalsFromFlow();
   ['avpu','bp_estimate'].forEach(k=>{ if(auto.includes(k)) v[k]=null; });
   const s=C5Rules.suggestMstartTriage({vitals:v, patient:state});
@@ -15677,7 +15699,7 @@ function dropRapidWalkingFill(){
   const auto=state.autoVitals||[];
   if(auto.includes('avpu')){ flowVitals.avpu=null; document.querySelectorAll('#rapid-avpu-grid .tap-btn').forEach(b=>b.classList.remove('selected')); }
   if(auto.includes('bp_estimate')){ flowVitals.bp_estimate=null; document.querySelectorAll('#rapid-bp-grid .tap-btn').forEach(b=>b.classList.remove('selected')); }
-  if(auto.includes('breathing') && flowVitals.rr==null){ state.rapidBreathing=null; document.querySelectorAll('#rapid-breathing-grid .tap-btn').forEach(b=>b.classList.remove('selected')); }
+  if(auto.includes('breathing') && flowVitals.rr==null && !flowVitals.avpu){ state.rapidBreathing=null; document.querySelectorAll('#rapid-breathing-grid .tap-btn').forEach(b=>b.classList.remove('selected')); }
   state.autoVitals=[]; state.rapidAutoFilled=false;
 }
 function cancelRapidWalking(finding){
@@ -15701,9 +15723,12 @@ function selectRapidWalking(btn, canWalk){
   if(finding) cancelRapidWalking(finding);
   else if(canWalk){
     if(!state.triage || state.triage===state.triageSuggested) state.triage=state.triageSuggested='green'; // a colour the medic chose stays
-    selectRapidBreathing(null, true, true);
-    selectRapidAvpu(null, 'A', true);
-    selectRapidBp(null, 'radial_strong', true);
+    // Only what the medic has not answered is filled in: a real answer or a counted rate stays as found.
+    const auto=[...(state.autoVitals||[])], empty=(k, v)=>v==null || auto.includes(k), counted=flowVitals.rr;
+    if(empty('breathing', flowVitals.rr ?? state.rapidBreathing)) selectRapidBreathing(null, true, true);
+    if(empty('avpu', flowVitals.avpu)) selectRapidAvpu(null, 'A', true);
+    if(empty('bp_estimate', flowVitals.bp_estimate)) selectRapidBp(null, 'radial_strong', true);
+    if(counted>0) flowVitals.rr=counted;
     state.rapidAutoFilled = true;
   } else {
     if(wasAutoFilled) clearRapidAutoSelections(); else dropRapidWalkingFill();
@@ -16489,6 +16514,7 @@ function showMstartSuggestion(){
   let suggestion=C5Rules.suggestMstartTriage({vitals:triageVitalsFromFlow(),accessibility:state.accessibility,patient:state});
   // Massive bleeding is a red suggestion (MVP spec, as on the immediate screen); one who walks with nothing red found is green.
   if(state.rapidMajorBleeding && ['green','yellow'].includes(suggestion.triage)) suggestion={triage:'red', reason:'דימום מאסיבי'};
+  else if(state.flowMode==='quick' && immediateRedFinding() && ['green','yellow'].includes(suggestion.triage)) suggestion={triage:'red', reason:immediateRedFinding()};
   else if(state.rapidWalking===true && suggestion.triage==='yellow') suggestion={triage:'green', reason:'הולך · אין ממצא אדום'};
   const {triage, reason}=suggestion;
   const colors={red:'var(--red)',yellow:'var(--yellow)',green:'var(--green)',black:'#888'};
