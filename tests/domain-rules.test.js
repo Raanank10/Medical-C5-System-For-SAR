@@ -525,6 +525,9 @@ assert.equal(rules.priorityRecommendationDirection("red", "red"), null);
 assert.equal(rules.priorityRecommendationDirection("pending", "green"), "worse");
 assert.equal(rules.priorityRecommendationDirection("red", null), null);
 assert.equal(rules.priorityRecommendationDirection("black", "red"), "worse");
+for (const [triage, bp, keeps] of [["red", "radial_weak", true], ["red", "weak", true], ["red", "radial_strong", false], ["red", null, false], ["yellow", "radial_weak", false]]) {
+  assert.equal(rules.weakPulseKeepsRed(triage, bp), keeps, `${triage} ${bp}`);
+}
 assert.equal(rules.priorityRecommendationDirection("green", "yellow"), "worse");
 // Yellow trend (WP-26 follow-up, option B).
 assert.equal(rules.nextDeteriorationStreak(0, true), 1);
