@@ -20963,9 +20963,12 @@ function remotePatientRecord(row){
     events:[{type:'REMOTE_PATIENT_DISCOVERED',time:nowT(),detail:`${row.visual_id} התקבל ממכשיר אחר (סנכרון)`}]
   };
 }
-function applyProjectedPatientState(rows){
+// read: what was unsent when the rows were asked for, and when. An answer that left the server before
+// an edit reached it, but lands after the push, must not undo that edit: the next pull has it.
+function applyProjectedPatientState(rows, read={}){
   if(!rows || !rows.length) return;
-  const pending=patientsWithPendingLocalEdits();
+  const pending=patientsWithPendingLocalEdits(read.at||null);
+  (read.pending||[]).forEach(id=>pending.add(id));
   let changed=false;
   for(const row of rows){
     if(pending.has(row.id)) continue; // local edit wins until pushed
@@ -21058,10 +21061,11 @@ async function pullProjectedPatientState(incidentId){
   if(!client) return;
   if(RESCUE_SERVER_ROLES.has(currentUser.role)) return pullRescuePatientBoard(client, incidentId);
   let result;
+  const read={at:Date.now(), pending:patientsWithPendingLocalEdits()};
   try{ result=await client.from('patients').select(PROJECTED_PATIENT_COLUMNS).eq('incident_id', incidentId); }
   catch(e){ return; } // offline/network failure — next interval retries
   if(result.error || !result.data) return;
-  applyProjectedPatientState(result.data);
+  applyProjectedPatientState(result.data, read);
   let tqResult;
   const readAt=Date.now();
   try{ tqResult=await client.from('tourniquets').select(SERVER_TOURNIQUET_COLUMNS).eq('incident_id', incidentId).eq('is_active', true); }

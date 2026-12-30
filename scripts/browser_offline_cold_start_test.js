@@ -431,6 +431,27 @@ async function main() {
         return out;
       });
       assert(refused.join() === 'red,stabilizing,yellow,true', `the server's answer must win once after a reopen (got ${refused})`);
+      // An answer read before an edit reached the server, landing after the push, must not undo it.
+      const late = await page.evaluate(async () => {
+        const p = patients[1], keep = { ...p }, real = getSupabaseClient, box = [..._outboxCache], out = [];
+        const row = { id: p.id, visual_id: p.visualId, version: 7, current_triage: 'red', current_status: 'stabilizing', needs_full_assessment: false };
+        const slow = (edit) => { getSupabaseClient = () => ({ from: (t) => ({ select: () => ({ eq: async () => { if (t !== 'patients') return { data: null, error: { message: 'x' } }; edit(); return { data: [row], error: null }; } }) }) }); };
+        const evt = (at) => ({ local_event_id: newUuid(), patient_id: p.id, type: 'PATIENT_TRIAGE_UPDATED', synced: false, incident_id: activeIncident.id, local_timestamp: new Date(at).toISOString() });
+        for (const offline of [true, false]) {
+          Object.assign(p, { triage: 'yellow', _triageSyncRef: 'yellow', patientStatus: 'handed_over', _serverVersion: 7, _recheckServer: true });
+          const e = evt(Date.now() - 3600000);
+          if (offline) _outboxCache.push(e); // made offline an hour ago, pushed while the answer is on its way
+          slow(() => { if (offline) e.synced = true; else _outboxCache.push({ ...evt(Date.now() + 5), synced: true }); });
+          await pullProjectedPatientState(activeIncident.id);
+          out.push(p.triage, p.patientStatus, p._recheckServer);
+          _outboxCache = [...box];
+        }
+        slow(() => {}); await pullProjectedPatientState(activeIncident.id); // the next pull
+        out.push(p.triage, p.patientStatus, p._recheckServer);
+        getSupabaseClient = real; _outboxCache = box; Object.assign(p, keep);
+        return out.map(String).join();
+      });
+      assert(late === 'yellow,handed_over,true,yellow,handed_over,true,red,stabilizing,undefined', `a late answer must not undo a pushed edit (got ${late})`);
       // The level crossed while the app was closed alerts on open.
       await page.evaluate(() => { patients[0].tourniquets[0].appliedAt -= 2 * 60000; return saveDemoState(); });
       await reopen('step 5: second offline reload');
