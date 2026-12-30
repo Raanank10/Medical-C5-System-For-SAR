@@ -384,9 +384,24 @@ const look = (page) => page.evaluate((id) => {
       start({ breathing: 'yes' }, { rr: 36 }, n); tap('trapped', 'trapped'); out.rate = got('rr'); tap('breathing', 'yes'); out.rateYes = got('rr');
       start({}, {}, n); tap('walking', 'yes'); tap('breathing', 'no'); out.walked = [got('avpu')[1], got('bp_estimate')[1], newestFeltPulse(x)];
       start({}, {}, n); tap('perfusion', 'radial_weak'); tap('walking', 'yes'); tap('trapped', 'trapped'); out.weakThenWalked = got('bp_estimate');
+      // A phone 10 minutes fast, then taps here: the tap wins, also after a later tap on something else.
+      start({ breathing: 'yes' }, {}, n); x.vitalsValuesAt = n - 600000; delete x.lastFelt; delete x.feltRow;
+      applyRemoteVitals([{ patient_id: id, device_id: 'FAST2', actor_role: 'medic', local_timestamp: new Date(Date.now() + 600000).toISOString(), payload_json: { pulse: 90, rr: 14, avpu: 'A' } }]);
+      tap('avpu', 'U'); tap('breathing', 'no'); tap('trapped', 'trapped'); out.fast = [...got('avpu'), ...got('rr')];
+      // No value left: the mark goes too, so "missing vitals" stays.
+      start({ breathing: 'no' }, {}, n); tap('trapped', 'trapped'); x.vitals.rr = null; tap('breathing', 'yes'); out.noRate = [vitalObserved(x, 'rr'), ...got('rr')];
+      start({}, { avpu: 'V', bp_estimate: 'radial_weak' }, n); x.lastFelt = { value: 'radial_weak', at: n }; x.vitals = { pulse: 90 };
+      tap('walking', 'yes'); tap('trapped', 'trapped'); out.implied = [got('avpu')[1], got('bp_estimate')[1], newestFeltPulse(x).value]; delete x.lastFelt;
+      // Saved by an older build: no times, and walking known only from mstartAuto.
+      start({ perfusion: 'radial_weak' }, { bp_estimate: 'radial_weak' }, n - 3600000); x.vitalsObserved.bp_estimate.src = 'mstart'; delete x.mstartAt; delete x.mstartInferred;
+      tap('trapped', 'trapped'); out.oldFelt = [got('bp_estimate')[1], lastFeltPulse(x, Date.now())];
+      start({ walking: 'yes', breathing: 'yes', perfusion: 'radial_strong', avpu: 'A' }, {}, n); x.mstartAuto = ['breathing', 'perfusion', 'avpu']; delete x.mstartAt; delete x.mstartInferred;
+      tap('trapped', 'trapped'); out.oldWalk = [got('avpu')[1], got('bp_estimate')[1]];
+      start({}, { rr: 0 }, n); tap('breathing', 'unsure'); out.unsure = got('rr'); tap('breathing', 'yes'); out.breathes = got('rr');
       return out;
     }, ID);
-    assert.deepEqual(sweep, { olderRemote: ['U', 'mstart'], emptied: ['V', 'mstart'], counted: [14, 'sheet'], stopped: [0, 'mstart'], rate: [36, 'sheet'], rateYes: [36, 'sheet'], walked: [null, null, null], weakThenWalked: ['radial_weak', 'mstart'] });
+    assert.deepEqual(sweep, { fast: ['U', 'mstart', 0, 'mstart'], noRate: [false, null, null], implied: [null, null, 'radial_weak'], oldFelt: ['mstart', null], oldWalk: [null, null], unsure: [0, 'sheet'], breathes: [null, null],
+       olderRemote: ['U', 'mstart'], emptied: ['V', 'mstart'], counted: [14, 'sheet'], stopped: [0, 'mstart'], rate: [36, 'sheet'], rateYes: [36, 'sheet'], walked: [null, null, null], weakThenWalked: ['radial_weak', 'mstart'] });
     // A phone 10 minutes fast felt a strong pulse; a weak one felt here; its next check carries the old one on.
     await setup(page, [[10, 100]], { triage: 'red' });
     const carried = await page.evaluate(async (id) => {
