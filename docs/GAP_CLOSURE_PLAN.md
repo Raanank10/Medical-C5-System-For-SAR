@@ -1052,7 +1052,7 @@ These need a decision, people or money rather than a code change in this repo. L
 - T3: Command Actions and AAR API (`API_SURFACE_v1.2.md` sec 5-7): context notes, voice memos, final AAR generate/unlock, live timeline.
 - T4: Executable migrations and the Phase 4 split (`PHASE_4_PLAN.md`).
 - T5: Leaked-password protection (D6) and a key-rotation policy (`THREAT_MODEL.md` T5/T6).
-- T6: QR handover as a scannable image, and a live click-through of `handover-consume`. Found 2026-12-28: Supabase serves a function's HTML as plain text without a custom domain, so up to V2.99.124 the crew saw raw code. V2.99.125: `handover.html` is the page, a tap confirms, and one conditional update consumes; works only after `handover-consume` is redeployed (waits for the owner).
+- T6: QR handover as a scannable image, and a live click-through of `handover-consume`. Found 2026-12-28: Supabase serves a function's HTML as plain text without a custom domain, so up to V2.99.124 the crew saw raw code. V2.99.125: `handover.html` is the page, a tap confirms, and one conditional update consumes; `handover-consume` v6 deployed 2026-12-30 (owner approved; `verify_jwt=false`; live source equals the repo file). Still open: one real link between two phones.
 - T7: In-app disclosure that device presence tracks location (`PRIVACY_AND_DATA_MINIMIZATION_REVIEW.md`).
 
 ### Backlog
