@@ -14140,6 +14140,7 @@ function dropLowerPrioritySuggestion(p){ if(p.priorityRecommendation?.direction=
 // After a colour change: a suggestion to raise stays only if it still raises the new colour. Green to
 // yellow on a casualty who is red by now would lower them.
 function settlePrioritySuggestion(p){
+  if(p.triage!=='red') delete p.redDeteriorationPrompt; // it belongs to a red casualty's last check
   dropLowerPrioritySuggestion(p);
   const rec=p.priorityRecommendation; if(!rec) return;
   if(p.triage==='black' || C5Rules.priorityRecommendationDirection(p.triage, rec.suggested)!=='worse') delete p.priorityRecommendation;
@@ -16694,7 +16695,7 @@ async function saveModalVitals(){
     const bpWorsened = (bpRank[next.bp_estimate]||0) > (bpRank[prev.bp_estimate]||0);
     if(pulseDrop >= 20 || bpWorsened){
       criticalEvent = `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
-        (bpWorsened ? `, לחץ דם ${BP_LABELS[prev.bp_estimate]?.split('—')[0]}→${BP_LABELS[next.bp_estimate]?.split('—')[0]}` : '') +
+        (bpWorsened ? `, לחץ דם ${BP_LABELS[prev.bp_estimate]||'לא נמדד'} → ${BP_LABELS[next.bp_estimate]}` : '') +
         ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
       p.criticalVitals = {text:criticalEvent, pulse:pulseDrop >= 20, bp_estimate:bpWorsened};
     }
@@ -16740,8 +16741,9 @@ async function saveModalVitals(){
   }else if(p.priorityRecommendation?.direction==='better') delete p.priorityRecommendation; // no longer true
   // A red casualty who gets worse stays red, so MSTART suggests nothing: the medic still gets the
   // choice to ask the PC or a paramedic to look (owner 2026-11-21).
-  if(flags.length && p.triage==='red' && !priorityRecommendation) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...flags]};
-  else if(!flags.length) delete p.redDeteriorationPrompt;
+  // CRITICAL alone too (owner 2026-12-30): 100 to 76 is a drop of 24%, under the 25 of the pulse flag.
+  if(warned && p.triage==='red' && !priorityRecommendation) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...(criticalEvent?[criticalEvent]:[]), ...flags]};
+  else if(!warned) delete p.redDeteriorationPrompt;
   // A yellow casualty getting worse on two re-checks in a row without a new category (option B,
   // owner 2026-11-21). The flags of both re-checks are shown, so the medic sees the trend.
   const streakChanged=p.deteriorationStreakTriage!=null && p.deteriorationStreakTriage!==p.triage;
@@ -17846,7 +17848,7 @@ function requestPcReview(pid, trigger='manual', {render=true}={}){
       toast('בקשת חוג"ד כבר פתוחה — סומנה כדחופה');
     }else toast('בקשת חוג"ד כבר פתוחה');
   }else{
-    const flags=trigger==='yellow_trend'&&p.yellowTrendPrompt?.flags?.length?p.yellowTrendPrompt.flags:(p.deterioration||[]).length?p.deterioration:(p.redDeteriorationPrompt?.flags||[]);
+    const flags=trigger==='yellow_trend'&&p.yellowTrendPrompt?.flags?.length?p.yellowTrendPrompt.flags:trigger==='red_worsening'&&p.redDeteriorationPrompt?.flags?.length?p.redDeteriorationPrompt.flags:(p.deterioration||[]).length?p.deterioration:(p.redDeteriorationPrompt?.flags||[]);
     const r={
       id:`REQ-${Date.now().toString(36).slice(-4).toUpperCase()}${uid().slice(0,3).toUpperCase()}`,
       resourceType:'pc_review', originDeviceId:getDeviceId(), requestedById:currentUser?.id||null,

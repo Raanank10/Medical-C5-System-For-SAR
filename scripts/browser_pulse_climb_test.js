@@ -188,7 +188,40 @@ const look = (page) => page.evaluate((id) => {
     await setup(page, [[10, 100]], { triage: 'red' });
     await count(page, 76);
     o = await offer();
-    assert.deepEqual([o.stored, o.badge, o.card], [null, false, null], 'CRITICAL drop: no improvement');
+    assert.deepEqual([o.stored, o.badge, o.card], [null, false, 'red-worse'], 'CRITICAL drop: the red card, no improvement');
+    const critical = await page.evaluate((id) => {
+      const x = patients.find((q) => q.id === id), text = document.querySelector('[data-priority-card="red-worse"]').innerText;
+      const buttons = document.querySelectorAll('[data-priority-card="red-worse"] button').length;
+      requestPcReview(id, 'red_worsening', { render: false });
+      return { flags: x.deterioration.length, text, buttons, sent: pcReviews[0].freeText };
+    }, ID);
+    assert.equal(critical.flags, 0, 'no pulse flag: the card is from CRITICAL alone');
+    assert.match(critical.text, /CRITICAL.*100→76/);
+    assert(critical.buttons >= 2, 'with its call buttons');
+    assert.match(critical.sent, /CRITICAL.*100→76/, 'the PC reads why');
+    // Marked yellow and back to red: the card of the old check does not return.
+    await page.evaluate((id) => { for (const c of ['yellow', 'red']) { manualTriageOverride(id, c); closeAllOpenModals(); } }, ID);
+    o = await offer();
+    assert.deepEqual([o.triage, o.card], ['red', null]);
+    await count(page, 80);
+    assert.equal((await offer()).card, 'better', 'the next check with no warning clears it');
+    // Blood pressure alone: a first reading says "not measured", and two radial grades are told apart.
+    for (const [before, words] of [[null, /לא נמדד → .*רדיאלי חלש/], ['radial_strong', /רדיאלי חזק → .*רדיאלי חלש/]]) {
+      await setup(page, [[10, 100]], { triage: 'red' });
+      const text = await page.evaluate(async ([id, bp]) => {
+        const x = patients.find((q) => q.id === id);
+        x.vitals = { ...x.vitals, bp_estimate: bp };
+        goTo('dashboard'); openQuickVitals(id);
+        counts.mpulse15 = 25; markCounted('mpulse15');
+        modalVitals.bp_estimate = 'radial_weak'; modalTreatmentNeeded = false;
+        await saveModalVitals();
+        return x.criticalVitals && x.criticalVitals.text;
+      }, [ID, before]);
+      assert.match(text, words); assert.doesNotMatch(text, /undefined|null/);
+    }
+    await setup(page, [[10, 100]], { triage: 'yellow' });
+    await count(page, 76);
+    assert.equal((await offer()).card, null, 'the red card is for red casualties only');
     // Offered, then the colour changed by hand and back again: the old suggestion does not return.
     await setup(page, [[20, 88], [10, 92]], { triage: 'red' });
     await count(page, 92);

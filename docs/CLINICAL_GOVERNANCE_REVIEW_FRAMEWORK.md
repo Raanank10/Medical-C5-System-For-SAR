@@ -106,9 +106,9 @@ None of these change triage or raise an alert. The slow pulse climb is a prompt 
 
 What the slow climb rule rests on: a simulation with our own counting-error assumptions (adults only, a check every 10 minutes, one hour), not patient data. It prompted for 54-69% of casualties climbing from 104 to 122 in 20 minutes and 85-90% climbing from 100 to 130 in an hour, and for 2-15% of casualties whose pulse was steady. The child limit was not simulated. It misses real climbs, so no prompt must never be read as "not bleeding".
 
-MSTART ignores the pulse, so it can suggest a lower priority ("שיפור במדדים") while the pulse climbs. That suggestion waits while the prompt is open, until "נבדק" or the end of the climb; a suggestion to raise the priority never waits (owner, 2026-12-29). A check that raised a deterioration flag or CRITICAL offers no lower priority at all (owner, 2026-12-30). A pulse that falls by 25 or more (flag), or by 20% or more within 30 minutes (CRITICAL), therefore delays the suggestion by a check, also when it is settling.
+MSTART ignores the pulse, so it can suggest a lower priority ("שיפור במדדים") while the pulse climbs. That suggestion waits while the prompt is open, until "נבדק" or the end of the climb; a suggestion to raise the priority never waits (owner, 2026-12-29). A check that raised a deterioration flag or CRITICAL offers no lower priority at all, and on a red casualty either one shows the "פצוע אדום מידרדר" card (owner, 2026-12-30). A pulse that falls by 25 or more (flag), or by 20% or more within 30 minutes (CRITICAL), therefore delays the suggestion by a check, also when it is settling.
 
-**Questions for the reviewer**: A red casualty with CRITICAL but no deterioration flag (pulse 100 to 76) gets the alert but no "פצוע אדום מידרדר" card with its call buttons: should it? AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
+**Questions for the reviewer**: AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
 
 ## What the System Already Does to Support Human Override
 
