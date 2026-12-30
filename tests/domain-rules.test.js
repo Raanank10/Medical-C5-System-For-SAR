@@ -171,9 +171,12 @@ assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 91 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 98 }), "green");
-assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "weak", avpu: "A", spo2: 98 }), "yellow");
+assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "weak", avpu: "A", spo2: 98 }), "red"); // as in the sweep (owner 2026-12-30)
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98 }), "green");
-assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 }), "yellow");
+assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 }), "red");
+assert.equal(rules.computeMstartTriage({ bp_estimate: "radial_weak" }), "red"); // enough by itself
+assert.deepEqual(rules.suggestMstartTriage({ vitals: { rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 } }), { triage: "red", reason: "דופק רדיאלי חלש", reasons: ["דופק רדיאלי חלש"] });
+assert.equal(rules.suggestMstartTriage({ vitals: { rr: 34, bp_estimate: "weak" } }).reason, "נשימות 34/דקה · דופק רדיאלי חלש");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "carotid_weak", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: null, avpu: null, spo2: null }), "yellow");
 
@@ -321,15 +324,6 @@ assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא 
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]); // still apnoeic: flag again
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
 
-// Sharp drop: 20% pulse or a worse pressure estimate, within 30 minutes only.
-assert.deepEqual(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, 5), { pulseDrop: true, bpWorsened: false });
-assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 81 }, 5), null);
-assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, 31), null);
-assert.ok(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, 30));
-assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: 80 }, null), null);
-assert.equal(rules.sharpVitalsDrop({ pulse: 100 }, { pulse: null }, 5), null); // not counted is not zero
-assert.deepEqual(rules.sharpVitalsDrop({ bp_estimate: "radial" }, { bp_estimate: "carotid" }, 5), { pulseDrop: false, bpWorsened: true });
-
 // Deterioration from readings pulled from other phones (medical chamal, owner 2026-12-29).
 {
   const T = 1_800_000_000_000, at = (m) => T + m * 60000;
@@ -345,8 +339,30 @@ assert.deepEqual(rules.sharpVitalsDrop({ bp_estimate: "radial" }, { bp_estimate:
   // Only the newest reading counts: worse, then steady, is not flagged again.
   assert.equal(run([{ at: at(0), vitals: { ...ok, pulse: 130 } }, { at: at(5), vitals: ok }, { at: at(15), vitals: ok }]), null);
   assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, pulse: 72 } }]).flags, ["⚡ דופק 90→72"]); // 20%, under 25 beats
-  assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, bp_estimate: "radial_weak" } }]).flags, ["⬇ לחץ דם ירד"]);
-  assert.equal(run([{ at: at(0), vitals: { ...ok, bp_estimate: null } }, { at: at(5), vitals: { ...ok, bp_estimate: "radial_weak" } }]), null); // first estimate
+  assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, bp_estimate: "radial_weak" } }]).flags, ["⬇ החמרה במישוש הדופק"]);
+  // Sharp drop: 20% of the pulse, checks at most 30 minutes apart; not counted is not zero.
+  const pulse = (a, b, m, p) => run([{ at: at(0), vitals: { ...ok, pulse: a } }, { at: at(m), vitals: { ...ok, pulse: b } }], p);
+  assert.deepEqual(pulse(100, 80, 30).flags, ["⚡ דופק 100→80"]);
+  assert.equal(pulse(100, 81, 5), null);
+  assert.equal(pulse(100, 80, 31), null);
+  assert.equal(pulse(100, null, 5), null);
+  // The pulse felt by hand, as on the phone that felt it (owner 2026-12-30). On a red casualty, so the
+  // colour the values suggest does not matter.
+  const felt = (m, bp, age) => ({ at: at(m), vitals: { ...ok, bp_estimate: bp }, ...(age ? { bpAgeMin: age } : {}) });
+  const worse = ["⬇ החמרה במישוש הדופק"], noRadial = ["⬇ מישוש ראשון: אין דופק רדיאלי"];
+  assert.equal(run([felt(0, null), felt(5, "radial_weak")], red), null);                 // a first weak one is no drop
+  assert.deepEqual(run([felt(0, null), felt(5, "carotid_weak")], red).flags, noRadial);   // no radial pulse at all is
+  assert.deepEqual(run([felt(0, "radial_weak"), felt(5, "absent")], red).flags, worse);
+  assert.equal(run([felt(0, "carotid"), felt(5, "carotid_weak")], red), null);            // old name, same answer
+  assert.equal(run([felt(0, "radial_strong"), felt(5, null), felt(10, "radial_strong", 10)], red), null);
+  // Carried on, not felt: never a new drop, and what it hides is compared by when it was felt.
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "radial_weak", 20)], red), null);
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(20, "radial_strong", 20), felt(28, "radial_weak")], red).flags, worse);
+  assert.equal(run([felt(0, "radial_strong"), felt(20, "radial_strong", 20), felt(35, "radial_weak")], red), null); // felt 35 minutes ago
+  // Weak radial reads red (owner 2026-12-30), until a strong one is felt; one carried on from before it does not count.
+  assert.equal(run([felt(0, null), felt(5, "radial_weak")]).suggestsRed, true);
+  assert.equal(run([felt(0, "radial_weak"), felt(5, "radial_strong", 10)]).suggestsRed, true);
+  assert.equal(run([felt(0, "radial_weak"), felt(5, "radial_strong")]), null);
   // Reads red while sorted yellow or not sorted; a casualty already red has its own alert.
   assert.deepEqual(run([{ at: at(0), vitals: { ...ok, rr: 34 } }]), { at: at(0), flags: [], suggestsRed: true });
   assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], { triage: null }).suggestsRed, true);
@@ -562,6 +578,9 @@ assert.equal(rules.priorityRecommendationDirection("red", "red"), null);
 assert.equal(rules.priorityRecommendationDirection("pending", "green"), "worse");
 assert.equal(rules.priorityRecommendationDirection("red", null), null);
 assert.equal(rules.priorityRecommendationDirection("black", "red"), "worse");
+for (const [triage, bp, keeps] of [["red", "radial_weak", true], ["red", "weak", true], ["red", "radial_strong", false], ["red", null, false], ["yellow", "radial_weak", false]]) {
+  assert.equal(rules.weakPulseKeepsRed(triage, bp), keeps, `${triage} ${bp}`);
+}
 assert.equal(rules.priorityRecommendationDirection("green", "yellow"), "worse");
 // Yellow trend (WP-26 follow-up, option B).
 assert.equal(rules.nextDeteriorationStreak(0, true), 1);
@@ -1046,6 +1065,82 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.equal(rules.blackReversalAllowed(confirmed, "physician").allowed, true);
   for (const r of ["paramedic", "pc", "admin", null]) assert.equal(rules.blackReversalAllowed(confirmed, r).reason, "physician_confirmed");
   for (const st of ["identified", "handed_over", "evacuated", undefined]) assert.equal(rules.blackReversalAllowed({ triage: "black", patientStatus: st }, "physician").reason, "not_black");
+}
+
+// The pulse felt by hand (owner 2026-12-30): a first weak radial pulse is not a drop.
+for (const [from, to, worse] of [
+  [null, "radial_weak", false], [undefined, "weak", false], [null, "radial_strong", false],
+  [null, "carotid_strong", true], [null, "carotid", true], [null, "carotid_weak", true], [null, "absent", true],
+  ["radial_strong", "radial_weak", true], ["radial", "weak", true], ["radial_weak", "carotid_strong", true], ["carotid_weak", "absent", true],
+  ["radial_weak", "radial_weak", false], ["absent", "radial_weak", false], ["radial_strong", null, false], ["absent", null, false],
+]) assert.equal(rules.perfusionWorsened(from, to), worse, `${from} -> ${to}`);
+
+// How a vital moved (patient screen, owner 2026-12-28).
+{
+  const m = 60000;
+  const h = (...rows) => rows.map(([t, pulse]) => ({ t: t * m, pulse }));
+  const tr = (rows, shown = rows[rows.length - 1][1]) => {
+    const r = rules.vitalTrend(h(...rows), "pulse", shown);
+    return r && [r.from, r.delta, r.minutes];
+  };
+  assert.deepEqual(tr([[0, 104], [10, 114], [20, 122]]), [104, 18, 20], "a slow climb adds up");
+  assert.deepEqual(tr([[0, 140], [10, 90], [20, 115]]), [90, 25, 10], "an old fall never hides the rise after it");
+  assert.deepEqual(tr([[0, 80], [10, 80], [20, 80], [30, 95]]), [80, 15, 10], "a rise is timed from the last flat reading");
+  assert.deepEqual(tr([[0, 80], [10, 95], [20, 95]]), [80, 15, 20], "a flat last reading keeps the change before it");
+  assert.deepEqual(tr([[0, 80], [10, 80]]), [80, 0, 10], "no change");
+  assert.deepEqual(tr([[0, 100], [10, null], [20, 110]]), [100, 10, 20], "a check that skipped the pulse is not a reading");
+  assert.deepEqual(tr([[20, 110], [0, 100]], 110), [100, 10, 20], "readings are ordered by time");
+  assert.deepEqual(tr([[0, 104], [10, 114], [15, 113], [21, 122]]), [104, 18, 21], "a wobble of one beat does not reset the climb");
+  assert.deepEqual(tr([[0, 100], [10, 124], [20, 122]]), [100, 22, 20], "nor does it hide a rise that just ended");
+  assert.deepEqual(tr([[0, 140], [10, 119], [20, 122]]), [140, -18, 20], "nor a fall");
+  assert.deepEqual(tr([[0, 100], [10, 124], [20, 119]]), [124, -5, 10], "a step back of more than one beat is a new direction");
+  const rr = rules.vitalTrend([[0, 16], [1, 22], [2, 20], [3, 26]].map(([t, v]) => ({ t: t * m, rr: v })), "rr", 26);
+  assert.deepEqual([rr.from, rr.delta], [16, 10], "one missed breath is 2/min");
+  assert.deepEqual([rules.pulseLimits({}), rules.pulseLimits({ patientAge: 7 }), rules.pulseLimits({ patientAge: 8 })], [{ low: 60, high: 100 }, { low: 70, high: 140 }, { low: 60, high: 100 }]);
+  assert.equal(tr([[0, 100]]), null, "one reading is not a trend");
+  assert.equal(tr([[0, 100], [10, 110]], 90), null, "never a trend beside a value that is not its last reading");
+  assert.equal(rules.vitalTrend(undefined, "pulse", null), null);
+}
+
+// Slow pulse climb (owner, clinically approved 2026-12-28): two rising checks in a row, 16 or more
+// within 90 minutes, to above 100 (children under 8: 140). Rows: [minute, pulse].
+{
+  const climb = (rows, extra = {}) => {
+    const r = rules.slowPulseClimb(patient({ vitalsHistory: rows.map(([t, pulse]) => ({ t: t * 60000, pulse })), ...extra }));
+    return r && [r.at / 60000, r.from, r.to, r.minutes];
+  };
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 122]]), [20, 104, 122, 20], "the case that raised nothing");
+  assert.deepEqual(climb([[0, 84], [10, 92], [20, 100]]), null, "100 is not above 100");
+  assert.deepEqual(climb([[0, 85], [10, 93], [20, 101]]), [20, 85, 101, 20], "a rise of exactly 16, to 101");
+  assert.equal(climb([[0, 105], [10, 112], [20, 120]]), null, "a rise of 15");
+  assert.equal(climb([[0, 104], [20, 122]]), null, "one rising check is not two in a row");
+  assert.equal(climb([[0, 104], [10, 122], [20, 122]]), null, "nor a rise and a flat check");
+  assert.equal(climb([[0, 104], [10, 114], [20, 112], [30, 122]]), null, "nor a rise after a fall");
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 112], [30, 118], [40, 124]]), [40, 104, 124, 40], "a one-beat step back does not restart the climb");
+  assert.deepEqual(climb([[0, 104], [10, 114], [15, null], [20, 122]]), [20, 104, 122, 20], "a check that skipped the pulse is not a check of the pulse");
+  assert.deepEqual(climb([[20, 122], [0, 104], [10, 114]]), [20, 104, 122, 20], "readings from another phone may arrive out of order");
+  // 90 minutes.
+  assert.deepEqual(climb([[0, 104], [45, 112], [90, 120]]), [90, 104, 120, 90]);
+  assert.equal(climb([[0, 104], [45, 112], [91, 120]]), null, "16 over 91 minutes");
+  assert.deepEqual(climb([[0, 88], [40, 100], [80, 110], [120, 118]]), [80, 88, 118, 120], "a long climb is judged on its last 90 minutes");
+  // Once per climb, again after another 16.
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 122], [30, 128], [40, 137]]), [20, 104, 137, 40], "15 more is the same prompt");
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 122], [30, 128], [40, 138]]), [40, 104, 138, 40], "16 more is a new one");
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 122], [30, 118]]), [20, 104, 118, 30], "a one-beat step back keeps it open");
+  assert.equal(climb([[0, 104], [10, 114], [20, 122], [30, 116]]), null, "a real fall ends the climb");
+  assert.equal(climb([[0, 88], [10, 96], [20, 104], [30, 100]]), null, "back to the limit ends it");
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 122], [30, 106], [40, 114], [50, 122]]), [50, 106, 122, 20], "a second climb prompts again");
+  assert.deepEqual(climb([[0, 102], [10, 114], [20, 118], [60, 114], [90, 126], [100, 130]]), [20, 102, 130, 100], "a climb longer than 90 minutes is still one climb: +12 is not a new prompt");
+  assert.deepEqual(climb([[0, 102], [10, 114], [20, 118], [60, 114], [90, 126], [100, 134]]), [100, 102, 134, 100], "+16 is");
+  assert.equal(climb([[0, 0], [10, 90], [20, 110]]), null, "a pulse of 0 is not where a climb begins");
+  // Children under 8.
+  assert.equal(climb([[0, 120], [10, 130], [20, 140]], { patientAge: 5 }), null);
+  assert.deepEqual(climb([[0, 120], [10, 130], [20, 141]], { patientAge: 5 }), [20, 120, 141, 20]);
+  assert.deepEqual(climb([[0, 104], [10, 114], [20, 122]], { patientAge: 8 }), [20, 104, 122, 20]);
+  for (const gone of [{ triage: "black" }, { patientStatus: "deceased" }, { patientStatus: "handed_over" }]) assert.equal(climb([[0, 104], [10, 114], [20, 122]], gone), null, JSON.stringify(gone));
+  assert.equal(rules.slowPulseClimb({}), null);
+  // Triage and the existing alert are untouched.
+  assert.deepEqual(rules.detectDeterioration({ pulse: 114 }, { pulse: 122 }), []);
 }
 
 // The medic list's vitals clock (V2.99.124): lateness beyond the interval, never counted from 1970.
