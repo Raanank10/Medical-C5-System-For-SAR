@@ -9768,12 +9768,15 @@ function commandAlertLineHtml(group, viewer=null){
   const short=a=>String(a.title||'').startsWith(prefix) ? String(a.title).slice(prefix.length) : String(a.title||'');
   const first=group.alerts[0];
   const rest=[...new Set(group.alerts.slice(1).map(short))].filter(t=>t!==short(first)).join(' · ');
+  // What got worse and when it was measured is the point of a clinical alert: always shown, never cut.
+  const clinical=group.alerts.find(a=>a.type==='CRITICAL_CLINICAL_ACTION');
+  const sub=clinical ? [clinical.detail, rest].filter(Boolean).join(' · ') : (rest||first.detail||'');
   const cls=group.rank===0?'crit':group.rank===1?'high':'med';
   const open=p?` onclick="openPatientFromAlert('${p.id}')"`:'';
   const ack=p && !(viewer==='chamal' && group.alerts.some(a=>CHAMAL_AWARENESS_ALERTS.has(a.type)))?`<button class="ack-btn" onclick="event.stopPropagation();acknowledgeAlert('${p.id}')">בטיפול</button>`:'';
   return `<div class="cmd-strip-alert ${cls}" data-alert-group="${escAttr(group.key)}"${open}>
     <span class="cmd-strip-alert-id">${p?escAttr(p.visualId||p.id):'מוקד'}</span>
-    <div style="flex:1;min-width:0"><div class="cmd-strip-alert-title">${p?`${escAttr(TRIAGE_LABELS[p.triage]||'')} · `:''}${escAttr(short(first))}</div><div class="cmd-strip-alert-sub">${escAttr(rest||first.detail||'')}</div></div>${ack}
+    <div style="flex:1;min-width:0"><div class="cmd-strip-alert-title">${p?`${escAttr(TRIAGE_LABELS[p.triage]||'')} · `:''}${escAttr(short(first))}</div><div class="cmd-strip-alert-sub"${clinical?' style="white-space:normal"':''}>${escAttr(sub)}</div></div>${ack}
   </div>`;
 }
 function commandLongestTourniquet(pts){
@@ -18582,8 +18585,10 @@ function commandDeviceLabel(id){
 }
 function commandDeviceRows(pts){
   const deviceMap=new Map();
-  if(currentUser && _remoteDevicePresence.length){
-    _remoteDevicePresence.forEach(d=>{
+  // The store keeps every incident opened since login: only this one's devices belong here.
+  const presence=currentUser ? _remoteDevicePresence.filter(d=>!activeIncident || d.incident_id===activeIncident.id) : [];
+  if(presence.length){
+    presence.forEach(d=>{
       if(!deviceMap.has(d.device_id)) deviceMap.set(d.device_id,{id:d.device_id,last:Date.parse(d.last_heartbeat_at)||0,patients:0,unsynced:0,syncStatus:d.sync_status});
     });
     pts.forEach(p=>{
