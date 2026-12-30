@@ -18603,9 +18603,8 @@ function commandDeviceLabel(id){
 function commandDeviceRows(pts){
   const deviceMap=new Map();
   // The store keeps every incident opened since login: only this one's devices belong here.
-  const presence=currentUser ? _remoteDevicePresence.filter(d=>!activeIncident || d.incident_id===activeIncident.id) : [];
-  if(presence.length){
-    presence.forEach(d=>{
+  if(currentUser && _remoteDevicePresence.length){
+    _remoteDevicePresence.filter(d=>!activeIncident || d.incident_id===activeIncident.id).forEach(d=>{
       if(!deviceMap.has(d.device_id)) deviceMap.set(d.device_id,{id:d.device_id,last:Date.parse(d.last_heartbeat_at)||0,patients:0,unsynced:0,syncStatus:d.sync_status});
     });
     pts.forEach(p=>{
@@ -18617,6 +18616,7 @@ function commandDeviceRows(pts){
   } else {
     pts.forEach(p=>{
       const id=p.lastTouchedBy||p.medic||'UNKNOWN';
+      if(id==='(remote)') return; // a casualty from the server names no device: never list one as reporting
       if(!deviceMap.has(id)) deviceMap.set(id,{id,last:0,patients:0,unsynced:0});
       const d=deviceMap.get(id); d.patients++; d.unsynced+=(p.unsyncedEvents||0); d.last=Math.max(d.last,p.lastVitalsAt||0,Date.parse(p.lastModifiedAt||'')||0);
     });
