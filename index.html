@@ -4186,6 +4186,8 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 const APP_VERSION = '2.99.130';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
+const WORK_STORAGE_KEY = 'c5-sentinel-sar-work-v1'; // signed in: the open incident's state, never read by demo mode
+const stateStorageKey = () => currentUser ? WORK_STORAGE_KEY : DEMO_STORAGE_KEY;
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
 const CONFLICT_LOG_KEY = 'c5-sentinel-sar-conflict-log-v1';
@@ -4807,6 +4809,15 @@ function legacyObserved(p={}){ return p.vitalsObserved ? {...p.vitalsObserved} :
 // AVPU and blood pressure / perfusion.
 const FULL_SET_VITALS=['pulse','rr','spo2','avpu','bp_estimate'];
 function hasMeasuredVitals(p={}){ return FULL_SET_VITALS.every(k=>vitalObserved(p,k)); }
+// The pulse location someone last felt by hand, and when; null when nobody felt one in the past 30
+// minutes. Checks that skip it carry the old value on, so its age is the observation's, never the
+// last check's, and one inferred from walking was not felt.
+function lastFeltPulse(p, nowMs){
+  const at=legacyObserved(p).bp_estimate?.at;
+  if(!at || nowMs-at>30*60000) return null;
+  const value=p.vitals?.bp_estimate || (p.vitalsHistory||[]).filter(h=>h && h.bp_estimate && h.t>=at-1000).sort((a,b)=>a.t-b.t)[0]?.bp_estimate;
+  return value ? {value, minutes:Math.max(0,(nowMs-at)/60000)} : null;
+}
 function vitalSourceTag(p={}, key){
   const o=p.vitalsObserved?.[key];
   if(o?.src==='mstart') return ' (MSTART)';
@@ -5112,7 +5123,7 @@ async function hydrateSecureCaches(){
 function resetLocalPinAndWipe(){
   if(!confirm('פעולה זו תמחק את כל הנתונים המקומיים במכשיר זה (כולל פצועים שטרם סונכרנו לשרת) ותאפס את קוד הגישה. נתונים שכבר סונכרנו לשרת אינם בסכנה ויטענו מחדש בכניסה הבאה. פעולה זו בלתי הפיכה. להמשיך?')) return;
   DEMO_KEYS_TO_PURGE.forEach(k=>{ try{ localStorage.removeItem(k); }catch(e){} });
-  try{ localStorage.removeItem(PIN_VERIFIER_KEY); }catch(e){}
+  try{ localStorage.removeItem(WORK_STORAGE_KEY); localStorage.removeItem(PIN_VERIFIER_KEY); }catch(e){}
   location.reload();
 }
 
@@ -5299,6 +5310,7 @@ async function signOut(){
   if(client){ try{ await client.auth.signOut(); }catch(e){} }
   try{ localStorage.removeItem(LAST_PROFILE_KEY); }catch(e){}
   currentUser=null;
+  runSerialized(DEMO_STORAGE_KEY, async ()=>localStorage.removeItem(WORK_STORAGE_KEY)); // after any save already running
   _realCompanies=null; _realPlatoons=[]; _realPlatoonMembers=[]; _realMembersLoaded=false; _myCompanyId=null; _myPlatoonId=null; _myDisplayName='';
   deactivateIncidentContext();
   renderAuthStatus();
@@ -5840,6 +5852,7 @@ let tqData = {time:null, timeTyped:false, limbs:new Set()};
 // Modal
 let modalPid = null;
 let modalVitals = {...VITALS_BASELINE};
+let modalBpTapped = false; // the pulse was felt again, also when the same answer is tapped
 let modalVitalsAtOpen = {}; // to tell an AVPU / perfusion the medic chose from one carried over untouched
 let modalTreatmentNeeded = null;
 let modalTreatments = new Set();
@@ -7126,20 +7139,65 @@ function saveDemoState(){
   markEverTrapped(patients);
   return runSerialized(DEMO_STORAGE_KEY, async ()=>{
     try{
-      const raw=await secureGetItem(DEMO_STORAGE_KEY);
+      const key=stateStorageKey(), userId=currentUser?.id;
+      const raw=await secureGetItem(key);
       if(raw){
         const current=JSON.parse(raw);
+        // Signed in, before the save was read back: it is the only copy, nothing may write over it.
+        if(userId && !_savedWorkRead && current.owner?.userId===userId && current.patients?.length && !patients.length) return;
         if(current.revision && current.revision > demoRevision){
           conflictLog().push({timestamp:new Date().toISOString(),device_id:getDeviceId(),local_revision:demoRevision,stored_revision:current.revision,reason:'last_write_conflict_detected'});
           await persistConflictLog();
         }
       }
       if(_demoSandbox) return; // queued before a sandbox opened: it would store the sample data (WP-43)
+      if((currentUser?.id)!==userId) return; // signed in or out while reading: the next save has the right key
       demoRevision += 1;
-      await secureSetItem(DEMO_STORAGE_KEY, JSON.stringify({schemaVersion:6,appVersion:APP_VERSION,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,rescueDead:rescueDeadToSave(),pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt}));
+      const live={schemaVersion:6,appVersion:APP_VERSION,owner:currentUser?{userId:currentUser.id, incidentId:_workingIncidentId}:null,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,rescueDead:rescueDeadToSave(),pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt,lastServerContactAt};
+      // Between the read-back and entering an incident memory is empty: the casualties saved stay as they are.
+      await secureSetItem(key, JSON.stringify(_savedWork && !_workingIncidentId ? {..._savedWork, revision:live.revision, rescueDead:live.rescueDead} : live));
     }catch(e){}
   });
 }
+// Signed in, a reload must not lose the casualties: with no network nothing brings them back, and
+// without them there is no tourniquet or vitals alert (found 2026-12-30). The save names its user and
+// incident; the same user entering the same incident gets it back (activateIncident), nobody else does.
+let _savedWork=null;       // read after a reload, until an incident is entered
+let _savedWorkRead=false;  // once per page load
+function readSavedWork(){
+  if(_savedWorkRead || !currentUser) return Promise.resolve();
+  const userId=currentUser.id;
+  return runSerialized(DEMO_STORAGE_KEY, async ()=>{
+    if(_savedWorkRead) return;
+    let saved=null;
+    try{ saved=JSON.parse(await secureGetItem(WORK_STORAGE_KEY)||'null'); }catch(e){}
+    if(currentUser?.id!==userId) return;
+    _savedWorkRead=true;
+    if(!saved) return;
+    demoRevision=Math.max(demoRevision, saved.revision||0);
+    if(saved.owner?.userId!==userId) return;
+    _rescueDeadSaved=(saved.rescueDead && typeof saved.rescueDead==='object')?saved.rescueDead:null;
+    if(saved.owner.incidentId && Array.isArray(saved.patients)) _savedWork=saved;
+  });
+}
+function restoreSavedWork(saved){
+  const obj=x=>(x && typeof x==='object' && !Array.isArray(x))?x:{};
+  // The first server answer is applied even at the version already seen: a change the server refused
+  // raises no version, and a casualty wrongly kept as handed over would have no tourniquet alert.
+  patients=saved.patients.map(p=>({...p, _recheckServer:true}));
+  if(!lastServerContactAt && Number(saved.lastServerContactAt)>0) lastServerContactAt=saved.lastServerContactAt; // how old the picture is
+  siteData={...emptySiteData(), ...obj(saved.siteData)};
+  reinforcementRequests=Array.isArray(saved.reinforcementRequests)?saved.reinforcementRequests:[];
+  pcReviews=(Array.isArray(saved.pcReviews)?saved.pcReviews:[]).filter(r=>r && typeof r==='object' && r.id);
+  pcTruckStock={...PC_TRUCK_BASELINE, ...obj(saved.pcTruckStock)};
+  companyStock={...COMPANY_STOCK_BASELINE, ...obj(saved.companyStock)};
+  medicIncidentAssignments=obj(saved.medicIncidentAssignments);
+  handledPatientIds=obj(saved.handledPatientIds);
+  // D1: a level crossed while the app was closed alerts on open.
+  setTimeout(()=>{ checkTourniquetTimeAlerts(); checkPcReviewAlerts(); }, 0);
+}
+// Leaves the phone: the server's list says the incident is closed, or no longer this user's.
+function dropSavedWork(){ if(_savedWork){ _savedWork=null; saveDemoState(); } }
 function loadStoredDemoState(){
   return runSerialized(DEMO_STORAGE_KEY, async ()=>{
     try{
@@ -11832,7 +11890,7 @@ function deteriorationIndex(p){
   const h=p.vitalsHistory||[];
   // Nothing measured is not "stable" (the patient flow stores one empty history point).
   if(!hasVitalsReading(p) && !(p.deterioration&&p.deterioration.length)) return {label:'לא נמדד', cls:'badge-muted', detail:'אין מדדים · לא ניתן לדעת אם יציב'};
-  if(h.length<2 && !(p.deterioration&&p.deterioration.length)) return {label:'Stable', cls:'badge-green', detail:'מדדים יציבים / אין טרנד חריג'};
+  if(h.length<2 && !warningReasons(p).length) return {label:'Stable', cls:'badge-green', detail:'מדדים יציבים / אין טרנד חריג'};
   const prev=h[h.length-2]||{};
   const cur=h[h.length-1]||p.vitals||{};
   const rrUp=Number(cur.rr||0) > Number(prev.rr||0)+5;
@@ -15571,7 +15629,7 @@ function selectRapidBp(btn, val, auto=false){
   flowVitals.bp_estimate = val;
   markAutoVital('bp_estimate', auto);
   // A pulse location is not a pulse rate: no rate is invented from it (it was 88/104/118/132/148).
-  if(auto) saveLocalEvent({type:'RAPID_WALKING_AUTO_FILLED_VITALS',detail:'Walking patient auto-set AVPU A and BP over 100',warn:false,payload_json:{assumption:'walking_implies_avpu_a_bp_over_100'}});
+  if(auto) saveLocalEvent({type:'RAPID_WALKING_AUTO_FILLED_VITALS',detail:'Walking patient auto-set AVPU A and strong radial pulse (inferred, not felt)',warn:false,payload_json:{assumption:'walking_implies_avpu_a_bp_over_100'}});
   updateRapidVitalsSummary();
 }
 function toggleSpo2(){
@@ -16725,7 +16783,7 @@ function savePatient(){
     vitalsCapture,
     txHistory:txHistoryEntry,
     alert:false, deterioration:[], lastVitalsAt:Date.now(),
-    vitalsHistory:[{t:Date.now(),pulse:flowVitals.pulse,spo2:flowVitals.spo2,rr:flowVitals.rr,avpu:flowVitals.avpu,bp_estimate:flowVitals.bp_estimate}],
+    vitalsHistory:[{t:Date.now(),pulse:flowVitals.pulse,spo2:flowVitals.spo2,rr:flowVitals.rr,avpu:flowVitals.avpu,bp_estimate:(state.autoVitals||[]).includes('bp_estimate')?null:flowVitals.bp_estimate}],
     tourniquet:tqRecord,
     tourniquets:tqEntries,
     marchReview:marchReviewFromState(),
@@ -16814,6 +16872,7 @@ function openQuickVitals(pid){
   ['avpu','bp_estimate'].forEach(k=>{ if(shown[k]!=null && !vitalObserved(p,k)) shown[k]=null; });
   modalVitals={...shown};
   modalVitalsAtOpen={...shown};
+  modalBpTapped=false;
   resetCounted('m');
   modalSpo2Active=p.vitals.spo2 != null;
   modalVitals.spo2=null; // the last reading is shown as a starting point, not re-recorded
@@ -16852,7 +16911,7 @@ function toggleModalSpo2(){
 }
 function selectModalBP(btn,val){
   document.querySelectorAll('#modal-bp-grid .bp-btn').forEach(b=>b.classList.remove('selected'));
-  btn.classList.add('selected'); modalVitals.bp_estimate=val;
+  btn.classList.add('selected'); modalVitals.bp_estimate=val; modalBpTapped=true;
 }
 function selectModalAVPU(val){
   document.querySelectorAll('#modal-avpu-grid .avpu-btn').forEach(b=>b.classList.remove('selected'));
@@ -16945,7 +17004,7 @@ async function saveModalVitals(){
   const p=patients.find(x=>x.id===modalPid); if(!p) return;
   const medicName=getDeviceId();
   try{
-    const saved=JSON.parse(await secureGetItem(DEMO_STORAGE_KEY)||'{}');
+    const saved=JSON.parse(await secureGetItem(stateStorageKey())||'{}');
     const savedPatient=(saved.patients||[]).find(x=>x.id===modalPid);
     if(savedPatient?.lastModifiedAt && modalOpenedLastModified && savedPatient.lastModifiedAt!==modalOpenedLastModified){
       conflictLog().push({timestamp:new Date().toISOString(),patient_id:modalPid,device_id:medicName,opened_at:modalOpenedLastModified,stored_at:savedPatient.lastModifiedAt,reason:'simultaneous_patient_edit'});
@@ -16961,7 +17020,8 @@ async function saveModalVitals(){
   ['avpu','bp_estimate'].forEach(k=>{
     if(next[k]!=null && next[k]===modalVitalsAtOpen[k] && !obs[k]) next[k]=null;
   });
-  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k]));
+  const lastFelt=lastFeltPulse(p, Date.now());
+  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k] && !(k==='bp_estimate' && modalBpTapped)));
   // Saving with nothing counted or chosen would only restart the reassessment clock and tell the
   // server vitals were taken (owner, 2026-10-23): refused instead.
   if(!measuredNow.length && !modalSpo2Unavailable){
@@ -16995,16 +17055,15 @@ async function saveModalVitals(){
     // A pulse not counted this time (null, V2.99.60) is not a drop to zero (WP-26: it raised a false
     // CRITICAL on every re-check that skipped the pulse).
     const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse * 100) : 0;
-    // A check that skipped the palpation does not erase what was felt before it.
-    const lastBp = prev.bp_estimate || [...(p.vitalsHistory||[])].filter(h=>h && h.bp_estimate && savedAt-h.t<=30*60000).sort((a,b)=>b.t-a.t)[0]?.bp_estimate || null;
-    const bpWorsened = C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
+    const lastBp = lastFelt?.value || null;
+    const bpWorsened = measuredNow.includes('bp_estimate') && C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
     if(pulseDrop >= 20 || bpWorsened){
       criticalEvent = pulseDrop < 20 && !lastBp
         ? `🚨 CRITICAL: מישוש ראשון — ${feltPulse(next.bp_estimate)}` // nothing earlier: not a "drop"
         : `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
           (bpWorsened ? `, מישוש: ${feltPulse(lastBp)} → ${feltPulse(next.bp_estimate)}` : '') +
           ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
-      if(pulseDrop < 20 && lastBp) criticalEvent = `🚨 CRITICAL: החמרה במישוש — ${feltPulse(lastBp)} → ${feltPulse(next.bp_estimate)} תוך ${timeDeltaMin.toFixed(0)} דקות`; // the count did not drop: leave it out
+      if(pulseDrop < 20 && lastBp) criticalEvent = `🚨 CRITICAL: החמרה במישוש — ${feltPulse(lastBp)} → ${feltPulse(next.bp_estimate)} תוך ${lastFelt.minutes.toFixed(0)} דקות`; // the count did not drop: leave it out
       p.criticalVitals = {text:criticalEvent, pulse:pulseDrop >= 20, bp_estimate:bpWorsened};
     }
   }
@@ -19567,6 +19626,7 @@ async function refreshOpenIncidents(){
   _incidentListError='';
   _openIncidents=Array.isArray(result.data)?result.data:[];
   _openIncidentsAt=Date.now();
+  if(_savedWork && !_openIncidents.some(i=>i.id===_savedWork.owner.incidentId)) dropSavedWork();
   // A refresh already in flight when a guided tour opened lands with currentUser=null (the tour's
   // sandbox): keep the list, skip the per-role pulls; the tour's exit refreshes again (WP-44 review).
   if(!currentUser || inDemoSandbox()) return true;
@@ -19707,6 +19767,7 @@ function ccOverviewIncidentAlerts(nowMs=Date.now()){
 async function enterIncidentContextAfterLogin(){
   pollIncidentOpenAlerts(); // D10: command sees incidents opened in the field right after sign-in
   const stored=await loadStoredActiveIncident();
+  await readSavedWork();
   const listed=await refreshOpenIncidents();
   // CC starts from every open incident, not from one site, also offline (owner, 2026-10-26).
   if(currentUser.role==='cc'){ enterCcAllIncidentsView(); return; }
@@ -19723,6 +19784,7 @@ async function enterIncidentContextAfterLogin(){
     // blocking the field device on a list it cannot load (offline-first).
     if(!listed){ await activateIncident(stored); return; }
   }
+  if(listed) dropSavedWork();
   openIncidentPicker();
   // A medic the PC already assigned goes straight into that incident (pullIncidentAssignmentState).
   pullIncidentAssignmentState();
@@ -19839,6 +19901,8 @@ function clearWorkingSiteData(){
 }
 async function activateIncident(inc){
   if(!inc || !currentUser) return;
+  if(!_savedWorkRead) await readSavedWork();
+  if(!currentUser) return;
   const prev=activeIncident?.id===inc.id ? activeIncident : null;
   activeIncident={id:inc.id, visual_id:inc.visual_id, status:inc.status, location_name:inc.location_name, address:inc.address||'', incident_type:inc.incident_type||null, incident_types:incidentTypesFromRow(inc), draft_resolution:inc.draft_resolution||null,
     opened_by:inc.opened_by!==undefined?inc.opened_by:(prev?prev.opened_by:undefined), false_alarm:!!(inc.false_alarm||prev?.false_alarm),
@@ -19849,7 +19913,12 @@ async function activateIncident(inc){
   if(prev?.access_mode){ activeIncident.access_mode=prev.access_mode; activeIncident.read_only_since=prev.read_only_since||null; activeIncident.site_company_name=prev.site_company_name||null; }
   else if(inc.read_only) activeIncident.access_mode='read_only';
   refreshActiveIncidentAccess().then(()=>renderIncidentContext()).catch(()=>{});
-  if(_workingIncidentId!==inc.id){ resetWorkingStateForIncident(inc); _workingIncidentId=inc.id; }
+  if(_workingIncidentId!==inc.id){
+    resetWorkingStateForIncident(inc);
+    if(_savedWork?.owner.incidentId===inc.id) restoreSavedWork(_savedWork);
+    _savedWork=null;
+    _workingIncidentId=inc.id;
+  }
   siteData.name=siteData.name||inc.location_name||'';
   siteData.address=siteData.address||inc.address||'';
   siteData.incidentId=inc.id;
@@ -19879,6 +19948,7 @@ function deactivateIncidentContext(){
   _activeIncidentRow=null;
   renderAssignmentSwitchBanner();
   _workingIncidentId=null;
+  _savedWork=null;
   _openIncidents=[];
   _incidentOverviewState={};
   _allIncidentTriage={}; _allIncidentTriageAt=null;
@@ -20979,8 +21049,9 @@ const VALID_LOCAL_STATUS = new Set(['identified','stabilizing','observing','evac
 // readAt: when the server rows were read. A change made (and even pushed) after that is not in them,
 // so those casualties are left for the next pull too.
 function patientsWithPendingLocalEdits(readAt=null){
-  let outbox=getOutbox();
-  return new Set(outbox.filter(e=>e.patient_id && (!e.synced || (readAt && Date.parse(e.local_timestamp||'')>=readAt))).map(e=>e.patient_id));
+  // A sent change "from the future" was made before this phone's clock was corrected back: not after the read.
+  const now=Date.now(), madeSince=e=>{ const at=Date.parse(e.local_timestamp||''); return at>=readAt && at<=now; };
+  return new Set(getOutbox().filter(e=>e.patient_id && (!e.synced || (readAt && madeSince(e)))).map(e=>e.patient_id));
 }
 function accessibilityFromServerStatus(access_status){
   if(access_status==='trapped' || access_status==='partial') return {accessibility:'trapped', trapStatus:'trapped'};
@@ -21151,9 +21222,12 @@ function remotePatientRecord(row){
     events:[{type:'REMOTE_PATIENT_DISCOVERED',time:nowT(),detail:`${row.visual_id} התקבל ממכשיר אחר (סנכרון)`}]
   };
 }
-function applyProjectedPatientState(rows){
+// read: what was unsent when the rows were asked for, and when. An answer that left the server before
+// an edit reached it, but lands after the push, must not undo that edit: the next pull has it.
+function applyProjectedPatientState(rows, read={}){
   if(!rows || !rows.length) return;
-  const pending=patientsWithPendingLocalEdits();
+  const pending=patientsWithPendingLocalEdits(read.at||null);
+  (read.pending||[]).forEach(id=>pending.add(id));
   let changed=false;
   for(const row of rows){
     if(pending.has(row.id)) continue; // local edit wins until pushed
@@ -21178,7 +21252,8 @@ function applyProjectedPatientState(rows){
       }
       const undo=blackUndoOutcome(existing, row);
       if(undo==='wait') continue;
-      if(!undo && existing._serverVersion!=null && row.version!=null && row.version<=existing._serverVersion) continue;
+      if(!undo && !existing._recheckServer && existing._serverVersion!=null && row.version!=null && row.version<=existing._serverVersion) continue;
+      delete existing._recheckServer;
       // Another phone's patient: the age group the server projected from its create event
       // (database/093), which may land after this phone first saw the patient.
       if(existing.sourcedFromRemote && row.is_pediatric!=null){
@@ -21246,10 +21321,11 @@ async function pullProjectedPatientState(incidentId){
   if(!client) return;
   if(RESCUE_SERVER_ROLES.has(currentUser.role)) return pullRescuePatientBoard(client, incidentId);
   let result;
+  const read={at:Date.now(), pending:patientsWithPendingLocalEdits()};
   try{ result=await client.from('patients').select(PROJECTED_PATIENT_COLUMNS).eq('incident_id', incidentId); }
   catch(e){ return; } // offline/network failure — next interval retries
   if(result.error || !result.data) return;
-  applyProjectedPatientState(result.data);
+  applyProjectedPatientState(result.data, read);
   let tqResult;
   const readAt=Date.now();
   try{ tqResult=await client.from('tourniquets').select(SERVER_TOURNIQUET_COLUMNS).eq('incident_id', incidentId).eq('is_active', true); }

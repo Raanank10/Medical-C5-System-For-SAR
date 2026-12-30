@@ -114,7 +114,7 @@ See `CLAUDE.md` for the full command reference, including what CI actually runs.
 |   `-- 004_...sql - 117_...sql        # incremental fixes and features applied against the live project
 |-- supabase/functions/
 |   |-- sync-log/index.ts             # deployed Edge Function implementing /sync/log
-|   |-- handover-consume/index.ts     # deployed: QR handover token redemption (v5); the V2.99.125 version, for handover.html, awaits redeploy
+|   |-- handover-consume/index.ts     # deployed: QR handover token redemption (v6, 2026-12-30), used by handover.html
 |   `-- admin-users/index.ts          # deployed: admin user invites from the in-app screen
 |-- src/
 |   `-- domain/rules.js               # testable triage, vitals, alert, and timing rules

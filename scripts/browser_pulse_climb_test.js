@@ -219,30 +219,48 @@ const look = (page) => page.evaluate((id) => {
     assert.deepEqual([o.triage, o.card], ['red', null]);
     await count(page, 80);
     assert.equal((await offer()).card, 'better', 'the next check with no warning clears it');
-    // The pulse felt by hand, with the count unchanged (owner 2026-12-30): a first weak radial pulse is
-    // not a drop; no radial pulse is CRITICAL on a first check too, and a check that skipped the
-    // palpation does not hide the change from the one before it.
-    for (const [earlier, before, now, words] of [
-      [null, null, 'radial_weak', null],
-      [null, null, 'carotid_weak', /מישוש ראשון.*דופק קרוטיד חלש$/],
-      [null, null, 'absent', /מישוש ראשון.*דופק לא נמוש$/],
-      [null, 'radial_strong', 'radial_weak', /החמרה במישוש — דופק רדיאלי חזק → דופק רדיאלי חלש/],
-      ['radial_strong', null, 'radial_weak', /החמרה במישוש — דופק רדיאלי חזק → דופק רדיאלי חלש/],
-    ]) {
+    // The pulse felt by hand, with the count unchanged (owner 2026-12-30). felt: what was felt before
+    // and how many minutes ago; a pulse-only check ten minutes ago carried it on.
+    const feel = async (felt, now, extra = {}) => {
       await setup(page, [[20, 100], [10, 100]], { triage: 'red' });
-      const r = await page.evaluate(async ([id, was, bp, next]) => {
-        const x = patients.find((q) => q.id === id);
-        x.vitals = { ...x.vitals, bp_estimate: bp };
-        x.vitalsHistory = x.vitalsHistory.map((h, k) => ({ ...h, bp_estimate: k === 0 ? was : null }));
+      return page.evaluate(async ([id, was, next, more]) => {
+        const x = patients.find((q) => q.id === id), n = Date.now();
+        const value = was ? was[0] : null;
+        x.vitals = { ...x.vitals, bp_estimate: value };
+        x.vitalsHistory = x.vitalsHistory.map((h) => ({ ...h, bp_estimate: value }));
+        if (was && was[1] != null) x.vitalsObserved.bp_estimate = { at: n - was[1] * 60000, src: 'sheet' }; else delete x.vitalsObserved.bp_estimate;
+        if (more.remoteSkipped) { // another phone's newer reading replaced the values, without a palpation
+          x.vitalsHistory = [{ ...x.vitalsHistory[0], t: n - was[1] * 60000 }, { ...x.vitalsHistory[1], bp_estimate: null }];
+          x.vitals.bp_estimate = null;
+        }
+        if (more.emptyHistory) x.vitalsHistory = [];
         goTo('dashboard'); openQuickVitals(id);
         counts.mpulse15 = 25; markCounted('mpulse15');
-        modalVitals.bp_estimate = next; modalTreatmentNeeded = false;
+        if (next) document.querySelector(`#modal-bp-grid .bp-btn[data-bp="${next}"]`).click();
+        modalTreatmentNeeded = false;
         await saveModalVitals();
-        return { text: x.criticalVitals ? x.criticalVitals.text : null, card: !!x.redDeteriorationPrompt };
-      }, [ID, earlier, before, now]);
-      const what = JSON.stringify([earlier, before, now, r]);
-      if (!words) { assert.deepEqual(r, { text: null, card: false }, what); continue; }
-      assert.match(r.text, words, what); assert.doesNotMatch(r.text, /undefined|null/, what); assert.equal(r.card, true, what);
+        return { text: x.criticalVitals ? x.criticalVitals.text : null, card: !!x.redDeteriorationPrompt, detail: deteriorationIndex(x).detail };
+      }, [ID, felt, now, extra]);
+    };
+    const first = (words) => new RegExp(`מישוש ראשון.*${words}`);
+    const drop = /CRITICAL: החמרה במישוש — דופק רדיאלי חזק → דופק רדיאלי חלש תוך 20 דקות$/;
+    for (const [felt, now, words, extra] of [
+      [null, 'radial_weak', null],
+      [null, 'carotid_weak', first('קרוטיד חלש')],
+      [null, 'absent', first('לא נמוש')],
+      [null, 'carotid_weak', first('קרוטיד חלש'), { emptyHistory: true }],
+      [['radial_strong', 20], 'radial_weak', drop],
+      [['radial_strong', 20], 'radial_weak', drop, { remoteSkipped: true }],
+      [['radial_strong', 180], 'radial_weak', null], // too old to be "the last one"
+      [['carotid_weak', 180], 'carotid_weak', first('קרוטיד חלש')], // the same answer, felt again
+      [['carotid_weak', 180], null, null], // not felt again
+      [['carotid_weak', 20], 'carotid_weak', null],
+      [['radial_strong', null], 'radial_weak', null], // inferred from walking: nobody felt it
+    ]) {
+      const r = await feel(felt, now, extra), what = JSON.stringify([felt, now, extra, r]);
+      if (!words) { assert.deepEqual([r.text, r.card], [null, false], what); continue; }
+      assert.match(r.text, words, what); assert.doesNotMatch(r.text, /undefined|null|NaN/, what);
+      assert.equal(r.card, true, what); assert.match(r.detail, /חשד הידרדרות/, what);
     }
     await setup(page, [[10, 100]], { triage: 'yellow' });
     await count(page, 76);
