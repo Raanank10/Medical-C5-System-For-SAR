@@ -441,12 +441,15 @@ async function main() {
           Object.assign(p, { triage: 'yellow', _triageSyncRef: 'yellow', patientStatus: 'handed_over', _serverVersion: 7, _recheckServer: true });
           const e = evt(Date.now() - 3600000);
           if (offline) _outboxCache.push(e); // made offline an hour ago, pushed while the answer is on its way
-          slow(() => { if (offline) e.synced = true; else _outboxCache.push({ ...evt(Date.now() + 5), synced: true }); });
+          slow(() => { if (offline) e.synced = true; else _outboxCache.push({ ...evt(Date.now()), synced: true }); });
           await pullProjectedPatientState(activeIncident.id);
           out.push(p.triage, p.patientStatus, p._recheckServer);
           _outboxCache = [...box];
         }
-        slow(() => {}); await pullProjectedPatientState(activeIncident.id); // the next pull
+        // The next pull; a sent change dated by a clock that was 3 hours ahead does not hold it back.
+        _outboxCache.push({ ...evt(Date.now() + 3 * 3600000), synced: true });
+        await new Promise((done) => setTimeout(done, 5));
+        slow(() => {}); await pullProjectedPatientState(activeIncident.id);
         out.push(p.triage, p.patientStatus, p._recheckServer);
         getSupabaseClient = real; _outboxCache = box; Object.assign(p, keep);
         return out.map(String).join();

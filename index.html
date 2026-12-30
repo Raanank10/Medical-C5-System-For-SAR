@@ -20791,8 +20791,9 @@ const VALID_LOCAL_STATUS = new Set(['identified','stabilizing','observing','evac
 // readAt: when the server rows were read. A change made (and even pushed) after that is not in them,
 // so those casualties are left for the next pull too.
 function patientsWithPendingLocalEdits(readAt=null){
-  let outbox=getOutbox();
-  return new Set(outbox.filter(e=>e.patient_id && (!e.synced || (readAt && Date.parse(e.local_timestamp||'')>=readAt))).map(e=>e.patient_id));
+  // A sent change "from the future" was made before this phone's clock was corrected back: not after the read.
+  const now=Date.now(), madeSince=e=>{ const at=Date.parse(e.local_timestamp||''); return at>=readAt && at<=now; };
+  return new Set(getOutbox().filter(e=>e.patient_id && (!e.synced || (readAt && madeSince(e)))).map(e=>e.patient_id));
 }
 function accessibilityFromServerStatus(access_status){
   if(access_status==='trapped' || access_status==='partial') return {accessibility:'trapped', trapStatus:'trapped'};
