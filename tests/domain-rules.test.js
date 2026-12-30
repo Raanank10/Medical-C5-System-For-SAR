@@ -170,9 +170,16 @@ assert.equal(rules.computeMstartTriage({ rr: 34, bp_estimate: "radial", avpu: "A
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 91 }), "red");
-assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 98 }), "green");
+assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 98 }), "yellow"); // green only for those who walk (owner 2026-12-30)
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "weak", avpu: "A", spo2: 98 }), "red"); // as in the sweep (owner 2026-12-30)
-assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98 }), "green");
+assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98 }), "yellow");
+for (const walks of [{ mstart: { walking: "yes" } }, { rapidWalking: true }, { immediate: { walking: true } }]) {
+  assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98 }, walks), "green");
+  for (const bad of [{ rr: 36 }, { rr: 0 }, { bp_estimate: "radial_weak" }, { avpu: "P" }, { spo2: 90 }]) {
+    assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98, ...bad }, walks), "red", JSON.stringify(bad));
+  }
+}
+for (const no of [{ mstart: { walking: "no" } }, { rapidWalking: false }, { rapidWalking: false, immediate: { walking: true } }, {}]) assert.equal(rules.casualtyWalks(no), false);
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ bp_estimate: "radial_weak" }), "red"); // enough by itself
 assert.deepEqual(rules.suggestMstartTriage({ vitals: { rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 } }), { triage: "red", reason: "דופק רדיאלי חלש", reasons: ["דופק רדיאלי חלש"] });
@@ -182,7 +189,7 @@ assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: null, avpu: null, 
 
 assert.deepEqual(
   rules.suggestMstartTriage({ vitals: { rr: 16, bp_estimate: "radial", avpu: "A", spo2: 98 } }),
-  { triage: "green", reason: "מדדים תקינים · AVPU A", reasons: [] },
+  { triage: "yellow", reason: "מדדים תקינים — ירוק רק למי שהולך", reasons: [] },
 );
 assert.equal(
   rules.suggestMstartTriage({ vitals: { rr: 8, bp_estimate: "carotid", avpu: "P", spo2: 90 } }).triage,
@@ -194,6 +201,14 @@ assert.equal(
 // first-pass sweep in index.html — distinct from suggestMstartTriage, which runs later during
 // full-vitals re-triage. Previously had zero test coverage despite making the sweep's black/red call.
 assert.equal(rules.suggestedSweepColor({ walking: "yes" }), "green");
+// Whoever needed the airway opened is red, also when breathing after it (owner 2026-12-30); black only when not.
+for (const after of ["yes", "unsure", null]) {
+  assert.equal(rules.suggestedSweepColor({ walking: "no", breathing: "yes", perfusion: "radial_strong", avpu: "A", airwayOpened: true, breathingAfterAirway: after }), "red", String(after));
+}
+// A red finding beats "walking" (owner 2026-12-30).
+for (const bad of [{ avpu: "V" }, { avpu: "P" }, { avpu: "U" }, { perfusion: "absent" }, { perfusion: "carotid_only" }, { perfusion: "radial_weak" }, { breathing: "no" }]) {
+  assert.equal(rules.suggestedSweepColor({ walking: "yes", ...bad }), "red", JSON.stringify(bad));
+}
 assert.equal(
   rules.suggestedSweepColor({ breathing: "no", airwayOpened: true, breathingAfterAirway: "no" }),
   "black",
@@ -206,8 +221,9 @@ assert.equal(
 // JumpSTART breathing bands for children under 8 (owner 2026-11-29): red below 15 or above 45.
 {
   const okVitals = { bp_estimate: "radial", avpu: "A", spo2: 98 };
-  const child = { patientAge: 6 };
-  const adult = { patientAge: 30 };
+  const walks = { mstart: { walking: "yes" } }; // green is only for those who walk
+  const child = { patientAge: 6, ...walks };
+  const adult = { patientAge: 30, ...walks };
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, child), "red");    // slow for a child
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, adult), "green"); // fine for an adult
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 14 }, child), "red");
@@ -217,12 +233,12 @@ assert.equal(
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 45 }, child), "green"); // edge: 45 is in band
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 46 }, child), "red");
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAgeGroup: "pediatric" }), "red");
-  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8 }), "green"); // 8 = adult (cutoff)
-  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "green");         // no patient = adult bands
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 8, ...walks }), "green"); // 8 = adult (cutoff)
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }), "yellow");        // no patient = adult bands, and nobody said they walk
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 7 }), "red");    // 7: child
-  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 9 }), "green");  // 9: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 9, ...walks }), "green");  // 9: adult
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 0, patientAgeGroup: "pediatric" }), "red"); // infant
-  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc" }), "green"); // unreadable age: adult
+  assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc", ...walks }), "green"); // unreadable age: adult
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: "abc", patientAgeGroup: "pediatric" }), "red");
   // the existing isPediatricPatient rule: a stated pediatric group or an age under 8 makes a child
   assert.equal(rules.computeMstartTriage({ ...okVitals, rr: 12 }, { patientAge: 5, patientAgeGroup: "adult" }), "red");
