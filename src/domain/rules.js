@@ -140,8 +140,20 @@
     return { cls: "ok", minutes: Math.floor(age / 60000), remainingMinutes };
   }
 
+  // Did the pulse felt by hand get worse (CRITICAL, owner 2026-12-30)? With nothing felt earlier there
+  // is nothing to compare: a first weak radial pulse is not a drop. No radial pulse at all (carotid
+  // only, or none) is dangerous on a first check too.
+  const PERFUSION_RANK = { radial_strong: 0, radial: 0, radial_weak: 1, weak: 1, carotid_strong: 2, carotid: 2, carotid_weak: 3, absent: 4 };
+  function perfusionWorsened(previous, next) {
+    const to = PERFUSION_RANK[next];
+    const from = PERFUSION_RANK[previous];
+    if (to === undefined) return false;
+    return from === undefined ? to >= PERFUSION_RANK.carotid_strong : to > from;
+  }
+
   // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
-  // 2026-12-28: "low" below the first, "high" above the second. Display only: MSTART never uses pulse.
+  // 2026-12-28: "low" below the first, "high" above the second. "High" is also where slowPulseClimb
+  // starts. MSTART never uses pulse.
   function pulseLimits(patient) {
     return isPediatricPatient(patient) ? { low: 70, high: 140 } : { low: 60, high: 100 };
   }
@@ -150,7 +162,7 @@
   // fall to the last counted reading, so a slow climb adds up (104, 114, 122 = +18) and an older
   // rise never hides a fall that came after it. A step back of one count (one missed beat in 15 s is
   // 4/min, one missed breath in 30 s is 2/min, 1% SpO2) does not end the run: 104, 114, 113, 122 is
-  // still +18. Display only: it raises no alert and has no clinical limit. Null when fewer than two
+  // still +18. It has no limit of its own and raises nothing; slowPulseClimb builds on it. Null when fewer than two
   // readings were counted, or when the last one is not the value on the screen.
   const TREND_COUNT_STEP = { pulse: 4, rr: 2, spo2: 1 };
   function vitalTrend(history, key, shownValue) {
@@ -175,7 +187,43 @@
         start = point;
       }
     }
-    return { from: start.v, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+    return { from: start.v, since: start.t, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+  }
+
+  // Slow pulse climb (owner, clinically approved 2026-12-28): the deterioration flag needs a jump of
+  // 25 between two checks, so 104, 114, 122 raised nothing. A yellow "count again, check for bleeding"
+  // prompt when the last two counted checks each rose, by 16 or more since the climb began, counted
+  // within 90 minutes, to above the "high" limit (pulseLimits: 100, children under 8: 140). Once per
+  // climb, and again only after another 16. Never for a casualty who needs no vitals (deceased, black,
+  // handed over). It changes no triage and is not an alert; no prompt never means no bleeding.
+  // Returns null, or the open climb: `at` is the reading that raised it (a tap on "checked" closes
+  // that one only), from / to / minutes are the whole climb up to the last counted pulse.
+  const PULSE_CLIMB_RISE = 16;
+  const PULSE_CLIMB_WINDOW_MS = 90 * 60000;
+  function slowPulseClimb(patient = {}) {
+    if (!needsVitals(patient)) return null;
+    const points = (Array.isArray(patient.vitalsHistory) ? patient.vitalsHistory : [])
+      .filter((h) => h && Number.isFinite(h.t) && h.pulse > 0)
+      .sort((a, b) => a.t - b.t);
+    const high = pulseLimits(patient).high;
+    let raised = null;
+    for (let i = 2; i < points.length; i += 1) {
+      const now = points[i];
+      if (now.pulse <= high || now.pulse <= points[i - 1].pulse || points[i - 1].pulse <= points[i - 2].pulse) continue;
+      const recent = points.slice(0, i + 1).filter((h) => now.t - h.t <= PULSE_CLIMB_WINDOW_MS);
+      const climb = vitalTrend(recent, "pulse", now.pulse);
+      if (!climb || climb.delta < PULSE_CLIMB_RISE) continue;
+      // The same climb is judged on all its readings, not on the 90 minutes: a climb that outlasts the
+      // window is still one climb and needs another 16.
+      const whole = vitalTrend(points.slice(0, i + 1), "pulse", now.pulse);
+      if (raised && raised.t > whole.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
+      raised = now;
+    }
+    const last = points[points.length - 1];
+    if (!raised || last.pulse <= high) return null;
+    const whole = vitalTrend(points, "pulse", last.pulse);
+    if (!whole || whole.delta <= 0 || whole.since >= raised.t) return null; // that climb is over
+    return { at: raised.t, from: whole.from, to: last.pulse, minutes: whole.minutes };
   }
 
   // What the medic's patient list shows for the vitals clock. "measured" = a real vitals reading
@@ -268,6 +316,12 @@
   // breathing (-> black) and a black casualty who breathes again (-> red: back in the evacuation order).
   const PRIORITY_RANK = { green: 1, yellow: 2, red: 3 };
   const MSTART_CATEGORIES = ["green", "yellow", "red", "black"];
+  // A red casualty whose last pulse felt by hand is a weak radial one is probably in hypovolemic shock and
+  // may lose it again: no suggestion to lower the priority until a strong one is felt (owner 2026-12-30).
+  function weakPulseKeepsRed(currentTriage, bpEstimate) {
+    return currentTriage === "red" && ["radial_weak", "weak"].includes(bpEstimate);
+  }
+
   function priorityRecommendationDirection(current, suggested) {
     if (!MSTART_CATEGORIES.includes(suggested) || current === suggested) return null;
     const from = PRIORITY_RANK[current];
@@ -1144,6 +1198,7 @@
     shouldPromptYellowTrend,
     pcReviewState,
     priorityRecommendationDirection,
+    weakPulseKeepsRed,
     supplyCancelReasonValid,
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
@@ -1159,6 +1214,8 @@
     vitalsIntervalMsFor,
     vitalsTimer,
     vitalTrend,
+    slowPulseClimb,
     pulseLimits,
+    perfusionWorsened,
   };
 });

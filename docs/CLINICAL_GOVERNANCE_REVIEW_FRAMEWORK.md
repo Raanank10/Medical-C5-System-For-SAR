@@ -95,15 +95,21 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 
 ## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.127)
 
-Display only: none of these change triage or raise an alert.
+None of these change triage, and only the last row raises an alert. The slow pulse climb is a prompt to count again and check for bleeding.
 
 | Parameter | Value | Status |
 |---|---|---|
 | Pulse word and color (`pulseLimits`) | Adults: low below 60, high above 100. Children under 8: low below 70, high above 140 | Clinically verified by the owner, 2026-12-28 |
 | SpO2 word and color | Low below 94, borderline 94-96 | Existing color limits; the words were approved with the screen design, 2026-12-28 |
 | Trend (`vitalTrend`) | From the start of the current rise or fall; a step back of up to pulse 4, breathing 2, SpO2 1 is counting noise | The noise steps come from how each vital is counted; not separately reviewed |
+| Slow pulse climb (`slowPulseClimb`, V2.99.128) | Two rising checks in a row, 16 or more since the climb began, within 90 minutes, to above 100 (children under 8: above 140); again only after another 16 | Clinically approved by the owner, 2026-12-28 |
+| CRITICAL from the pulse felt by hand (`perfusionWorsened`) | Worse than the last one felt in the past 30 minutes (when it was felt, not when vitals were last taken; one inferred from walking does not count; one felt on another phone does). With none: only no radial pulse (carotid only, or none), never a first weak radial pulse. As before, only within 30 minutes of the last vitals or of the registration, so a first check of a swept casualty raises no CRITICAL; MSTART still suggests red | Clinically approved by the owner, 2026-12-30 |
 
-**Questions for the reviewer**: Should a slow climb alert (104 to 122 in 20 minutes raises nothing, because the pulse flag needs a change of 25 between two checks)? AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
+What the slow climb rule rests on: a simulation with our own counting-error assumptions (adults only, a check every 10 minutes, one hour), not patient data. It prompted for 54-69% of casualties climbing from 104 to 122 in 20 minutes and 85-90% climbing from 100 to 130 in an hour, and for 2-15% of casualties whose pulse was steady. The child limit was not simulated. It misses real climbs, so no prompt must never be read as "not bleeding".
+
+MSTART ignores the pulse, so it can suggest a lower priority ("שיפור במדדים") while the pulse climbs. That suggestion waits while the prompt is open, until "נבדק" or the end of the climb; a suggestion to raise the priority never waits (owner, 2026-12-29). A check that raised a deterioration flag or CRITICAL offers no lower priority at all, and on a red casualty either one shows the "פצוע אדום מידרדר" card (owner, 2026-12-30). Raising a casualty to red after such a check shows that card right away, until it is answered or another phone's newer reading arrives (owner, 2026-12-30). A card from a check on a casualty already red stays until answered or the next check. Both show the check's age; there is no age limit (not discussed). A red casualty whose last pulse felt is a weak radial one is probably in hypovolemic shock and may lose it again: no lower priority is suggested until a strong radial pulse is felt (`weakPulseKeepsRed`, owner, 2026-12-30). The medic can still change the color by hand. A pulse that falls by 25 or more (flag), or by 20% or more within 30 minutes (CRITICAL), therefore delays the suggestion by a check, also when it is settling.
+
+**Questions for the reviewer**: AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red? A weak radial pulse is red in the sweep (`suggestedSweepColor`) but yellow when suggested from vitals (`computeMstartTriage`): which is right?
 
 ## What the System Already Does to Support Human Override
 
