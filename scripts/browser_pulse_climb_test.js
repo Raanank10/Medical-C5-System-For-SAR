@@ -14,7 +14,7 @@ const ID = 'tour-r1';
 // Resets the casualty: rows are [minutes ago, pulse].
 const setup = (page, rows, patch = {}) => page.evaluate(([id, list, extra]) => {
   const x = patients.find((q) => q.id === id), n = Date.now();
-  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
+  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'lastFelt', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
   const rest = { spo2: 97, rr: 18, avpu: 'A', bp_estimate: 'radial' };
   Object.assign(x, { triage: 'green', patientStatus: 'in_treatment', alert: false, deterioration: [], events: [] });
   x.vitalsHistory = list.map(([a, pulse]) => ({ t: n - a * 60000, pulse, ...rest }));
@@ -229,17 +229,18 @@ const look = (page) => page.evaluate((id) => {
         x.vitals = { ...x.vitals, bp_estimate: value };
         x.vitalsHistory = x.vitalsHistory.map((h) => ({ ...h, bp_estimate: value }));
         if (was && was[1] != null) x.vitalsObserved.bp_estimate = { at: n - was[1] * 60000, src: 'sheet' }; else delete x.vitalsObserved.bp_estimate;
-        if (more.remoteSkipped) { // another phone's newer reading replaced the values, without a palpation
-          x.vitalsHistory = [{ ...x.vitalsHistory[0], t: n - was[1] * 60000 }, { ...x.vitalsHistory[1], bp_estimate: null }];
-          x.vitals.bp_estimate = null;
-        }
+        const pull = () => applyRemoteVitals(more.remote.map(([min, payload]) => ({
+          patient_id: id, device_id: 'OTHER', actor_role: 'medic', local_timestamp: new Date(n - min * 60000).toISOString(), payload_json: { pulse: 100, ...payload } })));
+        if (more.remote && !more.whileOpen) pull();
         if (more.emptyHistory) x.vitalsHistory = [];
         goTo('dashboard'); openQuickVitals(id);
         counts.mpulse15 = 25; markCounted('mpulse15');
+        if (more.whileOpen) pull();
         if (next) document.querySelector(`#modal-bp-grid .bp-btn[data-bp="${next}"]`).click();
         modalTreatmentNeeded = false;
         await saveModalVitals();
-        return { text: x.criticalVitals ? x.criticalVitals.text : null, card: !!x.redDeteriorationPrompt, detail: deteriorationIndex(x).detail };
+        const sent = state.localEvents.filter((e) => e.type === 'VITALS_RECORDED').map((e) => e.payload_json).pop() || {};
+        return { bp: x.vitals.bp_estimate, age: sent.bp_estimate_age_min, text: x.criticalVitals ? x.criticalVitals.text : null, card: !!x.redDeteriorationPrompt, detail: deteriorationIndex(x).detail };
       }, [ID, felt, now, extra]);
     };
     const first = (words) => new RegExp(`מישוש ראשון.*${words}`);
@@ -250,7 +251,12 @@ const look = (page) => page.evaluate((id) => {
       [null, 'absent', first('לא נמוש')],
       [null, 'carotid_weak', first('קרוטיד חלש'), { emptyHistory: true }],
       [['radial_strong', 20], 'radial_weak', drop],
-      [['radial_strong', 20], 'radial_weak', drop, { remoteSkipped: true }],
+      // From another phone: a newer count without a palpation, two readings in one pull, a carried value with its age.
+      [['radial_strong', 20], 'radial_weak', drop, { remote: [[5, {}]] }],
+      [null, 'radial_weak', drop, { remote: [[20, { bp_estimate: 'radial_strong' }], [5, {}]] }],
+      [null, 'radial_weak', null, { remote: [[5, { bp_estimate: 'radial_strong', bp_estimate_age_min: 175 }]] }],
+      [null, 'carotid_weak', first('קרוטיד חלש'), { remote: [[5, { bp_estimate: 'carotid_weak', bp_estimate_age_min: 175 }]] }],
+      [null, 'radial_weak', drop, { remote: [[5, { bp_estimate: 'radial_strong', bp_estimate_age_min: 15 }]] }],
       [['radial_strong', 180], 'radial_weak', null], // too old to be "the last one"
       [['carotid_weak', 180], 'carotid_weak', first('קרוטיד חלש')], // the same answer, felt again
       [['carotid_weak', 180], null, null], // not felt again
@@ -262,6 +268,15 @@ const look = (page) => page.evaluate((id) => {
       assert.match(r.text, words, what); assert.doesNotMatch(r.text, /undefined|null|NaN/, what);
       assert.equal(r.card, true, what); assert.match(r.detail, /חשד הידרדרות/, what);
     }
+    // Not felt now: sent with its age. Another phone's newer answer that came while the sheet was open is kept.
+    let c = await feel(['radial_strong', 20], null);
+    assert.deepEqual([c.bp, c.age], ['radial_strong', 20]);
+    c = await feel(['radial_strong', 20], null, { remote: [[1, { bp_estimate: 'radial_weak' }]], whileOpen: true });
+    assert.deepEqual([c.bp, c.age], ['radial_weak', 1]);
+    c = await feel(['radial_strong', 20], 'radial_strong');
+    assert.deepEqual([c.bp, c.age], ['radial_strong', undefined]);
+    c = await feel(['radial_strong', null], 'radial_strong'); // inferred from walking, now really felt
+    assert.deepEqual([c.bp, c.age, c.text], ['radial_strong', undefined, null]);
     await setup(page, [[10, 100]], { triage: 'yellow' });
     await count(page, 76);
     assert.equal((await offer()).card, null, 'the red card is for red casualties only');

@@ -4812,11 +4812,19 @@ function hasMeasuredVitals(p={}){ return FULL_SET_VITALS.every(k=>vitalObserved(
 // The pulse location someone last felt by hand, and when; null when nobody felt one in the past 30
 // minutes. Checks that skip it carry the old value on, so its age is the observation's, never the
 // last check's, and one inferred from walking was not felt.
+// p.lastFelt keeps one that a newer reading from another phone, without a palpation, replaced.
 function lastFeltPulse(p, nowMs){
-  const at=legacyObserved(p).bp_estimate?.at;
-  if(!at || nowMs-at>30*60000) return null;
-  const value=p.vitals?.bp_estimate || (p.vitalsHistory||[]).filter(h=>h && h.bp_estimate && h.t>=at-1000).sort((a,b)=>a.t-b.t)[0]?.bp_estimate;
-  return value ? {value, minutes:Math.max(0,(nowMs-at)/60000)} : null;
+  const own=legacyObserved(p).bp_estimate;
+  const felt=[own?.at && p.vitals?.bp_estimate ? {value:p.vitals.bp_estimate, at:own.at} : null, p.lastFelt]
+    .filter(f=>f?.value && f.at).sort((a,b)=>b.at-a.at)[0];
+  if(!felt || nowMs-felt.at>30*60000) return null;
+  return {value:felt.value, minutes:Math.max(0,(nowMs-felt.at)/60000)};
+}
+// The pulse felt by hand in another phone's reading: a check that skipped it carries the old one on
+// and says how many minutes old it was (bp_estimate_age_min; an older build does not say).
+function remoteFelt(row, at){
+  const pl=row.payload_json||{}, value=sanitizeRemoteVitals(pl).bp_estimate, age=Number(pl.bp_estimate_age_min);
+  return value ? {value, at:at-(Number.isFinite(age) && age>0 ? age*60000 : 0)} : null;
 }
 function vitalSourceTag(p={}, key){
   const o=p.vitalsObserved?.[key];
@@ -5852,7 +5860,7 @@ let tqData = {time:null, timeTyped:false, limbs:new Set()};
 // Modal
 let modalPid = null;
 let modalVitals = {...VITALS_BASELINE};
-let modalBpTapped = false; // the pulse was felt again, also when the same answer is tapped
+let modalTapped = new Set(); // AVPU / pulse felt: checked again, also when the same answer is tapped
 let modalVitalsAtOpen = {}; // to tell an AVPU / perfusion the medic chose from one carried over untouched
 let modalTreatmentNeeded = null;
 let modalTreatments = new Set();
@@ -16872,7 +16880,7 @@ function openQuickVitals(pid){
   ['avpu','bp_estimate'].forEach(k=>{ if(shown[k]!=null && !vitalObserved(p,k)) shown[k]=null; });
   modalVitals={...shown};
   modalVitalsAtOpen={...shown};
-  modalBpTapped=false;
+  modalTapped=new Set();
   resetCounted('m');
   modalSpo2Active=p.vitals.spo2 != null;
   modalVitals.spo2=null; // the last reading is shown as a starting point, not re-recorded
@@ -16911,11 +16919,11 @@ function toggleModalSpo2(){
 }
 function selectModalBP(btn,val){
   document.querySelectorAll('#modal-bp-grid .bp-btn').forEach(b=>b.classList.remove('selected'));
-  btn.classList.add('selected'); modalVitals.bp_estimate=val; modalBpTapped=true;
+  btn.classList.add('selected'); modalVitals.bp_estimate=val; modalTapped.add('bp_estimate');
 }
 function selectModalAVPU(val){
   document.querySelectorAll('#modal-avpu-grid .avpu-btn').forEach(b=>b.classList.remove('selected'));
-  document.getElementById('mavpu-'+val).classList.add('selected'); modalVitals.avpu=val;
+  document.getElementById('mavpu-'+val).classList.add('selected'); modalVitals.avpu=val; modalTapped.add('avpu');
 }
 function resetModalTreatmentUi(){
   document.querySelectorAll('#modal-treatment-needed-grid .tap-btn,#modal-treatment-choices .chip').forEach(b=>b.classList.remove('selected'));
@@ -17018,10 +17026,12 @@ async function saveModalVitals(){
   // An AVPU / perfusion carried over untouched is a new observation only if it was one before.
   const obs=legacyObserved(p);
   ['avpu','bp_estimate'].forEach(k=>{
-    if(next[k]!=null && next[k]===modalVitalsAtOpen[k] && !obs[k]) next[k]=null;
+    // Another phone's newer answer that arrived while the sheet was open is the one carried over.
+    if(!modalTapped.has(k) && next[k]===modalVitalsAtOpen[k] && prev[k]!=null) next[k]=modalVitalsAtOpen[k]=prev[k];
+    if(next[k]!=null && next[k]===modalVitalsAtOpen[k] && !obs[k] && !modalTapped.has(k)) next[k]=null;
   });
   const lastFelt=lastFeltPulse(p, Date.now());
-  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k] && !(k==='bp_estimate' && modalBpTapped)));
+  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k] && !modalTapped.has(k)));
   // Saving with nothing counted or chosen would only restart the reassessment clock and tell the
   // server vitals were taken (owner, 2026-10-23): refused instead.
   if(!measuredNow.length && !modalSpo2Unavailable){
@@ -17056,7 +17066,7 @@ async function saveModalVitals(){
     // CRITICAL on every re-check that skipped the pulse).
     const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse * 100) : 0;
     const lastBp = lastFelt?.value || null;
-    const bpWorsened = measuredNow.includes('bp_estimate') && C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
+    const bpWorsened = measuredNow.includes('bp_estimate') && bpUiValue(lastBp)!==next.bp_estimate && C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
     if(pulseDrop >= 20 || bpWorsened){
       criticalEvent = pulseDrop < 20 && !lastBp
         ? `🚨 CRITICAL: מישוש ראשון — ${feltPulse(next.bp_estimate)}` // nothing earlier: not a "drop"
@@ -17152,7 +17162,8 @@ async function saveModalVitals(){
   // Previously this only wrote to p.events (local UI timeline) and never reached the outbox at
   // all — vitals recorded through this modal never synced. VITALS_RECORDED is the server's
   // actual recognized type (client-only VITALS_UPDATED above is kept for the in-app timeline).
-  saveLocalEvent({type:'VITALS_RECORDED', detail, warn:flags.length>0, patient_id:p.id, payload_json:{...next, siteId:p.siteId}});
+  const bpCarried=next.bp_estimate!=null && !measuredNow.includes('bp_estimate') && obs.bp_estimate?.at; // not felt now: say how old it is
+  saveLocalEvent({type:'VITALS_RECORDED', detail, warn:flags.length>0, patient_id:p.id, payload_json:{...next, siteId:p.siteId, ...(bpCarried ? {bp_estimate_age_min:Math.round((savedAt-obs.bp_estimate.at)/60000)} : {})}});
   const treatmentText=modalTreatmentText();
   queueModalTreatmentEvents(p, treatmentText, medicName);
   if(modalTreatmentNeeded===false){
@@ -22128,20 +22139,27 @@ async function pullRemoteVitals(incidentId){
 function applyRemoteVitals(rows){
   const me=getDeviceId();
   const latest={}; // patient_id -> newest reading from another device
+  const felt={}; // patient_id -> newest pulse felt by hand, which the newest reading may lack
   rows.forEach(row=>{
     if(!row || !row.patient_id || row.device_id===me) return;
     const at=Date.parse(row.local_timestamp);
     if(!Number.isFinite(at)) return;
     if(!latest[row.patient_id] || at>latest[row.patient_id].at) latest[row.patient_id]={at, row};
+    const f=remoteFelt(row, at);
+    if(f && !(felt[row.patient_id]?.at>=f.at)) felt[row.patient_id]=f;
   });
   let changed=false;
   patients.forEach(p=>{
     const hit=latest[p.id];
+    const own=legacyObserved(p).bp_estimate, had=own?.at && p.vitals?.bp_estimate ? {value:p.vitals.bp_estimate, at:own.at} : null;
+    const newestFelt=[had, felt[p.id], p.lastFelt].filter(Boolean).sort((a,b)=>b.at-a.at)[0];
+    if(newestFelt && newestFelt.at!==p.lastFelt?.at){ p.lastFelt=newestFelt; changed=true; }
     if(!hit || hit.at<=vitalsValuesTime(p)) return;
     const v=sanitizeRemoteVitals(hit.row.payload_json);
     if(v.pulse==null && v.spo2==null && v.rr==null && v.bp_estimate==null && v.avpu==null) return;
     p.vitals=v;
     p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, hit.at, 'remote')};
+    if(v.bp_estimate) p.vitalsObserved.bp_estimate.at=remoteFelt(hit.row, hit.at).at;
     p.vitalsValuesAt=hit.at;
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
     p.vitalsHistory=p.vitalsHistory||[];
