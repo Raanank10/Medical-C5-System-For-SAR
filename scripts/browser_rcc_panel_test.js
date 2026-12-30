@@ -414,6 +414,24 @@ async function checkSuspectedDead(browser, rel, file, user) {
   const dead = SERVER.dead; SERVER.dead = null; SERVER.boards[INC1][1].priority = 'urgent';
   await refresh(); v = await view();
   assert(v[1].prio === 'urgent' && v[1].blocked && !v[1].extract, `${where}: a corrected triage removes the mark and asks for a medic again (got ${JSON.stringify(v)})`);
+  // Removed marks are said out loud, and stay until "ראיתי" (V2.99.125).
+  const alarm = () => page.evaluate((id) => ({ banner: document.querySelector('[data-rcc-banner="dead_removed"]')?.innerText || '', n: _rescueDeadRemoved.length,
+    row: document.querySelector(`[data-rescue-dead-removed="${id}"]`)?.innerText || '', feed: _rccEvacFeed.filter((m) => m.stage === 'dead_removed').length }), pid(2));
+  let al = await alarm();
+  assert(al.n === 1 && al.banner.includes('P002-AA') && al.banner.includes('הוסר') && al.row.includes('הפצוע חי') && al.feed === 1, `${where}: a corrected triage alerts (got ${JSON.stringify(al)})`);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-removed.png` });
+  await page.evaluate(() => expireRccEvacBanner()); await refresh(); al = await alarm();
+  assert(al.n === 1 && al.banner && al.feed === 1, `${where}: the alert does not time out or repeat (got ${JSON.stringify(al)})`);
+  // Marked again before "ראיתי": the banner must not keep saying the casualty is alive.
+  SERVER.dead = dead; SERVER.boards[INC1][1].priority = 'not_urgent'; await refresh(); al = await alarm();
+  assert(al.n === 0 && !al.banner, `${where}: marked again closes the banner (got ${JSON.stringify(al)})`);
+  SERVER.dead = { [INC1]: [] }; SERVER.boards[INC1][1].priority = 'urgent'; await refresh(); al = await alarm();
+  assert(al.n === 1 && al.banner, `${where}: removed again alerts again (got ${JSON.stringify(al)})`);
+  // A reload before "ראיתי" keeps the alert, for the same user only.
+  const kept = await page.evaluate(() => { saveDemoState(); const s = JSON.parse(JSON.stringify(rescueDeadToSave())); _rescueDeadShown = new Set(); _rescueDeadRemoved = []; _rescueDeadSaved = { ...s, user: 'someone-else' }; renderRccEvacBanner(); checkRescueDeadRemoved(); const other = _rescueDeadRemoved.length; _rescueDeadSaved = s; checkRescueDeadRemoved(); return { other, own: _rescueDeadRemoved.length, banner: !!document.querySelector('[data-rcc-banner="dead_removed"]') }; });
+  assert(kept.other === 0 && kept.own === 1 && kept.banner, `${where}: saved for the same user (got ${JSON.stringify(kept)})`);
+  await page.click('#rcc-evac-banner button'); al = await alarm();
+  assert(al.n === 0 && !al.banner && al.row, `${where}: "ראיתי" closes the banner, the row keeps the line (got ${JSON.stringify(al)})`);
   // Corrected to yellow / green: the board stays "not urgent", the refreshed marks remove it.
   SERVER.dead = { [INC1]: [] }; SERVER.boards[INC1][1].priority = 'not_urgent';
   await refresh(); v = await view();
@@ -421,13 +439,37 @@ async function checkSuspectedDead(browser, rel, file, user) {
   // The same correction while only the marks call fails: a fresh board never keeps an old mark.
   SERVER.dead = dead; await refresh(); v = await view();
   assert(v[1].prio === 'suspected_dead', `${where}: marked again (got ${JSON.stringify(v)})`);
+  al = await alarm();
+  assert(al.n === 0 && !al.row, `${where}: marked again: no "removed" line (got ${JSON.stringify(al)})`);
+  const age = () => page.evaluate((id) => { updateDemoStatus(); return document.querySelector(`[data-rescue-dead-age="${id}"]`)?.innerText || ''; }, pid(2));
+  assert((await age()) === '', `${where}: up to date, no age (got ${await age()})`);
   SERVER.dead = null; await refresh(); v = await view();
   assert(v[1].prio === 'not_urgent' && v[1].blocked && !v[1].extract, `${where}: a failed marks call drops the mark (got ${JSON.stringify(v)})`);
   assert(await page.evaluate((id) => _rescueSuspectedDead[id].size === 0, INC1), `${where}: the overview drops it too`);
+  al = await alarm();
+  assert(al.n === 0 && !al.row, `${where}: a failed marks call is not a correction, no alert (got ${JSON.stringify(al)})`);
+  // ... also when the app was reloaded in between (the mark is saved as shown, not only on the casualty).
+  await page.evaluate(async () => { await saveDemoState(); _rescueDeadShown = new Set(); _rescueDeadSaved = JSON.parse(await secureGetItem(DEMO_STORAGE_KEY)).rescueDead; });
+  SERVER.dead = { [INC1]: [] }; await refresh(); al = await alarm();
+  assert(al.n === 1, `${where}: the correction is announced once the server answers again (got ${JSON.stringify(al)})`);
+  await page.evaluate(() => dismissRccEvacBanner());
   // Offline (the board fails too): the last answer stays.
   SERVER.dead = dead; await refresh();
   await page.evaluate(async (id) => { const c = { rpc: async () => ({ data: null, error: { message: 'offline' } }) }; await pullRescuePatientBoard(c, id); await fetchRescueSuspectedDead(c, id, false); }, INC1);
   assert(await page.evaluate((a) => _rescueSuspectedDead[a[0]].has(a[1]), [INC1, pid(2)]), `${where}: offline keeps the last mark`);
+  // ... and says how old it is, on the row and in the extraction confirmation.
+  await page.evaluate((id) => { patients.find((x) => x.id === id).rescueDeadCheckedAt = Date.now() - 20 * 60000; }, pid(2));
+  assert((await age()).includes('לפני 20 דק') && (await age()).includes('ייתכן שבוטל'), `${where}: an old mark says its age (got ${await age()})`);
+  if (process.env.SHOT) { await page.locator('[data-rescue-dead-age]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOT}-old.png` }); }
+  const sheetAge = await page.evaluate((id) => { const need = rescueExtractionNeedsMedic; rescueExtractionNeedsMedic = () => null; openTransitDestinationSheet(id, 'rescue'); rescueExtractionNeedsMedic = need;
+    const s = document.querySelector('[data-rescue-dead-sheet-age]')?.innerText || ''; closeTransitSheet(); return s; }, pid(2));
+  assert(sheetAge.includes('לפני 20 דק'), `${where}: the confirmation says it too (got ${sheetAge})`);
+  // Corrected while the app was closed: the mark saved on the phone still counts as shown.
+  await page.evaluate(() => { _rescueDeadShown = new Set(); _rescueSuspectedDead = {}; _rescueDeadCheckedAt = {}; });
+  SERVER.dead = { [INC1]: [] }; await page.evaluate((id) => pullProjectedPatientState(id), INC1); al = await alarm();
+  assert(al.n === 1, `${where}: a correction made while the app was closed alerts (got ${JSON.stringify(al)})`);
+  await page.evaluate(() => dismissRccEvacBanner());
+  SERVER.dead = dead; await refresh();
   // A black left on the phone (a role change) never beats a board row that says urgent.
   assert(await page.evaluate((id) => { const p = patients.find((x) => x.id === id), keep = [p.triage, p.rescuePriority]; p.triage = 'black'; p.rescuePriority = 'urgent'; const r = isDeceasedForEvac(p); [p.triage, p.rescuePriority] = keep; return r === false; }, pid(2)), `${where}: the board beats a leftover black`);
   // The triage is corrected while the confirmation is open: nothing is recorded, the destination is asked.
