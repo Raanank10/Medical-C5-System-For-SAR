@@ -1,5 +1,6 @@
 -- 119: the stored after-action report keeps each casualty's own times (WP-16, debrief page).
--- NOT APPLIED LIVE: waits for the owner's approval.
+-- Owner approved 2026-12-30 in the conversation (the count stops at handover); applied live the same day
+-- with apply_migration as 119_report_casualty_timeline. Both live bodies compared by md5 right after.
 --
 -- Why. The debrief page shows registration and handover only, so a drill cannot show where care
 -- stalled in between. Two stored numbers also mislead:
