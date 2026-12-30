@@ -12058,11 +12058,12 @@ const overrideBaseline=(p)=>!p.mstart?.overrideReason ? null : p.mstart.override
 // Breathing at any rate is not worse than the "not breathing" that was already known.
 const knownLevel=(found, k)=>Math.max(found[k]||0, ['slow','fast'].includes(k) && found.apnoea ? 1 : 0);
 function newRedFinding(p, base){ const now=redFindings(p); return !!base && Object.keys(now).some(k=>now[k]>knownLevel(base.found, k)); }
-// One that cleared is forgotten, so it counts again if it comes back; only a new value clears one, never an age
-// edit. Runs before and after vitals are written too, so nothing between two sweep taps is missed.
-function settleOverrideFindings(p, base=overrideBaseline(p)){
+// One that cleared is forgotten, so it counts again if it comes back; only a newly measured
+// value clears one (or "breathing" answered in the sweep), never an age edit or a check that did not measure it. Runs before and after vitals are written too, so nothing between two sweep taps is missed.
+function settleOverrideFindings(p, base=overrideBaseline(p), key=null){
   if(!base) return;
-  const now=redFindings(p), values=observedForTriage(p), from={apnoea:'rr',slow:'rr',fast:'rr',spo2:'spo2',avpu:'avpu',pulse:'bp_estimate'};
+  const now=redFindings(p), seen=observedForTriage(p), measured=k=>seen[k]!=null || (k==='rr' && key==='breathing');
+  const values=Object.fromEntries(Object.keys(seen).map(k=>[k, measured(k)?seen[k]:base.values[k]])), from={apnoea:'rr',slow:'rr',fast:'rr',spo2:'spo2',avpu:'avpu',pulse:'bp_estimate'};
   p.mstart.overrideFindings={values, found:Object.fromEntries(Object.keys(now).map(k=>{
     const level=knownLevel(base.found, k);
     return [k, from[k] && base.values[from[k]]!==values[from[k]] ? Math.min(now[k], level) : level];
@@ -12123,7 +12124,7 @@ function syncPatientFromSweep(p, key=null){
   if(newRed){
     Object.assign(p.mstart, {overrideReason:'', blackUndone:false, heldColor:null});
     suggested=suggestedSweepColor(p.mstart); blackDecided=p.mstart.blackConfirmed===true;
-  }else settleOverrideFindings(p, known);
+  }else settleOverrideFindings(p, known, key);
   p.mstart.blackPending=suggested==='black' && !blackDecided;
   p.mstart.color=p.mstart.blackPending ? 'red' : suggested;
   // The colour follows what was found and is shown, also when the sweep did not ask it (owner 2026-12-30):

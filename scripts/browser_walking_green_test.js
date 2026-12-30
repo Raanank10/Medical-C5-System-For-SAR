@@ -122,6 +122,11 @@ const ID = 'tour-r1';
       // Vitals from another phone, by the real path: clearing and returning between two taps, and a choice saved by an older build.
       const remote = (x, v) => { wait(); applyRemoteVitals([{ patient_id: x.id, device_id: 'other-phone', local_timestamp: new Date(Date.now()).toISOString(), payload_json: v }]); };
       { const x = chosen(['avpu', 'V']); remote(x, { avpu: 'A', rr: 16 }); remote(x, { avpu: 'V', rr: 16 }); other(); out.remote = [x.triage]; }
+      // A check that did not measure the known finding is not a recheck of it; a measured normal value is.
+      [[['avpu', 'V'], { rr: 18, pulse: 80 }], [['perfusion', 'radial_weak'], { rr: 18 }]].forEach(([a, v]) => { const x = chosen(a); remote(x, v); other(); out.same.push(x.triage); });
+      [[{ spo2: 90 }, { spo2: 96 }], [{ rr: 36 }, { rr: 18 }]].forEach(([bad, good]) => {
+        const x = normal(); remote(x, bad); wait(); overrideSweepColor('yellow'); remote(x, { pulse: 80 }); other(); remote(x, bad); other(); out.same.push(x.triage); remote(x, good); remote(x, bad); other(); out.remote.push(x.triage); });
+      { const x = chosen(['breathing', 'no']); tap('breathing', 'yes'); const a = x.triage; tap('breathing', 'no'); out.remote.push([a, x.triage].join()); }
       [undefined, ['AVPU V']].forEach((old) => { const x = chosen(['avpu', 'V']); x.mstart.overrideFindings = old; other(); out.remote.push(x.triage); remote(x, { avpu: 'V', rr: 36 }); other(); out.remote.push(x.triage); });
       { const x = chosen(); delete x.mstart.overrideFindings; remote(x, { avpu: 'A', rr: 36 }); closeSweepMarker(); out.remote.push(x.triage); }
       const undo = (x, colour) => { clearBlackMarks(x, colour, Date.now()); x.triage = colour; x.patientStatus = 'stabilizing'; };
@@ -142,7 +147,7 @@ const ID = 'tour-r1';
       elsewhere: Array(4).fill('red,red'), cardThenRed: Array(4).fill('red'), cardThenFinding: Array(3).fill('red'), loweredOnPurpose: 'yellow',
       realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'red',
       overOverride: ['yellow', 'red', 'yellow'], oldRedAnswer: 'red,true', oldRecord: 'yellow', heldSays: true, cancelledThenNormal: 'red',
-      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], red: ['red', 'red'], failedRecheck: 'yellow,red,true', remote: ['red', 'yellow', 'red', 'yellow', 'red', 'red'], same: Array(7).fill('yellow'), worse: Array(4).fill('red'), rechecked: 'green,false', undone: ['yellow', 'red'], neverBlackAlone: 'red,true',
+      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], red: ['red', 'red'], failedRecheck: 'yellow,red,true', remote: ['red', 'red', 'red', 'yellow,red', 'yellow', 'red', 'yellow', 'red', 'red'], same: Array(11).fill('yellow'), worse: Array(4).fill('red'), rechecked: 'green,false', undone: ['yellow', 'red'], neverBlackAlone: 'red,true',
     });
 
     // 2. The vitals sheet: a full normal check.
