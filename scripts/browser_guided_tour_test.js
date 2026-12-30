@@ -127,6 +127,44 @@ async function walkTour(page, label, opts = {}) {
     for (const viewport of [{ width: 375, height: 812 }, { width: 412, height: 915 }]) {
       const vp = `${viewport.width}x${viewport.height}`;
 
+      // 0. A tap on any sample casualty is answered with the tour's refusal message (V2.99.134: a
+      //    sample with no vitals record made openPatient() throw first, so the tap did nothing).
+      for (const group of ['medical', 'rescue']) {
+        const { page, errors, context } = await newPage(browser, viewport);
+        const taps = await page.evaluate((g) => {
+          goTo('demo');
+          startGuidedTour(g === 'rescue' ? 'rescue' : undefined);
+          const said = [];
+          const realToast = toast;
+          toast = (m, ...rest) => { said.push(String(m)); return realToast(m, ...rest); };
+          return patients.map((p) => {
+            said.length = 0;
+            let error = null;
+            try { openPatient(p.id); } catch (e) { error = String(e); }
+            return { id: p.visualId, error, screen: activeScreenId(), said: said.join(' | '), tq: tourniquetTimerLabel(p)?.label || '' };
+          });
+        }, group);
+        check(taps.length === (group === 'rescue' ? 8 : 5), `${vp} ${group} samples: expected every sample casualty, got ${taps.length}`);
+        for (const o of taps) check(!o.error && o.screen === 'role-dashboard' && /סיור/.test(o.said), `${vp} ${group} sample ${o.id}: a tap must show the tour's message and stay on the panel (${JSON.stringify(o)})`);
+        const p1 = taps.find((o) => o.id === 'P001');
+        check(p1 && p1.tq.includes('רגל ימין'), `${vp} ${group} sample P001: the tourniquet must show the right leg (${JSON.stringify(p1)})`);
+        check(!errors.length, `${vp} ${group} samples: page errors ${errors.join(' | ')}`);
+        await context.close();
+      }
+
+      // 0b. The reported case, by a real tap: P003 on the PC panel during the tour.
+      {
+        const { page, errors, context } = await newPage(browser, viewport);
+        await page.evaluate(() => { goTo('demo'); startGuidedTour(); });
+        await page.waitForTimeout(700);
+        await page.locator(`[onclick*="openPatient('tour-y1')"]:visible`).first().click();
+        await page.waitForTimeout(300);
+        const s = await page.evaluate(() => ({ screen: activeScreenId(), tour: !!_guidedTour }));
+        check(s.screen === 'role-dashboard' && s.tour, `${vp} tap on P003 in the tour: must stay in the tour (got ${s.screen})`);
+        check(!errors.length, `${vp} tap on P003 in the tour: page errors ${errors.join(' | ')}`);
+        await context.close();
+      }
+
       // 1. Local demo: the tour from screen-demo covers PC and CC, every card on a visible panel.
       {
         const { page, errors, context } = await newPage(browser, viewport);
