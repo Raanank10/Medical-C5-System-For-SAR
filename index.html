@@ -12008,6 +12008,7 @@ function applyWalkingAutofill(p){
 function clearWalkingBecause(p, message){
   if(p.mstart?.walking==='yes'){
     p.mstart.walking=null;
+    p.mstartInferred=[...new Set([...(p.mstartInferred||[]), ...(p.mstartAuto||[]).filter(k=>['perfusion','avpu'].includes(k))])];
     p.mstartAuto=[];
     p.sweepWarning=message;
     toast(message);
@@ -12031,19 +12032,19 @@ function syncPatientFromSweep(p, key=null){
   if(key) p.mstartAt[key]=Date.now();
   const at=p.mstartAt, inferred=[...(p.mstartAuto||[]), ...(p.mstartInferred||[])];
   const obs={...legacyObserved(p)};
-  const keep=(field, answer)=>!!key && !!obs[field] && p.vitals[field]!=null
+  const keep=(field, answer)=>!!key && key!==answer && !!obs[field] && p.vitals[field]!=null
     && (inferred.includes(answer) || (obs[field].src!=='mstart' && obs[field].at>(at[answer]||0)));
   const fromSweep=(field, answer, value, given)=>{
     if(keep(field, answer)) return;
-    if(given && !inferred.includes(answer)) obs[field]={at:key && at[answer] || Date.now(), src:'mstart'};
-    else if(obs[field]?.src==='mstart') delete obs[field];
+    if(given && !inferred.includes(answer)) obs[field]={at:key && (at[answer] || (obs[field]?.src==='mstart' && obs[field].at)) || Date.now(), src:'mstart'};
+    else if(obs[field]?.src==='mstart' || inferred.includes(answer)) delete obs[field];
     p.vitals[field]=value;
   };
   // MSTART asks whether the casualty breathes, not how fast: no rate is invented (was 16). A counted
-  // rate stays unless "not breathing" was answered after it; a counted 0 goes when breathing was.
+  // rate stays unless "not breathing" was answered after it; a counted 0 goes only when "breathing" was.
   if(p.mstart.breathing==='no') fromSweep('rr', 'breathing', 0, true);
-  else if(!(obs.rr && obs.rr.src!=='mstart' && (p.vitals.rr>0 || keep('rr','breathing')))){
-    if(p.vitals.rr!=null) delete obs.rr;
+  else if(!(obs.rr && obs.rr.src!=='mstart' && p.vitals.rr!=null && (p.vitals.rr>0 || keep('rr','breathing') || !['yes','assumed_yes'].includes(p.mstart.breathing)))){
+    if(p.vitals.rr!=null || obs.rr?.src==='mstart') delete obs.rr;
     p.vitals.rr=null;
   }
   fromSweep('avpu', 'avpu', p.mstart.avpu||null, !!p.mstart.avpu);
@@ -22194,7 +22195,7 @@ function applyRemoteVitals(rows){
     if(v.bp_estimate && newestFelt && newestFelt.at>bpAt){ v.bp_estimate=newestFelt.value; bpAt=newestFelt.at; if(newestFelt===had) bpSrc=own.src; }
     if(v.pulse==null && v.spo2==null && v.rr==null && v.bp_estimate==null && v.avpu==null) return;
     p.vitals=v;
-    p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, hit.at, 'remote')};
+    p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, Math.min(hit.at, Date.now()), 'remote')}; // a fast clock never dates it after this phone's next finding
     if(v.bp_estimate) p.vitalsObserved.bp_estimate={at:bpAt, src:bpSrc};
     p.vitalsValuesAt=hit.at;
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
