@@ -37,7 +37,7 @@ for (const rel of files) {
   // Color is strictly primary: color*10 always dominates urgency (0-8), so no urgency signal
   // can push a patient across a color boundary.
   assert(html.includes('function medicBoardUrgencyScore(p){'), `${rel}: medicBoardUrgencyScore missing`);
-  assert(html.includes("const colorOrder = {red:0, yellow:1, green:2, black:3, pending:4, unknown:4};"), `${rel}: color order must be red<yellow<green<black/pending`);
+  assert(html.includes("const colorOrder = {red:0, pending:1, unknown:1, yellow:2, green:3, black:4};"), `${rel}: color order must be red<pending<yellow<green<black (owner 2026-12-29)`);
   assert(html.includes('return color*10 + medicBoardUrgencyScore(p);'), `${rel}: color must be weighted strictly above urgency (color*10 dominates an urgency range of 0-8)`);
 
   // Urgency tiers reuse the exact same signals as the existing shared patientPriorityScore
