@@ -153,18 +153,24 @@ const look = (page) => page.evaluate((id) => {
     await page.click('[data-pulse-climb] button:has-text("נבדק")');
     o = await offer();
     assert.deepEqual([o.stored, o.badge, o.card, o.held], [null, false, 'red-worse', false], 'a stale "improvement" never comes back');
-    // Held, then a worse reading from another phone, which also ends the climb.
+    // Held, then another phone counts 80: normal values that end the climb, but a drop of a third,
+    // which that phone flags. This one does not know that, so the suggestion goes.
     await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
     await count(page, 120);
-    await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 1000).toISOString(), payload_json: { pulse: 96, spo2: 88, rr: 34, avpu: 'A', bp_estimate: 'radial' } }]), ID);
+    await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 1000).toISOString(), payload_json: { pulse: 80, spo2: 97, rr: 18, avpu: 'A', bp_estimate: 'radial' } }]), ID);
     o = await offer();
     assert.deepEqual([o.badge, o.card, o.held], [false, null, false]);
     await page.evaluate((id) => confirmPriorityRecommendation(id, 'update'), ID);
     assert.equal((await offer()).triage, 'red');
-    // The next reading from there skipped SpO₂: the unchecked 88 must not turn into an "improvement".
-    await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 2000).toISOString(), payload_json: { pulse: 96, spo2: null, rr: 20, avpu: 'A', bp_estimate: 'radial' } }]), ID);
-    o = await offer();
-    assert.deepEqual([o.stored, o.badge, o.card], [null, false, null]);
+    // On an open patient screen the card goes at once, without reopening.
+    await setup(page, [[20, 88], [10, 92]], { triage: 'red' });
+    await count(page, 92);
+    assert.equal((await offer()).card, 'better');
+    assert.equal(await page.evaluate((id) => {
+      goTo('patient');
+      applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 1000).toISOString(), payload_json: { pulse: 92, spo2: 88, rr: 18, avpu: 'A', bp_estimate: 'radial' } }]);
+      return document.querySelectorAll('#detail-body [data-priority-card]').length;
+    }, ID), 0);
     // A deterioration warning wins over an improvement from the same check (owner 2026-12-30): a jump
     // of 28 on a red casualty, two flagged checks in a row on a yellow one, and a CRITICAL drop.
     await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
@@ -183,12 +189,14 @@ const look = (page) => page.evaluate((id) => {
     await count(page, 76);
     o = await offer();
     assert.deepEqual([o.stored, o.badge, o.card], [null, false, null], 'CRITICAL drop: no improvement');
-    // Held, then the colour changed elsewhere.
-    await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
-    await count(page, 120);
-    await page.evaluate((id) => { patients.find((q) => q.id === id).triage = 'yellow'; }, ID);
-    await offer(); await page.click('[data-pulse-climb] button:has-text("נבדק")');
-    assert.equal((await offer()).card, null);
+    // Offered, then the colour changed by hand and back again: the old suggestion does not return.
+    await setup(page, [[20, 88], [10, 92]], { triage: 'red' });
+    await count(page, 92);
+    assert.equal((await offer()).card, 'better');
+    await page.evaluate((id) => { manualTriageOverride(id, 'yellow'); closeAllOpenModals(); }, ID);
+    await page.evaluate((id) => { const x = patients.find((q) => q.id === id); if (x.triage !== 'yellow') throw new Error('override did not apply: ' + x.triage); manualTriageOverride(id, 'red'); closeAllOpenModals(); }, ID);
+    o = await offer();
+    assert.deepEqual([o.triage, o.stored, o.card], ['red', null, null]);
     // A worse suggestion never waits.
     await setup(page, [[20, 104], [10, 112]], { triage: 'green' });
     await page.evaluate((id) => { const x = patients.find((q) => q.id === id); Object.assign(x.vitals, { spo2: 91 }); x.vitalsHistory.forEach((h) => { h.spo2 = 91; }); }, ID);
@@ -196,6 +204,23 @@ const look = (page) => page.evaluate((id) => {
     o = await offer();
     assert.deepEqual([o.stored, o.card, o.held], ['worse', 'worse', false]);
     assert.equal(await page.locator('[data-pulse-climb]').count(), 1);
+
+    // That suggestion after the colour changed: green to red still raises a yellow casualty and stays;
+    // on a casualty who is red already, or marked black, it goes.
+    const recolor = (to) => page.evaluate(([id, t]) => { const x = patients.find((q) => q.id === id); x.triage = t; settlePrioritySuggestion(x); }, [ID, to]);
+    await recolor('yellow'); o = await offer();
+    assert.deepEqual([o.stored, o.card], ['worse', 'worse']);
+    assert.match(await page.locator('[data-priority-card]').innerText(), /צהוב.*→.*אדום/);
+    await page.evaluate((id) => { manualTriageOverride(id, 'red'); closeAllOpenModals(); }, ID);
+    o = await offer();
+    assert.deepEqual([o.triage, o.stored, o.card], ['red', null, null]);
+    // Green to yellow (weak radial pulse), then red from the server: tapping it would lower red to yellow.
+    for (const to of ['red', 'black']) {
+      await setup(page, [[10, 92]], { triage: 'green' });
+      await page.evaluate(([id, t]) => { const x = patients.find((q) => q.id === id); x.priorityRecommendation = { suggested: 'yellow', current: 'green', direction: 'worse' }; x.triage = t; settlePrioritySuggestion(x); confirmPriorityRecommendation(id, 'update'); }, [ID, to]);
+      o = await offer();
+      assert.deepEqual([o.triage, o.stored], [to, null]);
+    }
 
     // With a red warning from the same check, the red one comes first.
     await setup(page, [[20, 104], [10, 112]]);

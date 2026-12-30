@@ -11671,7 +11671,7 @@ function syncPatientFromSweep(p){
   const blackDecided=p.patientStatus==='deceased' || p.mstart.blackConfirmed===true || !!p.mstart.overrideReason;
   p.mstart.blackPending=suggested==='black' && !blackDecided;
   p.mstart.color=p.mstart.blackPending ? 'red' : suggested;
-  p.triage=p.mstart.color;
+  p.triage=p.mstart.color; settlePrioritySuggestion(p);
   p.vitals.avpu=p.mstart.avpu||null;
   // MSTART asks whether the casualty breathes, not how fast: no rate is invented (was 16).
   p.vitals.rr=p.mstart.breathing==='no'?0:null;
@@ -11836,7 +11836,7 @@ function confirmSuspectedNotSalvageable(confirmed=false){
   if(!confirmed){ confirmBlackTwice(()=>confirmSuspectedNotSalvageable(true)); return; }
   p.mstart.blackConfirmed=true;
   delete p.mstart.blackPending;
-  p.triage='black';
+  p.triage='black'; settlePrioritySuggestion(p);
   p.mstart.color='black';
   p.patientStatus='deceased';
   p.suspectedNotSalvageable=true;
@@ -11891,7 +11891,7 @@ function cancelSuspectedNotSalvageable(){
     r.statusHistory.push({status:'cancelled',at:new Date().toISOString(),by:getDeviceId(),reason:'medic_cancelled_suspected_not_salvageable'});
     queueReinforcementStatusEvent(r, {status:'cancelled', reason:'medic_cancelled_suspected_not_salvageable'});
   });
-  p.triage='red';
+  p.triage='red'; settlePrioritySuggestion(p);
   p.mstart.color='red';
   p.mstart.blackContinuationOpen=false;
   p.patientStatus='stabilizing';
@@ -11915,7 +11915,7 @@ function overrideSweepColor(color, confirmed=false){
   p.mstart.color=color;
   p.mstart.overrideReason=reason;
   p.mstart.blackUndone=false; // a new manual colour stands by itself
-  p.triage=color;
+  p.triage=color; settlePrioritySuggestion(p);
   p.alert=['red','black'].includes(color);
   p.events=p.events||[];
   p.events.unshift({type:'MSTART_SWEEP_COLOR_OVERRIDDEN',time:nowT(),detail:`סיווג סריקה ידני: ${TRIAGE_LABELS[color]} · ${reason}`,warn:p.alert});
@@ -11968,7 +11968,7 @@ function recordSweepTreatment(type, meta={}){
     if(tq.limb!=='unknown' && !activeTourniquets(p).some(x=>tourniquetLimbKey(x.limb)==='unknown')) p.assessmentDebt=p.assessmentDebt.filter(x=>x!=='tourniquet_limb_missing');
     // Already on the patient: the first responder's tourniquet, not one from this medic's bag.
     if(!pre) reconcileSupplySource(`sweep:${p.id}:tq:${tq.id}`, 'tourniquets', 1, p.id, {silentPopup:true,silentWarnings:true,suppressAutoResupply:true});
-    p.triage='red';
+    p.triage='red'; settlePrioritySuggestion(p);
     p.mstart.color='red';
     if(p.patientStatus!=='evacuating') p.patientStatus='stabilizing'; // on the way stays on the way: the trip clock keeps running
     pendingTourniquetLimbPatientId=tq.limb==='unknown'?p.id:null;
@@ -14132,8 +14132,19 @@ function openPulseClimb(p){
 }
 // MSTART does not use the pulse, so it can suggest a lower priority while the pulse climbs. That
 // suggestion waits until "נבדק" or the end of the climb (owner 2026-12-29); a worse one never waits.
-// It also counts only while it is still true: same colour, and MSTART on the vitals held now still
-// says so. A later check, here or on another phone, that does not confirm it removes it.
+// It belongs to the check that gave it (owner 2026-12-30, "the warning wins"). A newer reading from
+// another phone removes it, also a good one: this phone does not know whether that check raised a
+// warning, and can miss a reading in between. So does any colour change. The next check here can
+// offer it again.
+function dropLowerPrioritySuggestion(p){ if(p.priorityRecommendation?.direction==='better') delete p.priorityRecommendation; }
+// After a colour change: a suggestion to raise stays only if it still raises the new colour. Green to
+// yellow on a casualty who is red by now would lower them.
+function settlePrioritySuggestion(p){
+  dropLowerPrioritySuggestion(p);
+  const rec=p.priorityRecommendation; if(!rec) return;
+  if(p.triage==='black' || C5Rules.priorityRecommendationDirection(p.triage, rec.suggested)!=='worse') delete p.priorityRecommendation;
+  else rec.current=p.triage;
+}
 function mstartFromObserved(v, p){
   const raw=computeMstartTriage(v, p);
   const yellowOnlyForMissingRr = v.rr==null && raw==='yellow' && !['weak','radial_weak'].includes(v.bp_estimate);
@@ -14182,6 +14193,7 @@ function patientHeroVitalsHtml(p){
       ${remoteVitalsSourceLine(p)}
       ${renderPatientVitals(p)}`;
 }
+function patientPriorityCardsHtml(p){ return renderPriorityRecommendationCard(p)+renderRedDeteriorationPrompt(p)+renderYellowTrendPrompt(p)+renderPcReviewStatusCard(p); }
 function openPatient(id){
   const p=patients.find(x=>x.id===id); if(!p) return;
   // The title shows the patient number; the internal id stays on the element for code that
@@ -14199,7 +14211,7 @@ function openPatient(id){
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${triagePill(p.triage)}<span style="font-weight:700;font-size:14px">${patientStatusLabel(p)}</span><span style="font-size:12px;color:var(--muted)">${AGE_BAND_LABELS[ageBandOf(p)]}</span>${isAtEvacPoint(p)?`<span class="evac-arrival-row" style="font-size:12px;color:var(--muted)">הגעה לנאפ״ל: ${new Date(p.evacPointArrivedAt).toTimeString().slice(0,5)}${EVAC_POINT_ROLE_NAMES[p.evacPointArrivedRole]?` · ${EVAC_POINT_ROLE_NAMES[p.evacPointArrivedRole]}`:''}</span>`:''}</div>
       </div>
       <div id="detail-vitals">${patientHeroVitalsHtml(p)}</div>
-      ${renderPriorityRecommendationCard(p)}${renderRedDeteriorationPrompt(p)}${renderYellowTrendPrompt(p)}${renderPcReviewStatusCard(p)}
+      <div id="detail-priority">${patientPriorityCardsHtml(p)}</div>
     </div>
     <div id="detail-bleeding">${conversionCheckHtml(p)}${patientTourniquetFixHtml(p)}</div>
     <div class="summary-card">
@@ -14750,7 +14762,7 @@ function reverseBlack(id, triage, reason){
   closeBlackReversalSheet();
   // Checked again: a pull may have brought a physician's confirmation while the sheet was open.
   if(!blackReversalState(p).allowed){ toast('לא נרשם: לא ניתן לבטל את הסימון'); refreshActiveScreenData(); return; }
-  p.triage=triage;
+  p.triage=triage; settlePrioritySuggestion(p);
   // Marked on the way out: the trip goes on. Otherwise the server restores the status it had before the
   // black, and the next pull brings it.
   p.patientStatus=Number.isFinite(p.evacSentAt)?'evacuating':'identified';
@@ -14844,7 +14856,7 @@ function manualTriageOverride(id, triage, confirmed=false){
   if(!C5Rules.canChangePatientStatus(p)){ toast('לא ניתן לשנות — הטיפול בפצוע כבר הסתיים'); return; }
   if(triage==='black' && !confirmed){ confirmBlackTwice(()=>manualTriageOverride(id, 'black', true)); return; }
   const old=p.triage;
-  p.triage=triage;
+  p.triage=triage; settlePrioritySuggestion(p);
   p.lastModifiedAt=new Date().toISOString();
   p.unsyncedEvents=(p.unsyncedEvents||0)+1;
   if(['red','black'].includes(triage)){
@@ -20872,7 +20884,8 @@ function applyProjectedPatientState(rows){
       // docs/CONFLICT_RESOLUTION_DECISION.md) still wins locally, and becomes the sync reference
       // so it is not echoed back to the server.
       const undone=existing.triage==='black' && !!serverTriage && !['black','pending'].includes(serverTriage);
-      if(serverTriage && serverTriage!=='pending'){ existing.triage=serverTriage; existing._triageSyncRef=serverTriage; }
+      const triageBefore=existing.triage;
+      if(serverTriage && serverTriage!=='pending'){ existing.triage=serverTriage; existing._triageSyncRef=serverTriage; if(triageBefore!==serverTriage) settlePrioritySuggestion(existing); }
       else if(!existing.triage || existing.triage==='pending'){ existing.triage=serverTriage; }
       const wasStatus=existing.patientStatus;
       if(status) existing.patientStatus=status;
@@ -21736,7 +21749,7 @@ function applyRemoteVitals(rows){
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
     p.vitalsHistory=p.vitalsHistory||[];
     if(!p.vitalsHistory.some(h=>h.t===hit.at && h.remote)) p.vitalsHistory.push({t:hit.at, pulse:v.pulse, spo2:v.spo2, rr:v.rr, avpu:v.avpu, bp_estimate:v.bp_estimate, remote:true});
-    if(p.priorityRecommendation?.direction==='better' && !currentPriorityRecommendation(p)) delete p.priorityRecommendation; // not confirmed by this reading
+    dropLowerPrioritySuggestion(p);
     changed=true;
   });
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
@@ -23235,6 +23248,8 @@ function refreshPatientVitalsBlock(){
   const el=document.getElementById('detail-vitals'), id=document.getElementById('detail-pid')?.dataset.patientId;
   const p=el && patients.find(x=>x.id===id); if(!p) return;
   el.innerHTML=patientHeroVitalsHtml(p);
+  const priority=document.getElementById('detail-priority');
+  if(priority) priority.innerHTML=patientPriorityCardsHtml(p);
   const trend=document.getElementById('detail-trend');
   if(trend) trend.innerHTML=buildTrendChart(p.vitalsHistory, p);
 }
