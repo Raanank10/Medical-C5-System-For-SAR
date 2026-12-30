@@ -158,7 +158,8 @@ async function otherPhone(browser) {
     out.again = !!document.getElementById('evac-point-banner');
     // The trip lands after the "sent" banner is drawn: the open lines say where to, in place (same
     // banner, no new buzz, same closing time). n3's trip did not come, n4 is already
-    // back at the site and n6 has an unsent edit: none of them gets a guessed destination.
+    // back at the site so neither gets a guessed destination. n6 has an unsent vitals
+    // entry, which does not hold back where it goes.
     patients.splice(0, patients.length); patients.push(rec('n1'), rec('n2'), rec('n3'), rec('n4'), rec('n6'));
     patients.forEach((p) => { p.evacSentAt = Date.now() - 60000; }); // just left: no overdue alert, which has its own banner
     const line = () => ['n1', 'n2', 'n3', 'n4', 'n6'].map((id) => document.querySelector(`#evac-point-banner [data-evac-text="${id}"]`)?.textContent);
@@ -168,6 +169,13 @@ async function otherPhone(browser) {
     __p('n4').patientStatus = 'stabilizing';
     const pend = patientsWithPendingLocalEdits; patientsWithPendingLocalEdits = () => new Set(['n6']); // an edit not sent yet
     applyPatientTransit([{ id: 'n1', destination: 'evac_point', sent_at: ago(1) }, { id: 'n2', destination: 'ambulance', sent_at: ago(1) }, { id: 'n4', destination: 'evac_point', sent_at: ago(1) }, { id: 'n6', destination: 'ambulance', sent_at: ago(1) }], 'SITE_A');
+    out.labels = ['n1', 'n2', 'n3', 'n6'].map((id) => patientStatusLabel(__p(id)));
+    out.queue = companyEvacuationPriorityRows(patients.filter((p) => p.id === 'n2' || p.id === 'n3'));
+    // What this phone recorded about the trip itself still wins until it is sent.
+    patients.push(rec('m1'), rec('m2')); startTransit(__p('m1'), 'ambulance', Date.now()); markPatientArrivedAtEvacPoint('m2');
+    patientsWithPendingLocalEdits = () => new Set(['m1', 'm2']);
+    applyPatientTransit([{ id: 'm1', destination: 'evac_point', sent_at: ago(9) }, { id: 'm2', destination: 'ambulance', sent_at: ago(9) }], 'SITE_A');
+    out.own = ['m1', 'm2'].map((id) => patientStatusLabel(__p(id))); patients.splice(patients.length - 2, 2);
     patientsWithPendingLocalEdits = pend;
     out.lateAfter = line(); await new Promise((r) => setTimeout(r, 400));
     out.lateSame = [document.getElementById('evac-point-banner') === el, _evacPointBannerTimer === timer, buzzes].join(); haptic = buzz;
@@ -222,7 +230,10 @@ async function otherPhone(browser) {
   assert(s.sender === 'נשלח ע״י מ״מ bבדיקה/b · מ״מ חילוץ', `sender shown as text (got ${s.sender})`);
   assert(s.banner.includes('בלי חובש') && s.banner.includes('לאמבולנס') && !s.again, `one banner per problem, not on every check (${JSON.stringify([s.banner, s.again])})`);
   assert(s.lateBefore.join() === Array(5).fill('יצא לפינוי').join(), `before the trip is pulled no destination is claimed (${s.lateBefore})`);
-  assert(s.lateAfter.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי,יצא לפינוי,יצא לפינוי' && s.lateSame === 'true,true,0', `the open banner says where to once the trip comes, in place (${JSON.stringify([s.lateAfter, s.lateSame])})`);
+  assert(s.lateAfter.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי,יצא לפינוי,בדרך לאמבולנס' && s.lateSame === 'true,true,0', `the open banner says where to once the trip comes, in place (${JSON.stringify([s.lateAfter, s.lateSame])})`);
+  assert(s.labels.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי · היעד לא ידוע,בדרך לאמבולנס', `the status names the real destination, or says it is not known (${s.labels})`);
+  assert(!s.queue.includes('בדרך לנאפ״ל') && s.queue.includes('בדרך לאמבולנס') && s.queue.includes('היעד לא ידוע'), `the PC's evacuation queue too (${s.queue.replace(/<[^>]*>/g, ' ')})`);
+  assert(s.own[0] === 'בדרך לאמבולנס' && s.own[1].startsWith('בנאפ״ל'), `an unsent trip or arrival recorded here is not overwritten (${s.own})`);
   assert(s.arrivedLine === 'יצא לפינוי' && s.arrivedBanner.includes('הגיע לנאפ״ל'), `a casualty who already arrived is never shown on the way (${JSON.stringify([s.arrivedLine, s.arrivedBanner])})`);
   assert(s.arrivedFirst === 'יצא לפינוי', `... nor when the arrival is known before the banner opens (${s.arrivedFirst})`);
   assert(s.tripFirst === '2,בדרך לאמבולנס' && s.tripLast === '1,בדרך לאמבולנס', `the destination is shown in either order, asked again only when missing (${JSON.stringify([s.tripFirst, s.tripLast])})`);

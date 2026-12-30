@@ -8813,7 +8813,7 @@ function companyEvacuationPriorityRows(pts=patients){
     const reason=p.evacRank===4?'':`${p.evacReason} · `;
     // Owner, 2026-10-24: trapped patients are treated before extraction; a free patient is carried
     // to the evacuation point by the rescuers, and is usually held back by too few civilian ambulances.
-    const action=atPoint?(isAtEvacPoint(p)?'בנאפ״ל · ממתין לפינוי מד״א':'בדרך לנאפ״ל · ממתין לפינוי מד״א')
+    const action=atPoint?(isAtEvacPoint(p)?'בנאפ״ל · ממתין לפינוי מד״א':transitDestinationUnknown(p) || transitDestinationOf(p)==='ambulance'?patientStatusLabel(p):'בדרך לנאפ״ל · ממתין לפינוי מד״א')
       :normalizeTrapStatus(p)==='trapped'?'פעולה: טיפול לפני החילוץ · ממתין לחילוץ'
       :'פעולה: החילוץ מעביר לנאפ״ל · חסרים אמבולנסים אזרחיים? בקש תוספת';
     return roleRow(`${label} · ${p.visualId||p.id}`,`${where} · ${reason}${p.location} · ${TRIAGE_LABELS[p.triage]||p.triage}`,`<span class="identity-chip">${action}</span>`);
@@ -14496,7 +14496,7 @@ function markPatientArrivedAtEvacPoint(id, medicPresent){
     return;
   }
   const withMedic=medicPresent!==false;
-  p.transitDestination='evac_point';
+  p.transitDestination='evac_point'; p.tripPending=false;
   if(!takeover){ p.evacPointArrivedAt=at.getTime(); p.evacPointArrivedRole=evacuationActorRole(); }
   p.evacPointMedicAt=withMedic?at.getTime():null;
   p.lastTouchedBy=getDeviceId();
@@ -18731,7 +18731,10 @@ function evacPointWaitMinutes(p, now=Date.now()){
 function longestEvacPointWait(pts){
   return pts.reduce((m,p)=>{ const w=evacPointWaitMinutes(p); return w===null?m:Math.max(m??0,w); }, null);
 }
+// On the way, and the server has not said where to yet: never shown as the נאפ״ל by default.
+function transitDestinationUnknown(p){ return p?.patientStatus==='evacuating' && !!p.tripPending && !Number.isFinite(p.evacPointArrivedAt); }
 function patientStatusLabel(p){
+  if(transitDestinationUnknown(p)) return 'יצא לפינוי · היעד לא ידוע';
   if(p?.patientStatus==='evacuating' && transitDestinationOf(p)==='ambulance') return Number.isFinite(p.evacPointArrivedAt) ? 'באמבולנס · ממתין למסירת MIST' : 'בדרך לאמבולנס';
   if(p?.patientStatus==='evacuating') return isAtEvacPoint(p) ? `בנאפ״ל · ממתין ${evacPointWaitMinutes(p)} דק׳` : STATUS_LABELS.evacuating;
   return STATUS_LABELS[p?.patientStatus]||'';
@@ -18768,7 +18771,8 @@ function renderCasualtyLocationBoard(siteIds, options={}){
     const pts=getSitePatients(siteId);
     const onScene=pts.filter(p=>evacuationStage(p)==='on_scene');
     const movingToPoint=pts.filter(p=>evacuationStage(p)==='to_evac_point');
-    const toAmbulance=movingToPoint.filter(p=>transitDestinationOf(p)==='ambulance').length;
+    const toAmbulance=movingToPoint.filter(p=>!transitDestinationUnknown(p) && transitDestinationOf(p)==='ambulance').length;
+    const toUnknown=movingToPoint.filter(transitDestinationUnknown).length;
     const atEvacPoint=pts.filter(p=>evacuationStage(p)==='evac_point');
     const longestWait=longestEvacPointWait(atEvacPoint);
     const evacuated=pts.filter(p=>evacuationStage(p)==='evacuated');
@@ -18794,7 +18798,7 @@ function renderCasualtyLocationBoard(siteIds, options={}){
     // WP-18: patients on the way first (a medic or the PC marks the arrival from here or from the
     // patient card), then those waiting, each with minutes since arrival.
     const movingRows=movingToPoint.length?`<div class="evac-moving-row" style="padding:8px 0;border-top:1px solid var(--border)">
-        <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700"><span>🚶 בדרך לנאפ״ל${toAmbulance?` · ${toAmbulance} לאמבולנס`:''}</span><span style="font-family:var(--mono)">${triageCountsLine(movingToPoint)}</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:700"><span>🚶 בדרך לנאפ״ל${toAmbulance?` · ${toAmbulance} לאמבולנס`:''}${toUnknown?` · ${toUnknown} יעד לא ידוע`:''}</span><span style="font-family:var(--mono)">${triageCountsLine(movingToPoint)}</span></div>
         <div style="margin-top:4px">${sortedPatientsByEvacPriority(movingToPoint).map(p=>`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${locationBoardChip(p)}${transitBoardNote(p)}${canMarkEvacPointArrival(p)&&transitDestinationOf(p)!=='ambulance'?`<button class="demo-mini-btn evac-arrived-btn" style="margin:0;padding:5px 9px" onclick="markPatientArrivedAtEvacPoint('${p.id}')">הגיע לנאפ״ל</button>`:''}</div>`).join('')}</div>
       </div>`:'';
     const evacPointRows=movingRows+(atEvacPoint.length?`<div class="evac-point-row" style="padding:8px 0;border-top:1px solid var(--border)">
@@ -22224,7 +22228,7 @@ async function pullTripAndArrivals(incidentId){
 function pullMissingTrips(incidentId){
   const siteId=siteIdForIncident(incidentId);
   if(!siteId || _tripPullsRunning.has(incidentId) || currentUser?.role==='logistics_officer') return;
-  if(patients.some(p=>(p.siteId||'SITE_A')===siteId && p.tripPending && p.patientStatus==='evacuating')) pullPatientTransit(incidentId);
+  if(patients.some(p=>(p.siteId||'SITE_A')===siteId && p.tripPending && p.patientStatus==='evacuating' && p.triage!=='black')) pullPatientTransit(incidentId);
 }
 const _tripPullsRunning=new Set();
 async function pullPatientTransit(incidentId){
@@ -22254,9 +22258,13 @@ function applyPatientTransit(rows, siteId){
   const rescue=RESCUE_SERVER_ROLES.has(currentUser?.role);
   let changed=false;
   patients.forEach(p=>{
-    if((p.siteId||'SITE_A')===siteId && p.tripPending){ p.tripPending=false; changed=true; }
-    if(pending.has(p.id)) return; // local edit wins until pushed
-    const row=byId.get(p.id);
+    const row=byId.get(p.id), here=(p.siteId||'SITE_A')===siteId;
+    // Local edit wins until pushed. A trip this phone never knew cannot be what was edited (sending and
+    // arriving here both set it), so an unsent vitals entry does not hold back where the casualty goes.
+    const tripUnknown=!!p.tripPending && p.patientStatus==='evacuating' && !Number.isFinite(p.evacPointArrivedAt);
+    if(pending.has(p.id) && !(row && tripUnknown)){ if(here && p.tripPending && p.patientStatus!=='evacuating'){ p.tripPending=false; changed=true; } return; }
+    // No row for a casualty on the way (read before the send, or black): where to stays unknown.
+    if(here && p.tripPending && (row || rescue || p.patientStatus!=='evacuating')){ p.tripPending=false; changed=true; }
     if(row){
       const next=transitFieldsFromRow(row);
       if(Object.keys(next).some(k=>(p[k]??null)!==(next[k]??null))){
@@ -22270,8 +22278,7 @@ function applyPatientTransit(rows, siteId){
       changed=true;
     }
   });
-  // Not a casualty with an unsent edit: its trip was not copied above, so where to is still unknown here.
-  refreshEvacPointBanner(new Set([...byId.keys()].filter(id=>!pending.has(id))));
+  refreshEvacPointBanner(byId); // a trip not copied above is still pending: its line stays as it is
   checkTransitIssues();
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
 }
