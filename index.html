@@ -4802,6 +4802,15 @@ function legacyObserved(p={}){ return p.vitalsObserved ? {...p.vitalsObserved} :
 // AVPU and blood pressure / perfusion.
 const FULL_SET_VITALS=['pulse','rr','spo2','avpu','bp_estimate'];
 function hasMeasuredVitals(p={}){ return FULL_SET_VITALS.every(k=>vitalObserved(p,k)); }
+// The pulse location someone last felt by hand, and when; null when nobody felt one in the past 30
+// minutes. Checks that skip it carry the old value on, so its age is the observation's, never the
+// last check's, and one inferred from walking was not felt.
+function lastFeltPulse(p, nowMs){
+  const at=legacyObserved(p).bp_estimate?.at;
+  if(!at || nowMs-at>30*60000) return null;
+  const value=p.vitals?.bp_estimate || (p.vitalsHistory||[]).filter(h=>h && h.bp_estimate && h.t>=at-1000).sort((a,b)=>a.t-b.t)[0]?.bp_estimate;
+  return value ? {value, minutes:Math.max(0,(nowMs-at)/60000)} : null;
+}
 function vitalSourceTag(p={}, key){
   const o=p.vitalsObserved?.[key];
   if(o?.src==='mstart') return ' (MSTART)';
@@ -5835,6 +5844,7 @@ let tqData = {time:null, timeTyped:false, limbs:new Set()};
 // Modal
 let modalPid = null;
 let modalVitals = {...VITALS_BASELINE};
+let modalBpTapped = false; // the pulse was felt again, also when the same answer is tapped
 let modalVitalsAtOpen = {}; // to tell an AVPU / perfusion the medic chose from one carried over untouched
 let modalTreatmentNeeded = null;
 let modalTreatments = new Set();
@@ -11827,7 +11837,7 @@ function deteriorationIndex(p){
   const h=p.vitalsHistory||[];
   // Nothing measured is not "stable" (the patient flow stores one empty history point).
   if(!hasVitalsReading(p) && !(p.deterioration&&p.deterioration.length)) return {label:'לא נמדד', cls:'badge-muted', detail:'אין מדדים · לא ניתן לדעת אם יציב'};
-  if(h.length<2 && !(p.deterioration&&p.deterioration.length)) return {label:'Stable', cls:'badge-green', detail:'מדדים יציבים / אין טרנד חריג'};
+  if(h.length<2 && !warningReasons(p).length) return {label:'Stable', cls:'badge-green', detail:'מדדים יציבים / אין טרנד חריג'};
   const prev=h[h.length-2]||{};
   const cur=h[h.length-1]||p.vitals||{};
   const rrUp=Number(cur.rr||0) > Number(prev.rr||0)+5;
@@ -16720,7 +16730,7 @@ function savePatient(){
     vitalsCapture,
     txHistory:txHistoryEntry,
     alert:false, deterioration:[], lastVitalsAt:Date.now(),
-    vitalsHistory:[{t:Date.now(),pulse:flowVitals.pulse,spo2:flowVitals.spo2,rr:flowVitals.rr,avpu:flowVitals.avpu,bp_estimate:flowVitals.bp_estimate}],
+    vitalsHistory:[{t:Date.now(),pulse:flowVitals.pulse,spo2:flowVitals.spo2,rr:flowVitals.rr,avpu:flowVitals.avpu,bp_estimate:(state.autoVitals||[]).includes('bp_estimate')?null:flowVitals.bp_estimate}],
     tourniquet:tqRecord,
     tourniquets:tqEntries,
     marchReview:marchReviewFromState(),
@@ -16809,6 +16819,7 @@ function openQuickVitals(pid){
   ['avpu','bp_estimate'].forEach(k=>{ if(shown[k]!=null && !vitalObserved(p,k)) shown[k]=null; });
   modalVitals={...shown};
   modalVitalsAtOpen={...shown};
+  modalBpTapped=false;
   resetCounted('m');
   modalSpo2Active=p.vitals.spo2 != null;
   modalVitals.spo2=null; // the last reading is shown as a starting point, not re-recorded
@@ -16847,7 +16858,7 @@ function toggleModalSpo2(){
 }
 function selectModalBP(btn,val){
   document.querySelectorAll('#modal-bp-grid .bp-btn').forEach(b=>b.classList.remove('selected'));
-  btn.classList.add('selected'); modalVitals.bp_estimate=val;
+  btn.classList.add('selected'); modalVitals.bp_estimate=val; modalBpTapped=true;
 }
 function selectModalAVPU(val){
   document.querySelectorAll('#modal-avpu-grid .avpu-btn').forEach(b=>b.classList.remove('selected'));
@@ -16956,7 +16967,8 @@ async function saveModalVitals(){
   ['avpu','bp_estimate'].forEach(k=>{
     if(next[k]!=null && next[k]===modalVitalsAtOpen[k] && !obs[k]) next[k]=null;
   });
-  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k]));
+  const lastFelt=lastFeltPulse(p, Date.now());
+  const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===modalVitalsAtOpen[k] && obs[k] && !(k==='bp_estimate' && modalBpTapped)));
   // Saving with nothing counted or chosen would only restart the reassessment clock and tell the
   // server vitals were taken (owner, 2026-10-23): refused instead.
   if(!measuredNow.length && !modalSpo2Unavailable){
@@ -16990,15 +17002,14 @@ async function saveModalVitals(){
     // A pulse not counted this time (null, V2.99.60) is not a drop to zero (WP-26: it raised a false
     // CRITICAL on every re-check that skipped the pulse).
     const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse * 100) : 0;
-    // A check that skipped the palpation does not erase what was felt before it.
-    const lastBp = prev.bp_estimate || [...(p.vitalsHistory||[])].filter(h=>h && h.bp_estimate && savedAt-h.t<=30*60000).sort((a,b)=>b.t-a.t)[0]?.bp_estimate || null;
-    const bpWorsened = C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
+    const lastBp = lastFelt?.value || null;
+    const bpWorsened = measuredNow.includes('bp_estimate') && C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
     if(pulseDrop >= 20 || bpWorsened){
       criticalEvent = pulseDrop < 20 && !lastBp
         ? `🚨 CRITICAL: מישוש ראשון — ${BP_LABELS[next.bp_estimate]}` // nothing earlier: not a "drop"
         : `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
           (bpWorsened ? `, לחץ דם ${BP_LABELS[lastBp]||'לא נמדד'} → ${BP_LABELS[next.bp_estimate]}` : '') +
-          ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
+          ` תוך ${(pulseDrop < 20 ? lastFelt.minutes : timeDeltaMin).toFixed(0)} דקות`;
       p.criticalVitals = {text:criticalEvent, pulse:pulseDrop >= 20, bp_estimate:bpWorsened};
     }
   }
