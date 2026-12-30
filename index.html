@@ -12018,7 +12018,9 @@ function clearWalkingBecause(p, message){
     toast(message);
   }
 }
-function syncPatientFromSweep(p){
+// key: the answer just given. AVPU and the pulse felt are taken from the sweep when they are that
+// answer; another tap never replaces what the vitals sheet or another phone found since.
+function syncPatientFromSweep(p, key=null){
   // WP-48 (owner 2026-11-29): MSTART's black ("לא נושם אחרי פתיחת נתיב אוויר") is only a
   // suggestion until "אשר חשד" passes the 2/2; until then the casualty stays red, so nothing black
   // reaches the server or another phone on one tap. A confirmed or overridden black stays black.
@@ -12030,20 +12032,25 @@ function syncPatientFromSweep(p){
   p.mstart.blackPending=suggested==='black' && !blackDecided;
   p.mstart.color=p.mstart.blackPending ? 'red' : suggested;
   p.triage=p.mstart.color; settlePrioritySuggestion(p);
-  p.vitals.avpu=p.mstart.avpu||null;
   // MSTART asks whether the casualty breathes, not how fast: no rate is invented (was 16).
   p.vitals.rr=p.mstart.breathing==='no'?0:null;
   const auto=p.mstartAuto||[];
   const obs={...(p.vitalsObserved||{})};
-  const fromSweep=(key, observedNow)=>{
-    if(observedNow) obs[key]={at:Date.now(), src:'mstart'};
+  const other=(field, answer)=>!!key && key!==answer && !!obs[field]; // recorded before this tap
+  const foundSince=(field, answer)=>other(field, answer) && obs[field].src!=='mstart';
+  const fromSweep=(key, observedNow, keepTime=false)=>{
+    if(observedNow) obs[key]={at:keepTime ? obs[key].at : Date.now(), src:'mstart'};
     else if(obs[key]?.src==='mstart') delete obs[key];
   };
   fromSweep('rr', p.mstart.breathing==='no');
-  fromSweep('avpu', !!p.mstart.avpu && !auto.includes('avpu'));
-  fromSweep('bp_estimate', !!p.mstart.perfusion && !auto.includes('perfusion'));
+  if(!foundSince('avpu','avpu')){
+    fromSweep('avpu', !!p.mstart.avpu && !auto.includes('avpu'), other('avpu','avpu'));
+    p.vitals.avpu=p.mstart.avpu||null;
+  }
+  const keepFelt=foundSince('bp_estimate','perfusion');
+  if(!keepFelt) fromSweep('bp_estimate', !!p.mstart.perfusion && !auto.includes('perfusion'), other('bp_estimate','perfusion'));
   p.vitalsObserved=obs;
-  p.vitals.bp_estimate={radial_strong:'radial_strong',radial_weak:'radial_weak',carotid_only:'carotid_weak',absent:'absent'}[p.mstart.perfusion]||null;
+  if(!keepFelt) p.vitals.bp_estimate={radial_strong:'radial_strong',radial_weak:'radial_weak',carotid_only:'carotid_weak',absent:'absent'}[p.mstart.perfusion]||null;
   p.alert=['red','black'].includes(p.triage);
 }
 function startSweepCasualtyMarker(){
@@ -12168,7 +12175,7 @@ function updateSweepField(key,value){
       p.assessmentDebt=(p.assessmentDebt||[]).filter(x=>x!=='access_assessment_needed');
     }
   }
-  syncPatientFromSweep(p);
+  syncPatientFromSweep(p, key);
   p.lastModifiedAt=new Date().toISOString();
   p.unsyncedEvents=(p.unsyncedEvents||0)+1;
   p.events=p.events||[];
@@ -12183,7 +12190,7 @@ function setBreathingAfterAirway(value){
   p.mstart.breathing=value==='yes'?'yes':value==='no'?'no':'unsure';
   p.mstart.airwayPrompt=value==='no'?'suspected_deceased':value==='unsure'?'airway_unsure':null;
   if(value==='no') p.sweepWarning='חשד לנפטר / לא בר הצלה — נדרש רופא לקביעת מוות רשמית.';
-  syncPatientFromSweep(p);
+  syncPatientFromSweep(p, 'breathing');
   p.events.unshift({type:'AIRWAY_BREATHING_RECHECK',time:nowT(),detail:`נשימה אחרי פתיחת נתיב אוויר: ${value}`,warn:value==='no'});
   saveDemoState();
   renderMstartSweep();
@@ -14509,11 +14516,12 @@ function dropLowerPrioritySuggestion(p){ if(p.priorityRecommendation?.direction=
 // After a colour change: a suggestion to raise stays only if it still raises the new colour. Green to
 // yellow on a casualty who is red by now would lower them.
 function settlePrioritySuggestion(p){
-  // Raised to red after a check that warned: the red card shows right away (owner 2026-12-30), once per
-  // check, and not when another phone's newer reading has replaced that check.
-  if(p.triage!=='red'){ if(p.redDeteriorationPrompt) p.redWarningAnsweredFor=p.lastVitalsAt; delete p.redDeteriorationPrompt; }
-  else if(!p.redDeteriorationPrompt && p.lastVitalsAt && p.redWarningAnsweredFor!==p.lastVitalsAt && !p.vitalsFrom && warningReasons(p).length)
-    p.redDeteriorationPrompt={at:new Date().toISOString(), flags:warningReasons(p)};
+  // Raised to red after a check that warned: the red card shows right away with the check's age (owner
+  // 2026-12-30), until it is answered, and not when another phone's newer reading has replaced that check.
+  // checkedHereAt is this phone's own time of the check: a pull overwrites lastVitalsAt.
+  if(p.triage!=='red') delete p.redDeteriorationPrompt;
+  else if(!p.redDeteriorationPrompt && p.checkedHereAt && p.redWarningAnsweredFor!==p.checkedHereAt && !p.vitalsFrom && warningReasons(p).length)
+    p.redDeteriorationPrompt={at:new Date().toISOString(), flags:warningReasons(p), checkedAt:p.checkedHereAt};
   dropLowerPrioritySuggestion(p);
   const rec=p.priorityRecommendation; if(!rec) return;
   if(p.triage==='black' || C5Rules.priorityRecommendationDirection(p.triage, rec.suggested)!=='worse') delete p.priorityRecommendation;
@@ -15053,7 +15061,7 @@ function renderPriorityRecommendationCard(p){
 function renderRedDeteriorationPrompt(p){
   const prompt=p.redDeteriorationPrompt; if(!prompt || p.triage!=='red' || shownPriorityRecommendation(p)) return '';
   const review=canRequestPcReview()?`<button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','pc_review')">בקש חוג"ד</button>`:'';
-  return `<div data-priority-card="red-worse" style="background:rgba(230,57,70,0.12);border:1px solid var(--red);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:800;font-size:12px;color:var(--red);margin-bottom:5px">פצוע אדום מידרדר</div><div style="font-size:12px;margin-bottom:8px">${escAttr((prompt.flags||[]).join(' · '))}</div><div class="tap-grid tap-grid-2">${review}<button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','doctor')">בקש פראמדיק/רופא</button><button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','watch')">המשך מעקב</button></div></div>`;
+  return `<div data-priority-card="red-worse" style="background:rgba(230,57,70,0.12);border:1px solid var(--red);border-radius:10px;padding:10px;margin-bottom:8px"><div style="font-weight:800;font-size:12px;color:var(--red);margin-bottom:5px">פצוע אדום מידרדר</div><div style="font-size:12px;margin-bottom:8px">${escAttr((prompt.flags||[]).join(' · '))}${prompt.checkedAt?` · נמדד לפני ${Math.max(0,Math.floor((Date.now()-prompt.checkedAt)/60000))} דק׳`:''}</div><div class="tap-grid tap-grid-2">${review}<button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','doctor')">בקש פראמדיק/רופא</button><button class="tap-btn" onclick="answerRedDeteriorationPrompt('${p.id}','watch')">המשך מעקב</button></div></div>`;
 }
 function renderYellowTrendPrompt(p){
   const prompt=p.yellowTrendPrompt; if(!prompt || p.triage!=='yellow' || shownPriorityRecommendation(p)) return '';
@@ -15081,7 +15089,7 @@ function answerRedDeteriorationPrompt(id, action){
     createMedicalResourceRequest({resourceType:'paramedic',reasonCodes:['red_patient'],urgency:'immediate',siteId:p.siteId||'SITE_A',targetLocation:p.location||siteData.name,linkedPatientIds:[p.id],requestedByRole:'medic',requestedByName:currentMedicName(),freeText:'בקשת פראמדיק/רופא — פצוע אדום מידרדר',auto:true});
     p.events.unshift({type:'SENIOR_MEDICAL_REVIEW_REQUESTED',time:nowT(),detail:'בקשת פראמדיק/רופא — פצוע אדום מידרדר',warn:true});
   }
-  delete p.redDeteriorationPrompt; p.redWarningAnsweredFor=p.lastVitalsAt;
+  delete p.redDeteriorationPrompt; p.redWarningAnsweredFor=p.checkedHereAt;
   p.lastModifiedAt=new Date().toISOString();
   saveDemoState();
   renderDashboard();
@@ -17159,6 +17167,7 @@ async function saveModalVitals(){
   p.vitalsObserved = obs;
   p.vitalsCapture = vitalsCapturePayload('modal');
   p.lastVitalsAt = savedAt;
+  p.checkedHereAt = savedAt;
   p.vitalsValuesAt = p.lastVitalsAt; // values measured on this phone, now (see applyRemoteVitals)
   p.vitalsFrom = null;
   p.lastTouchedBy = medicName;
@@ -22172,11 +22181,13 @@ function applyRemoteVitals(rows){
     // A phone with a fast clock: its palpation counts from when it was first received here.
     const dated=(f,row)=>{
       if(!f) return null;
-      if(p.feltRow?.row!==row.local_timestamp || p.feltRow.value!==f.value) return {...f, at:Math.min(f.at, Date.now())};
-      return {...f, at:p.feltRow.at};
+      // The same palpation, also when a later check carries it on (its age is in whole minutes).
+      const known=p.feltRow;
+      if(known && known.device===row.device_id && known.value===f.value && Math.abs(known.theirAt-f.at)<=60000) return {...f, theirAt:f.at, at:known.at};
+      return {...f, theirAt:f.at, at:Math.min(f.at, Date.now())};
     };
     const theirs=dated(felt[p.id], felt[p.id]?.row);
-    if(theirs) p.feltRow={row:theirs.row.local_timestamp, value:theirs.value, at:theirs.at};
+    if(theirs) p.feltRow={device:theirs.row.device_id, value:theirs.value, theirAt:theirs.theirAt, at:theirs.at};
     const newestFelt=[had, theirs && {value:theirs.value, at:theirs.at}, p.lastFelt].filter(Boolean).sort((a,b)=>b.at-a.at)[0];
     if(newestFelt && newestFelt.at!==p.lastFelt?.at){ p.lastFelt=newestFelt; changed=true; }
     if(!hit || hit.at<=vitalsValuesTime(p)) return;
@@ -22193,6 +22204,7 @@ function applyRemoteVitals(rows){
     p.vitalsHistory=p.vitalsHistory||[];
     if(!p.vitalsHistory.some(h=>h.t===hit.at && h.remote)) p.vitalsHistory.push({t:hit.at, pulse:v.pulse, spo2:v.spo2, rr:v.rr, avpu:v.avpu, bp_estimate:v.bp_estimate, remote:true});
     dropLowerPrioritySuggestion(p);
+    if(p.redDeteriorationPrompt?.checkedAt) delete p.redDeteriorationPrompt; // shown by a raise that arrived before this newer reading
     changed=true;
   });
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
