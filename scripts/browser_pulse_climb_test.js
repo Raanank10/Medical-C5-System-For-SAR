@@ -368,6 +368,25 @@ const look = (page) => page.evaluate((id) => {
       return { kept, then: [x.vitals.bp_estimate, x.vitalsObserved.bp_estimate.src] };
     }, ID);
     assert.deepEqual(swept, { kept: ['radial_weak', true, 'radial_weak'], then: ['radial_strong', 'mstart'] });
+    // The newest finding wins, whichever way it was recorded, and what walking implies was never found.
+    const sweep = await page.evaluate((id) => {
+      const x = patients.find((q) => q.id === id), n = Date.now(), wait = () => { const t = Date.now(); while (Date.now() < t + 3); };
+      const start = (mstart, vitals, at) => { wait();
+        Object.assign(x, { triage: 'red', mstart: { ...mstart }, mstartAuto: [], mstartInferred: [], mstartAt: {}, vitals: { ...vitals }, vitalsObserved: observedFrom(vitals, at, 'sheet') }); };
+      const tap = (key, value) => { wait(); updateSweepField(key, value); }, out = {};
+      goTo('sweep'); activeSweepPatientId = id;
+      const got = (k) => [x.vitals[k], x.vitalsObserved[k]?.src || null];
+      start({ breathing: 'yes' }, {}, n); tap('avpu', 'U');
+      x.vitals = { pulse: 90, avpu: 'A' }; x.vitalsObserved.avpu = { at: n - 600000, src: 'remote' };
+      tap('trapped', 'trapped'); out.olderRemote = got('avpu');
+      start({ avpu: 'V', breathing: 'yes' }, { avpu: 'V' }, n); x.vitals.avpu = null; tap('trapped', 'trapped'); out.emptied = got('avpu');
+      start({ breathing: 'no' }, { rr: 14 }, Date.now()); tap('trapped', 'trapped'); out.counted = got('rr'); tap('breathing', 'no'); out.stopped = got('rr');
+      start({ breathing: 'yes' }, { rr: 36 }, n); tap('trapped', 'trapped'); out.rate = got('rr'); tap('breathing', 'yes'); out.rateYes = got('rr');
+      start({}, {}, n); tap('walking', 'yes'); tap('breathing', 'no'); out.walked = [got('avpu')[1], got('bp_estimate')[1], newestFeltPulse(x)];
+      start({}, {}, n); tap('perfusion', 'radial_weak'); tap('walking', 'yes'); tap('trapped', 'trapped'); out.weakThenWalked = got('bp_estimate');
+      return out;
+    }, ID);
+    assert.deepEqual(sweep, { olderRemote: ['U', 'mstart'], emptied: ['V', 'mstart'], counted: [14, 'sheet'], stopped: [0, 'mstart'], rate: [36, 'sheet'], rateYes: [36, 'sheet'], walked: [null, null, null], weakThenWalked: ['radial_weak', 'mstart'] });
     // A phone 10 minutes fast felt a strong pulse; a weak one felt here; its next check carries the old one on.
     await setup(page, [[10, 100]], { triage: 'red' });
     const carried = await page.evaluate(async (id) => {
