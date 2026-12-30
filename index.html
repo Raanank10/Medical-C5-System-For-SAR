@@ -16701,14 +16701,15 @@ async function saveModalVitals(){
   const suggestedPriority = mstartFromObserved(effective, p);
   // WP-48: a black (deceased) patient gets no recommendation from vitals: rate 0 without a recorded
   // airway opening reads red, and accepting it would move a deceased patient back to red.
-  const priorityRecommendation = !deceasedOrBlack && suggestedPriority && suggestedPriority !== p.triage ? suggestedPriority : null;
+  // A check that raised a deterioration flag or CRITICAL offers no lower priority (owner 2026-12-30):
+  // the warning wins, and the improvement can come from a later check without one.
+  const warned = flags.length>0 || !!criticalEvent;
+  const priorityRecommendation = !deceasedOrBlack && suggestedPriority && suggestedPriority !== p.triage
+    && !(warned && C5Rules.priorityRecommendationDirection(p.triage, suggestedPriority)==='better') ? suggestedPriority : null;
   // WP-26 (owner 2026-11-21): an improvement is not a deterioration. It gets its own card (update /
   // keep, no PC review) and raises no alert; a change the other way keeps the four choices.
   const recDirection=C5Rules.priorityRecommendationDirection(p.triage, priorityRecommendation);
   const improving=recDirection==='better';
-  // Held while the pulse climbs (heldImprovement): then it is no recommendation yet, so the red and
-  // yellow deterioration prompts below are raised as if there were none.
-  const held=improving && !!openPulseClimb({...p, vitalsHistory:[...(p.vitalsHistory||[]), {t:savedAt, pulse:next.pulse}]});
   if(priorityRecommendation){
     p.priorityRecommendation={
       suggested:priorityRecommendation,
@@ -16727,7 +16728,7 @@ async function saveModalVitals(){
   }else if(p.priorityRecommendation?.direction==='better') delete p.priorityRecommendation; // no longer true
   // A red casualty who gets worse stays red, so MSTART suggests nothing: the medic still gets the
   // choice to ask the PC or a paramedic to look (owner 2026-11-21).
-  if(flags.length && p.triage==='red' && (!priorityRecommendation || held)) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...flags]};
+  if(flags.length && p.triage==='red' && !priorityRecommendation) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...flags]};
   else if(!flags.length) delete p.redDeteriorationPrompt;
   // A yellow casualty getting worse on two re-checks in a row without a new category (option B,
   // owner 2026-11-21). The flags of both re-checks are shown, so the medic sees the trend.
@@ -16736,7 +16737,7 @@ async function saveModalVitals(){
   p.deteriorationStreakTriage=p.triage;
   if(flags.length) p.deteriorationTrendFlags=[...(streakChanged?[]:(p.deteriorationTrendFlags||[]).slice(-6)), ...flags];
   else delete p.deteriorationTrendFlags;
-  if(C5Rules.shouldPromptYellowTrend(p.triage, p.deteriorationStreak, !!priorityRecommendation && !held)){
+  if(C5Rules.shouldPromptYellowTrend(p.triage, p.deteriorationStreak, !!priorityRecommendation)){
     p.yellowTrendPrompt={at:new Date().toISOString(), streak:p.deteriorationStreak, flags:[...new Set(p.deteriorationTrendFlags||flags)]};
     p.events.unshift({type:'YELLOW_DETERIORATION_TREND', time:nowT(), detail:`מגמת החמרה בפצוע צהוב · ${p.deteriorationStreak} בדיקות ברצף`, warn:true});
   }else if(!flags.length) delete p.yellowTrendPrompt;

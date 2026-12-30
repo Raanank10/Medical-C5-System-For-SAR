@@ -165,16 +165,24 @@ const look = (page) => page.evaluate((id) => {
     await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 2000).toISOString(), payload_json: { pulse: 96, spo2: null, rr: 20, avpu: 'A', bp_estimate: 'radial' } }]), ID);
     o = await offer();
     assert.deepEqual([o.stored, o.badge, o.card], [null, false, null]);
-    // A held suggestion does not stop the deterioration prompts: a jump of 28 on a red casualty, and
-    // two flagged checks in a row on a yellow one.
+    // A deterioration warning wins over an improvement from the same check (owner 2026-12-30): a jump
+    // of 28 on a red casualty, two flagged checks in a row on a yellow one, and a CRITICAL drop.
     await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
     await count(page, 140);
     o = await offer();
-    assert.deepEqual([o.stored, o.card, o.held], ['better', 'red-worse', true]);
+    assert.deepEqual([o.stored, o.badge, o.card, o.held], [null, false, 'red-worse', false]);
+    await page.click('[data-pulse-climb] button:has-text("נבדק")');
+    assert.equal((await offer()).card, 'red-worse', '"checked" does not turn the warning into an improvement');
+    await count(page, 136);
+    assert.equal((await offer()).card, 'better', 'a later check with no warning offers it');
     await setup(page, [[10, 104]], { triage: 'yellow', deteriorationStreak: 0, deteriorationStreakTriage: 'yellow' });
     await count(page, 132); await count(page, 160);
     o = await offer();
-    assert.deepEqual([o.stored, o.card, o.held], ['better', 'yellow-trend', true]);
+    assert.deepEqual([o.stored, o.card, o.held], [null, 'yellow-trend', false]);
+    await setup(page, [[10, 100]], { triage: 'red' });
+    await count(page, 76);
+    o = await offer();
+    assert.deepEqual([o.stored, o.badge, o.card], [null, false, null], 'CRITICAL drop: no improvement');
     // Held, then the colour changed elsewhere.
     await setup(page, [[20, 104], [10, 112]], { triage: 'red' });
     await count(page, 120);
