@@ -2,7 +2,7 @@
 // Supabase client) and checks: opening the link never consumes it, one of many simultaneous requests
 // gets the casualty, a failed read or write never burns the link, and each refusal has its own answer.
 // The stand-in applies a conditional update at once, as Postgres does; that Postgres does was checked
-// apart, with parallel sessions on a real Postgres 16 (V2.99.124's PR).
+// apart, with parallel sessions on a real Postgres 16 (V2.99.125's PR).
 // Run: node scripts/test_handover_consume.js   (Node 22.13+, no packages)
 const fs = require('fs');
 const path = require('path');

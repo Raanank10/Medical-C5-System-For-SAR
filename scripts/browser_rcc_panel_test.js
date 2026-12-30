@@ -414,7 +414,7 @@ async function checkSuspectedDead(browser, rel, file, user) {
   const dead = SERVER.dead; SERVER.dead = null; SERVER.boards[INC1][1].priority = 'urgent';
   await refresh(); v = await view();
   assert(v[1].prio === 'urgent' && v[1].blocked && !v[1].extract, `${where}: a corrected triage removes the mark and asks for a medic again (got ${JSON.stringify(v)})`);
-  // Removed marks are said out loud, and stay until "ראיתי" (V2.99.124).
+  // Removed marks are said out loud, and stay until "ראיתי" (V2.99.125).
   const alarm = () => page.evaluate((id) => ({ banner: document.querySelector('[data-rcc-banner="dead_removed"]')?.innerText || '', n: _rescueDeadRemoved.length,
     row: document.querySelector(`[data-rescue-dead-removed="${id}"]`)?.innerText || '', feed: _rccEvacFeed.filter((m) => m.stage === 'dead_removed').length }), pid(2));
   let al = await alarm();

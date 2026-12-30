@@ -1,4 +1,4 @@
-// Real-browser test of the secure handover link (V2.99.124): the link index.html makes opens handover.html,
+// Real-browser test of the secure handover link (V2.99.125): the link index.html makes opens handover.html,
 // nothing is sent until the receiving crew taps the button, the casualty is shown once with Hebrew
 // labels and as plain text, and every refusal says what to do. The function itself is faked here
 // (scripts/test_handover_consume.js runs the real one).

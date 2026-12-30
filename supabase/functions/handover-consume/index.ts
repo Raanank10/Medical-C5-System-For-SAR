@@ -25,7 +25,7 @@
 // - The page the receiving crew sees is handover.html, served next to the app. This function cannot
 //   serve it: without a custom domain Supabase rewrites text/html GET responses to text/plain.
 // - Opening the link never consumes it: a messaging app's link preview opens it too. GET only
-//   redirects to the page (links made by phones before V2.99.124 point here); the crew taps a button
+//   redirects to the page (links made by phones before V2.99.125 point here); the crew taps a button
 //   there, which sends the POST that consumes.
 // - The token is consumed by ONE conditional update whose returned row decides. Two crews that tap
 //   together: one gets the casualty, the other "already consumed". The casualty is read before the

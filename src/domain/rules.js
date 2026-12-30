@@ -140,6 +140,26 @@
     return { cls: "ok", minutes: Math.floor(age / 60000), remainingMinutes };
   }
 
+  // What the medic's patient list shows for the vitals clock. "measured" = a real vitals reading
+  // exists (the caller knows; lastVitalsAt alone may be only the clock's start, and a swept
+  // casualty has none at all). An unmeasured casualty never gets a number counted from 1970; late
+  // turns true once the interval has passed since the clock's start or the registration.
+  // state none | not_measured | overdue | warn | ok. minutes: late by (overdue), left (warn / ok),
+  // since registration (not_measured, null when unknown).
+  function vitalsBoardStatus(patient, measured, nowMs = Date.now()) {
+    if (!needsVitals(patient)) return { state: "none", late: false, minutes: null };
+    const last = Number(patient.lastVitalsAt);
+    const hasLast = Number.isFinite(last) && last > 0;
+    const from = hasLast ? last : Date.parse(patient.createdAt || "");
+    const age = Number.isFinite(from) ? Math.max(0, nowMs - from) : NaN;
+    const intervalMs = vitalsIntervalMsFor(patient.triage);
+    if (!measured || !hasLast) {
+      return { state: "not_measured", late: age >= intervalMs, minutes: Number.isFinite(age) ? Math.floor(age / 60000) : null };
+    }
+    if (age >= intervalMs) return { state: "overdue", late: true, minutes: Math.floor((age - intervalMs) / 60000) };
+    return { state: age >= intervalMs - VITALS_WARN_BUFFER_MS ? "warn" : "ok", late: false, minutes: Math.ceil((intervalMs - age) / 60000) };
+  }
+
   function elapsedMinutes(timestamp, nowMs = Date.now()) {
     const parsed = typeof timestamp === "string" ? Date.parse(timestamp) : timestamp;
     return Number.isFinite(parsed) ? Math.max(0, Math.floor((nowMs - parsed) / 60000)) : 0;
@@ -1095,6 +1115,8 @@
     tourniquetSnoozeOption,
     tourniquetTimer,
     vitalsAgeMs,
+    vitalsBoardStatus,
+    rrOutOfMstartBand,
     vitalsIntervalMsFor,
     vitalsTimer,
   };
