@@ -24,7 +24,15 @@ const FULL = {
   rescue: { total: 12, ever_trapped: 2, extracted: 2 },
   patient_rows: C.map((x) => ({ visual_id: x[0], triage: x[1], status: x[5] || 'handed_over', minutes_from_open: x[2], minutes_to_handover: x[3], tourniquets: 0 })),
 };
-const copy = (change) => { const r = JSON.parse(JSON.stringify(FULL)); change(r); return r; };
+// The same drill as stored since database/119: each casualty's own times. First vitals and the wait at the
+// נאפ״ל in minutes, by row; P-07 has no vitals, P-11 is black.
+const VITALS = [2, 4, 3, 9, 6.5, 3, null, 4, 5, 2.5, null, 14], WAIT = [12, 18, 20, 42, 38, 22, 15, 9, null, 20, null, 34];
+const TIMED = JSON.parse(JSON.stringify(FULL));
+TIMED.timeline = { basis: 'minutes_from_opening', rows: C.map((x, i) => ({ visual_id: x[0], registered_min: x[2] - 1, registered_source: 'phone', first_vitals_min: VITALS[i] === null ? null : x[2] - 1 + VITALS[i],
+  evac_arrived_min: x[3] === null ? null : x[3] - WAIT[i], evac_place: x[3] === null ? null : 'evac_point', handed_over_min: x[3], tourniquets: i === 0 || i === 4 ? [{ applied_min: x[2], end_min: x[3], end: 'handover', minutes: x[3] - x[2] }] : [] })),
+  tourniquet_times: { total: 2, with_time: 2, longest_minutes: 109, over_120_minutes: 0, still_on_at_close: 0, without_minutes: 0 } };
+const change = (base, fn) => { const r = JSON.parse(JSON.stringify(base)); fn(r); return r; };
+const copy = (fn) => change(FULL, fn), timed = (fn) => change(TIMED, fn);
 
 (async () => {
   const preinstalled = '/opt/pw-browsers/chromium';
@@ -44,7 +52,7 @@ const copy = (change) => { const r = JSON.parse(JSON.stringify(FULL)); change(r)
       return { all: el.innerText, story: !!document.getElementById('aar-story'), counts: text('#aar-counts'), points: text('#aar-points'), hist: text('#aar-handover-hist'),
         tiles: Object.fromEntries([...el.querySelectorAll('[data-aar-tile]')].map((t) => [t.dataset.aarTile, t.innerText.replace(/\s+/g, ' ').trim()])),
         dots: el.querySelectorAll('[data-aar-tile="handover"] .aar-scale b').length,
-        rows: [...el.querySelectorAll('.aar-tl-row:not(.aar-tl-axis)')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), html: el.innerHTML };
+        rows: [...el.querySelectorAll('.aar-tl-row:not(.aar-tl-axis)')].map((x) => x.innerText.replace(/\s+/g, ' ').trim()), html: el.innerHTML, legend: text('.aar-legend') };
     }, [report, role]);
     const has = (text, parts, what) => parts.forEach((p) => assert(text.includes(p), `${what} must show "${p}" (got ${text})`));
 
@@ -53,9 +61,10 @@ const copy = (change) => { const r = JSON.parse(JSON.stringify(FULL)); change(r)
     has(s.counts, ['12 פצועים', 'אדום 4', 'צהוב 4', 'ירוק 3', 'שחור 1'], 'the counts line');
     has(s.tiles.handover, ['92', 'יעד 60', '▲ 9 מתוך 10 אחרי 60', 'P-05, 139', 'חריגה 79'], 'the handover tile');
     has(s.tiles['evac-point'], ['20.5', 'יעד 30', '▲ 3 מתוך 10 מעל 30', 'הארוכה 42', 'חריגה 12'], 'the evacuation point tile');
-    has(s.tiles.tourniquet, ['108', 'גבול 120', '✓'], 'the tourniquet tile');
+    has(s.tiles.tourniquet, ['108', 'גבול 120', 'הספירה נמשכת עד הסגירה גם אחרי מסירה'], 'the tourniquet tile of a report before 119');
+    assert(!s.tiles.tourniquet.includes('✓'), `minutes that run past a handover earn no tick (got ${s.tiles.tourniquet})`);
     assert(!s.tiles.tourniquet.includes('יעד'), `120 minutes is a limit, not a target (got ${s.tiles.tourniquet})`);
-    has(s.tiles.vitals, ['10 מתוך 12', 'אינו נשמר בדוח'], 'the vitals tile');
+    has(s.tiles.vitals, ['10 מתוך 12', 'כולל שחורים', 'לא נכלל בגרסה זו'], 'the vitals tile');
     assert(s.dots === 10, `one dot per handed-over casualty (got ${s.dots})`);
     assert(s.rows.length === 12 && s.rows[0].startsWith('P-05') && s.rows[11].startsWith('P-11'), `one row per casualty, reds first, black last (got ${s.rows.join(' | ')})`);
     has(s.rows[0], ['אדום', '124', '▲ 139 מתחילת האירוע'], 'the longest row');
@@ -64,6 +73,19 @@ const copy = (change) => { const r = JSON.parse(JSON.stringify(FULL)); change(r)
     has(s.points, ['9 מתוך 10', '3 המתינו בנאפ״ל', 'ל-2 פצועים לא תועדו מדדים'], 'the discussion points');
     has(s.hist, ['יעד 60', '46-60', '136-150'], 'the handover chart');
     has(s.all, ['מה עושים עכשיו', 'פירוט', 'צריכת ציוד', 'בעיות סנכרון', 'פצועים לפי יחידה'], 'the details');
+
+    has(s.all, ['נקלט בשרת', 'קליטת הפצוע בשרת'], 'a report before 119 says its start is the time the server got the record');
+
+    // 1b. The same drill with each casualty's own times (database/119).
+    s = await show(TIMED);
+    has(s.tiles['evac-point'], ['נקודה לכל פצוע', '▲ 3 מתוך 10 מעל 30', 'הארוכה 42'], 'the timed evacuation point tile');
+    has(s.tiles.tourniquet, ['109', '✓ 2 מתוך 2 עד 120', 'P-05, עד המסירה'], 'the timed tourniquet tile');
+    has(s.tiles.vitals, ['4 דק׳ חציון', 'יעד 5', '▲ 3 מתוך 10 אחרי 5', 'P-12, 14', 'ל-1 לא תועדו מדדים', 'שחורים ללא מדדים: 1'], 'the timed vitals tile');
+    has(s.points, ['ל-1 פצועים לא תועדו מדדים (בלי שחורים)', 'ועוד 1', 'ל-3 המדידה הראשונה אחרי 5'], 'more than three points are counted, never dropped');
+    const marks = await page.evaluate(() => ['reg', 'vit', 'arr', 'ho'].map((c) => document.querySelectorAll('.aar-tl-lane i.' + c).length).concat(document.querySelectorAll('.aar-tl-lane s').length));
+    assert(JSON.stringify(marks) === '[12,10,10,10,2]', `every stored time has its mark (got ${marks})`);
+    has(s.legend, ['רישום', 'מדדים ראשונים', 'הגעה לנאפ״ל', 'מסירה', 'חסם עורקים', '▲ מעל 60 דק׳ מתחילת האירוע'], 'the legend');
+    assert(!s.all.includes('נקלט בשרת') && !s.all.includes('לפי השרת'), 'times from the phones carry no server note');
 
     // 2. Printing: two A4 landscape pages, and the app's own bars stay off the paper.
     const pages = async () => ((await page.pdf({ preferCSSPageSize: true, printBackground: true })).toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
@@ -85,16 +107,50 @@ const copy = (change) => { const r = JSON.parse(JSON.stringify(FULL)); change(r)
     s = await show(copy((r) => { delete r.golden_hour; delete r.evac_point; delete r.tourniquets; delete r.patients.with_vitals; }));
     for (const k of ['handover', 'evac-point', 'tourniquet', 'vitals']) assert(s.tiles[k].includes('לא נכלל בגרסה זו') && !/[✓▲]/.test(s.tiles[k]), `the ${k} tile must say the part is missing (got ${s.tiles[k]})`);
     assert(s.points.includes('נתון חסר אינו נבדק') && s.hist.includes('לא נכלל'), `no points or chart are made up (got ${s.points} / ${s.hist})`);
-    s = await show(copy((r) => { r.golden_hour = { basis: 'earliest_start_to_handover', handed_over_within_60: 0, handed_over_after_60: 0, not_handed_over_past_60: 2, patient_rows: [] }; r.evac_point = { arrived: 3, over_30_minutes: 0, median_minutes: 10, longest_minutes: 12, left_time_unknown: 1, waiting_at_close: 0 }; r.tourniquets = { total: 1, active_at_close: 1, max_minutes: null }; }));
+    s = await show(copy((r) => { r.golden_hour = { basis: 'earliest_start_to_handover', handed_over_within_60: 0, handed_over_after_60: 0, not_handed_over_past_60: 2, patient_rows: [] }; r.patients.handed_over = 0; r.evac_point = { arrived: 3, over_30_minutes: 0, median_minutes: 10, longest_minutes: 12, left_time_unknown: 1, waiting_at_close: 0 }; r.tourniquets = { total: 1, active_at_close: 1, max_minutes: null }; }));
     has(s.tiles.handover, ['לא תועדה מסירה', '▲ 2 לא נמסרו ועברו 60'], 'no handover yet');
-    assert(s.tiles['evac-point'].includes('2 מתוך 3') && s.tiles['evac-point'].includes('1 ללא שעת מסירה') && !s.tiles['evac-point'].includes('✓'), `an unknown wait is not "in target" (got ${s.tiles['evac-point']})`);
+    assert(s.tiles['evac-point'].includes('2 מתוך 3') && s.tiles['evac-point'].includes('1 ללא זמן המתנה שמיש') && !s.tiles['evac-point'].includes('✓'), `an unknown wait is not "in target" (got ${s.tiles['evac-point']})`);
     assert(s.tiles.tourniquet.includes('ללא שעת הנחה') && !s.tiles.tourniquet.includes('✓'), `a tourniquet with no time is not "under the limit" (got ${s.tiles.tourniquet})`);
     s = await show(copy((r) => { r.tourniquets = { total: 3, active_at_close: 1, max_minutes: 150, over_120_minutes: 1 }; r.golden_hour.not_handed_over_past_60 = 1; delete r.golden_hour.basis; }));
-    assert(s.points.indexOf('חסמי עורקים מעל 120') >= 0 && s.points.indexOf('חסמי עורקים מעל 120') < s.points.indexOf('לא נמסרו ועברו 60') && !s.points.includes('מדדים'), `three points, the most urgent first (got ${s.points})`);
+    assert(s.points.indexOf('נספרו מעל 120 דק׳ עד הסגירה') >= 0 && s.points.includes('האם הוסרו או נמסרו קודם') && s.points.indexOf('נספרו מעל 120') < s.points.indexOf('לא נמסרו ועברו 60') && s.points.includes('ועוד 2'), `the most urgent first, and an older report asks a neutral question (got ${s.points})`);
     assert(s.tiles.handover.startsWith('מפציעה עד מסירה') && s.rows[0].includes('מהפציעה'), `an older report keeps its "from injury" wording (got ${s.tiles.handover})`);
 
+    // 4b. No tick and no "none" while something is open, unknown or of another kind (clinical review 2026-12-30).
+    s = await show(timed((r) => { Object.assign(r.evac_point, { arrived: 4, left_with_time: 1, over_30_minutes: 1, median_minutes: 10, longest_minutes: 10, waiting_at_close: 3, longest_waiting_at_close_minutes: 95 }); }));
+    has(s.tiles['evac-point'], ['95', 'עדיין ממתין בסגירה', '3 עוד המתינו בסגירה'], 'the longest wait includes someone still waiting');
+    s = await show(timed((r) => { Object.assign(r.evac_point, { arrived: 2, over_30_minutes: 0, median_minutes: 10, longest_minutes: 10, waiting_at_close: 1, longest_waiting_at_close_minutes: 5 }); }));
+    assert(!s.tiles['evac-point'].includes('✓'), `a wait that has not ended earns no tick (got ${s.tiles['evac-point']})`);
+    s = await show(timed((r) => { r.evac_point = { arrived: 0, over_30_minutes: 0, waiting_at_close: 0, black_arrived: 1, ambulance_arrived: 2 }; }));
+    assert(!s.tiles['evac-point'].includes('לא תועדה הגעה') && s.tiles['evac-point'].includes('שחורים 1 · לאמבולנס 2'), `other arrivals are named, not "none recorded" (got ${s.tiles['evac-point']})`);
+    s = await show(timed((r) => { Object.assign(r.evac_point, { arrived: 1, over_30_minutes: 1, median_minutes: 30, longest_minutes: 30 }); r.timeline.rows = r.timeline.rows.slice(0, 1); }));
+    assert(s.tiles['evac-point'].includes('מעט מעל 30'), `a rounded 30 next to "over 30" is explained (got ${s.tiles['evac-point']})`);
+    s = await show(timed((r) => { Object.assign(r.golden_hour, { handed_over_within_60: 10, handed_over_after_60: 0, not_handed_over_past_60: 1 }); r.golden_hour.patient_rows.forEach((x) => { if (x.minutes_start_to_handover) x.minutes_start_to_handover = 40; }); }));
+    assert(!s.tiles.handover.includes('✓') && s.tiles.handover.includes('10 מתוך 10 בתוך 60') && s.tiles.handover.includes('▲ 1 לא נמסרו'), `no tick beside an open casualty (got ${s.tiles.handover})`);
+    s = await show(timed((r) => { r.golden_hour.patient_rows[0].start_source = 'registration'; r.golden_hour.patient_rows[4].start_source = 'registration'; r.golden_hour.patient_rows[1].minutes_start_to_handover = null; r.golden_hour.handed_over_after_60 = 8; }));
+    has(s.tiles.handover, ['ל-2 הזמן הוא לפחות', '1 נמסרו ללא זמן שמיש'], 'lower limits and unusable times');
+    has(s.rows.find((x) => x.startsWith('P-05')), ['▲ לפחות 139'], 'a lower limit on the row');
+    s = await show(timed((r) => { r.golden_hour.patient_rows[0].minutes_start_to_handover = -5; }));
+    has(s.tiles.handover, ['▲ 9 מתוך 9', '1 נמסרו ללא זמן שמיש'], 'a negative time is unusable, not "within 60"');
+    s = await show(copy((r) => { delete r.golden_hour.basis; r.golden_hour.patient_rows[0].injury_time_source = 'estimated'; }));
+    has(s.tiles.handover, ['ל-1 שעת הפציעה משוערת'], 'an estimated injury time');
+    s = await show(timed((r) => { r.timeline.rows[4].tourniquets = [{ applied_min: 15, end_min: 135, end: 'close', minutes: 120.4 }]; Object.assign(r.timeline.tourniquet_times, { over_120_minutes: 1, still_on_at_close: 1, longest_minutes: 120.4 }); }));
+    has(s.tiles.tourniquet, ['120.4', '▲ 1 מתוך 2 מעל 120', 'עדיין על הגפה בסגירה', '1 על הגפה בסגירת האירוע'], 'a tourniquet still on, just over the limit');
+    has(s.points, ['1 חסמי עורקים מעל 120 דק׳ באחריותנו'], 'the tourniquet point');
+    s = await show(timed((r) => { r.timeline.rows[4].tourniquets = [{ applied_min: null, end_min: null, end: 'unknown', minutes: null }]; Object.assign(r.timeline.tourniquet_times, { with_time: 1, without_minutes: 1 }); }));
+    assert(!s.tiles.tourniquet.includes('✓') && s.tiles.tourniquet.includes('1 מתוך 2 עד 120') && s.tiles.tourniquet.includes('1 ללא זמן שמיש'), `an unknown tourniquet time earns no tick (got ${s.tiles.tourniquet})`);
+    s = await show(timed((r) => { r.timeline.rows[0].registered_source = 'server'; r.timeline.rows[1].first_vitals_min = -4; r.timeline.rows[2].evac_place = 'ambulance'; r.patient_rows[8].status = 'stabilizing'; }));
+    has(s.tiles.vitals, ['מתוך 8', '2 ללא זמן שמיש'], 'a server clock or a negative time is not a time to first vitals');
+    has(s.rows.find((x) => x.startsWith('P-01')), ['רישום לפי השרת'], 'a registration time taken from the server');
+    has(s.rows.find((x) => x.startsWith('P-03')), ['אמבולנס'], 'an arrival at an ambulance');
+    has(s.rows.find((x) => x.startsWith('P-09')), ['ייצוב בטיפול'], 'a live status in Hebrew');
+    s = await show(timed((r) => { r.timeline = null; }));
+    has(s.all, ['חישוב הזמנים של כל פצוע נכשל', 'נקלט בשרת'], 'a failed timeline says so');
+    s = await show(timed((r) => { r.incident.duration_minutes = 34000; }));
+    assert(!/(^|\s)1440(\s|$)/.test(await page.evaluate(() => document.querySelector('.aar-tl-axis').innerText)), 'a drill closed days later keeps a readable time scale');
+    for (const width of [390, 1440]) { await page.setViewportSize({ width, height: 900 }); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${width}px with the times`); }
+
     // 5. The rescue chain sees no debrief page, and stored text is escaped.
-    for (const role of ['rpc', 'rcc']) { s = await show(FULL, role); assert(!s.story && !s.all.includes('P-05') && !s.all.includes('נקודות לדיון'), `${role} must not see the debrief page`); }
+    for (const role of ['rpc', 'rcc']) { s = await show(TIMED, role); assert(!s.story && !s.all.includes('P-05') && !s.all.includes('נקודות לדיון'), `${role} must not see the debrief page`); }
     s = await show(copy((r) => { r.patient_rows[0].visual_id = '<img src=x>'; r.golden_hour.patient_rows[4].visual_id = '<img src=x>'; }));
     assert(!s.html.includes('<img'), 'a stored number is shown as text, never as HTML');
     s = await show({ incident: {}, patients: { total: 0 }, patient_rows: [] });
