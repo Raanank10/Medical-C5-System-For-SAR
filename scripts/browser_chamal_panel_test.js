@@ -617,10 +617,10 @@ async function checkAllIncidents(browser, viewport) {
     let listFails = false;
     const injury = [{ id: 'a1', incident_id: 'inc-a', t_injury: ago(70), t_injury_source: 'entered' }];
     const chain = (table) => {
-      let ids = null, key = table, type = null;
-      const q = { select: (cols) => { selected.push(cols); if (table === 'patients' && cols.includes('t_injury')) key = 'injury'; if (table === 'tourniquets' && cols.includes('time_source')) key = 'tqTimes'; return q; }, in: (col, vals) => { if (col === 'incident_id') ids = vals; return q; },
+      let ids = null, key = table, type = null, flat = false;
+      const q = { select: (cols) => { selected.push(cols); if (cols.includes('payload_json->')) flat = true; if (table === 'patients' && cols.includes('t_injury')) key = 'injury'; if (table === 'tourniquets' && cols.includes('time_source')) key = 'tqTimes'; return q; }, in: (col, vals) => { if (col === 'incident_id') ids = vals; return q; },
         eq: (col, v) => { if (table === 'events' && col === 'type') { type = v; key = v; } return q; }, is: () => q, not: () => q, order: () => q, limit: () => q, maybeSingle: () => q,
-        then: (res) => res(failing.has(key) ? { error: { message: 'offline' }, data: null } : { error: null, data: (key === 'injury' ? injury : tables[table] || []).filter((x) => (!ids || ids.includes(x.incident_id)) && (!type || x.type === type)) }) };
+        then: (res) => res(failing.has(key) ? { error: { message: 'offline' }, data: null } : { error: null, data: (key === 'injury' ? injury : tables[table] || []).filter((x) => (!ids || ids.includes(x.incident_id)) && (!type || x.type === type)).map((x) => { if (!flat) return x; const { payload_json, ...rest } = x; return { ...rest, ...payload_json }; }) }) };
       return q;
     };
     let incidents = [
@@ -703,14 +703,25 @@ async function checkAllIncidents(browser, viewport) {
     // Handled ("בטיפול") on any phone: not listed again.
     tables.patients = tables.patients.map((p) => (p.id === 'a1' ? { ...p, alert_acknowledged_at: ago(1) } : p));
     await refreshOpenIncidents(); out.acked = types();
+    // A worse reading after it is listed again (an ordinary flag never clears the acknowledgment on the server).
+    tables.events = [...tables.events, reading('a1', 0, { spo2: 84 })]; await refreshOpenIncidents(); out.worseAfterAck = types();
+    // A render while the next refresh is still reading keeps the alert.
+    const realPull = pullChamalOverviewData; let release; pullChamalOverviewData = async () => { await new Promise((d) => { release = d; }); };
+    const slow = refreshOpenIncidents(); await settle(); out.midRefresh = types(); release(); await slow; pullChamalOverviewData = realPull;
     // Vitals that cannot be read are named.
     failing.add('VITALS_RECORDED'); await refreshOpenIncidents(); out.vitalsFail = snap().issues; failing.clear();
     // The same rule inside an incident, for the chamal only.
     const keepPts = patients;
     patients = [{ ...remotePatientRecord(row('in1', 'inc-a', 'P009-AA', 'yellow', 'stabilizing')), siteId: 'SITE_A' }];
     setVitalsReadings([reading('in1', 12, {}), reading('in1', 3, { avpu: 'P' })]);
+    const line = (role) => commandAlertLineHtml(commandAlertGroups(buildAlertObjects(patients).filter((a) => a.audience.includes('chamal')))[0], role);
+    out.ackBtn = { chamal: line('chamal').includes('acknowledgeAlert'), others: line(null).includes('acknowledgeAlert') };
+    const tqFor = (triage, patientStatus) => patientAlertObjects([{ ...patients[0], triage, patientStatus, tourniquets: [{ id: 'T', appliedAt: Date.now() - 130 * 60000, status: 'active' }], tourniquet: { id: 'T', appliedAt: Date.now() - 130 * 60000, status: 'active' } }]).find((a) => a.type === 'TOURNIQUET_CRITICAL')?.audience.includes('chamal');
+    out.tqFor = { living: tqFor('yellow', 'stabilizing'), moving: tqFor('yellow', 'evacuating'), handed: tqFor('yellow', 'handed_over'), dead: tqFor('black', 'deceased') };
     const seen = (role) => buildAlertObjects(patients).filter((a) => a.audience.includes(role)).map((a) => a.type);
     out.inside = { chamal: seen('chamal'), pc: seen('pc'), cc: seen('cc') };
+    failing.add('VITALS_RECORDED'); await pullRemoteVitals('inc-a'); out.insideIssue = vitalsReadIssueHtml(); failing.clear();
+    await pullRemoteVitals('inc-a'); out.insideIssueGone = vitalsReadIssueHtml();
     patients = keepPts;
     Object.assign(tables, keepTables); failing.add('get_patient_transit'); await refreshOpenIncidents();
     // Open one, come back.
@@ -776,6 +787,11 @@ async function checkAllIncidents(browser, viewport) {
   assert(!rt.a2 && !rt.a3, `${tag}: no false alert for a 4 year old at 34/min, none for the dead: ${j(rt)}`);
   assert(r.routedSnap.alerts.length === 2 && r.routedSnap.issues === '', `${tag}: shown on the incident lines: ${j(r.routedSnap.alerts)}`);
   assert(!r.acked.a1 && r.acked.b1, `${tag}: an acknowledged clinical alert is not listed: ${j(r.acked)}`);
+  assert(r.worseAfterAck.a1?.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: a worse reading after "בטיפול" is listed again: ${j(r.worseAfterAck)}`);
+  assert(r.midRefresh.a1?.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: a render during a refresh keeps the alert: ${j(r.midRefresh)}`);
+  assert(r.insideIssue.includes('לא התקבלו') && r.insideIssueGone === '', `${tag}: inside an incident unread vitals are said: ${r.insideIssue}`);
+  assert(!r.ackBtn.chamal && r.ackBtn.others, `${tag}: no "בטיפול" for the chamal on an awareness alert, other roles keep it: ${j(r.ackBtn)}`);
+  assert(r.tqFor.living && r.tqFor.moving && r.tqFor.handed === false && r.tqFor.dead === false, `${tag}: critical tourniquet only while in field care: ${j(r.tqFor)}`);
   assert(r.vitalsFail.includes('מדדים'), `${tag}: unread vitals are named: ${r.vitalsFail}`);
   assert(r.inside.chamal.includes('CRITICAL_CLINICAL_ACTION') && !r.inside.pc.includes('CRITICAL_CLINICAL_ACTION') && !r.inside.cc.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: inside an incident, other roles unchanged: ${j(r.inside)}`);
   assert(r.stayed === 'inc-b', `${tag}: with no server answer "כל האירועים" stays in the incident (got ${r.stayed})`);
