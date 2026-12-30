@@ -265,8 +265,8 @@ body.field-mode .patient-card{padding:16px 15px;margin-top:8px;margin-bottom:8px
 .bp-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:4px;}
 .bp-btn{background:var(--surface);border:2px solid var(--border);border-radius:14px;padding:14px 8px;cursor:pointer;text-align:center;transition:all 0.12s;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:56px;touch-action:manipulation;}
 .bp-btn:active{transform:scale(0.97);}
-.bp-btn-value{font-family:var(--mono);font-size:13px;font-weight:700;}
-.bp-btn-desc{font-size:10px;color:var(--muted);line-height:1.4;}
+.bp-btn-value{font-size:14px;font-weight:700;}
+.bp-btn-desc{font-size:12px;color:var(--muted);line-height:1.4;}
 .bp-btn[data-bp="radial"].selected{border-color:var(--green);background:rgba(42,157,143,0.12);}
 .bp-btn[data-bp="carotid"].selected{border-color:var(--yellow);background:rgba(244,162,97,0.12);}
 .bp-btn[data-bp="radial_strong"].selected{border-color:var(--green);background:rgba(42,157,143,0.12);}
@@ -1125,7 +1125,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99127</div>
+      <div class="demo-kicker">Demo V2.99129</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1223,7 +1223,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99127</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99129</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1233,7 +1233,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99127</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99129</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -1751,13 +1751,13 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
         <button class="tap-btn" onclick="selectRapidAvpu(this,'V')"><span class="icon">🗣</span>V</button>
         <button class="tap-btn" onclick="selectRapidAvpu(this,'P')"><span class="icon">⚠</span>P/U</button>
       </div>
-      <div class="field-label">לחץ דם בשטח / מישוש דופק</div>
+      <div class="field-label">מישוש דופק — לפיו מוערך לחץ הדם</div>
       <div class="tap-grid" id="rapid-bp-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
-        <button class="tap-btn" onclick="selectRapidBp(this,'radial_strong')"><span class="icon">✅</span>מעל 80<br><small>רדיאלי חזק</small></button>
-        <button class="tap-btn" onclick="selectRapidBp(this,'carotid_weak')"><span class="icon">⚠</span>60-80<br><small>קרוטיד / חלש</small></button>
-        <button class="tap-btn" onclick="selectRapidBp(this,'absent')"><span class="icon">🚨</span>מתחת 60<br><small>לא נמוש</small></button>
+        <button class="tap-btn" onclick="selectRapidBp(this,'radial_strong')"><span class="icon">✅</span>רדיאלי חזק<br><small>הערכה: מעל 80</small></button>
+        <button class="tap-btn" onclick="selectRapidBp(this,'carotid_weak')"><span class="icon">⚠</span>קרוטיד / חלש<br><small>הערכה: 60-80</small></button>
+        <button class="tap-btn" onclick="selectRapidBp(this,'absent')"><span class="icon">🚨</span>לא נמוש<br><small>הערכה: מתחת 60</small></button>
       </div>
-      <div class="calc-confirm" id="rapid-vitals-summary">נשימה: — · AVPU: — · לחץ דם: —</div>
+      <div class="calc-confirm" id="rapid-vitals-summary">נשימה: — · AVPU: — · מישוש: —</div>
     </div>
 
     <div id="regular-vitals-panel">
@@ -1858,27 +1858,27 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     </div>
 
     <!-- BP palpation -->
-    <div class="field-label">לחץ דם — הערכה ידנית</div>
+    <div class="field-label">מישוש דופק — לפיו מוערך לחץ הדם</div>
     <div class="bp-grid" id="bp-grid" style="margin-bottom:12px">
       <button class="bp-btn" data-bp="radial_strong" onclick="selectBP(this,'radial_strong')">
-        <div class="bp-btn-value" style="color:var(--green)">מעל 80</div>
-        <div class="bp-btn-desc">רדיאלי<br>חזק</div>
+        <div class="bp-btn-value" style="color:var(--green)">רדיאלי חזק</div>
+        <div class="bp-btn-desc">הערכה: מעל 80</div>
       </button>
       <button class="bp-btn" data-bp="radial_weak" onclick="selectBP(this,'radial_weak')">
-        <div class="bp-btn-value" style="color:var(--yellow)">מעל 80</div>
-        <div class="bp-btn-desc">רדיאלי<br>חלש</div>
+        <div class="bp-btn-value" style="color:var(--yellow)">רדיאלי חלש</div>
+        <div class="bp-btn-desc">הערכה: מעל 80</div>
       </button>
       <button class="bp-btn" data-bp="carotid_strong" onclick="selectBP(this,'carotid_strong')">
-        <div class="bp-btn-value" style="color:var(--yellow)">60-80</div>
-        <div class="bp-btn-desc">קרוטיד<br>חזק</div>
+        <div class="bp-btn-value" style="color:var(--yellow)">קרוטיד חזק</div>
+        <div class="bp-btn-desc">הערכה: 60-80</div>
       </button>
       <button class="bp-btn" data-bp="carotid_weak" onclick="selectBP(this,'carotid_weak')">
-        <div class="bp-btn-value" style="color:var(--orange)">60-80</div>
-        <div class="bp-btn-desc">קרוטיד<br>חלש</div>
+        <div class="bp-btn-value" style="color:var(--orange)">קרוטיד חלש</div>
+        <div class="bp-btn-desc">הערכה: 60-80</div>
       </button>
       <button class="bp-btn" data-bp="absent" onclick="selectBP(this,'absent')" style="border-color:rgba(230,57,70,0.35)">
-        <div class="bp-btn-value" style="color:var(--red)">מתחת 60</div>
-        <div class="bp-btn-desc">לא<br>נמוש</div>
+        <div class="bp-btn-value" style="color:var(--red)">לא נמוש</div>
+        <div class="bp-btn-desc">הערכה: מתחת 60</div>
       </button>
     </div>
 
@@ -1916,12 +1916,12 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
       <button class="tap-btn triage-red" onclick="selectTriage(this,'red');hideBlackSkip()">
         <div style="font-size:15px;font-weight:800;color:var(--red)">אדום</div>
         <div style="font-size:13px;color:var(--red);font-weight:700">דחוף — טיפול וחילוץ מיידי</div>
-        <div style="font-size:11px;color:var(--muted)">נשימה &gt;30 · לחץ דם ירוד · AVPU ≠ A</div>
+        <div style="font-size:11px;color:var(--muted)">נשימה &gt;30 · אין דופק רדיאלי · AVPU ≠ A</div>
       </button>
       <button class="tap-btn triage-yellow" onclick="selectTriage(this,'yellow');hideBlackSkip()">
         <div style="font-size:15px;font-weight:800;color:var(--yellow)">צהוב</div>
         <div style="font-size:13px;color:var(--yellow);font-weight:700">דחוף — טיפול וחילוץ</div>
-        <div style="font-size:11px;color:var(--muted)">נשימה תקינה · לחץ דם תקין · AVPU = A</div>
+        <div style="font-size:11px;color:var(--muted)">נשימה תקינה · דופק רדיאלי נמוש · AVPU = A</div>
       </button>
       <button class="tap-btn triage-green" onclick="selectTriage(this,'green');hideBlackSkip()">
         <div style="font-size:15px;font-weight:800;color:var(--green)">ירוק</div>
@@ -2767,27 +2767,27 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     </div>
 
     <!-- BP -->
-    <div class="field-label">לחץ דם — הערכה ידנית</div>
+    <div class="field-label">מישוש דופק — לפיו מוערך לחץ הדם</div>
     <div class="bp-grid" id="modal-bp-grid" style="margin-bottom:10px">
       <button class="bp-btn" data-bp="radial_strong" onclick="selectModalBP(this,'radial_strong')">
-        <div class="bp-btn-value" style="color:var(--green)">מעל 80</div>
-        <div class="bp-btn-desc">רדיאלי חזק</div>
+        <div class="bp-btn-value" style="color:var(--green)">רדיאלי חזק</div>
+        <div class="bp-btn-desc">הערכה: מעל 80</div>
       </button>
       <button class="bp-btn" data-bp="radial_weak" onclick="selectModalBP(this,'radial_weak')">
-        <div class="bp-btn-value" style="color:var(--yellow)">מעל 80</div>
-        <div class="bp-btn-desc">רדיאלי חלש</div>
+        <div class="bp-btn-value" style="color:var(--yellow)">רדיאלי חלש</div>
+        <div class="bp-btn-desc">הערכה: מעל 80</div>
       </button>
       <button class="bp-btn" data-bp="carotid_strong" onclick="selectModalBP(this,'carotid_strong')">
-        <div class="bp-btn-value" style="color:var(--yellow)">60-80</div>
-        <div class="bp-btn-desc">קרוטיד חזק</div>
+        <div class="bp-btn-value" style="color:var(--yellow)">קרוטיד חזק</div>
+        <div class="bp-btn-desc">הערכה: 60-80</div>
       </button>
       <button class="bp-btn" data-bp="carotid_weak" onclick="selectModalBP(this,'carotid_weak')">
-        <div class="bp-btn-value" style="color:var(--orange)">60-80</div>
-        <div class="bp-btn-desc">קרוטיד חלש</div>
+        <div class="bp-btn-value" style="color:var(--orange)">קרוטיד חלש</div>
+        <div class="bp-btn-desc">הערכה: 60-80</div>
       </button>
       <button class="bp-btn" data-bp="absent" onclick="selectModalBP(this,'absent')" style="border-color:rgba(230,57,70,0.35)">
-        <div class="bp-btn-value" style="color:var(--red)">מתחת 60</div>
-        <div class="bp-btn-desc">לא נמוש</div>
+        <div class="bp-btn-value" style="color:var(--red)">לא נמוש</div>
+        <div class="bp-btn-desc">הערכה: מתחת 60</div>
       </button>
     </div>
 
@@ -3500,7 +3500,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 
     const reasons = [];
     if (rrOutOfMstartBand(v.rr, patient)) reasons.push(patient && isPediatricPatient(patient) ? `נשימות ${v.rr}/דקה (ילד: 15-45)` : `נשימות ${v.rr}/דקה`);
-    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("לחץ דם ירוד");
+    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("אין דופק רדיאלי");
     if (v.avpu && v.avpu !== "A") reasons.push(`AVPU ${v.avpu}`);
     if (v.spo2 && v.spo2 < 94) reasons.push(`SpO₂ ${v.spo2}%`);
 
@@ -4184,7 +4184,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.127';
+const APP_VERSION = '2.99.129';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -4540,15 +4540,20 @@ const COUNT_LIMITS = {
   mpulse15:{min:5,max:55}, mrr30:{min:2,max:30}
 };
 const VITALS_BOUNDS = {spo2:{min:50,max:100}, mspo2:{min:50,max:100}};
+// Only what was felt, without the estimate.
+function feltPulse(bp){ return (BP_LABELS[bp]||'לא נמדד').split(' (')[0]; }
+function bpNumber(bp){ return (BP_LABELS[bp]||'').match(/הערכה: (.*)\)/)?.[1]||''; }
+// Felt by hand, never measured: medics carry no monitor (owner 2026-12-30). What was felt comes first,
+// and the number is always called an estimate.
 const BP_LABELS = {
-  radial_strong:'מעל 80 — עורק רדיאלי חזק',
-  radial_weak:'מעל 80 — עורק רדיאלי חלש',
-  carotid_strong:'60-80 — עורק קרוטיד חזק',
-  carotid_weak:'60-80 — עורק קרוטיד חלש',
-  absent:'מתחת 60 — לא נמוש',
-  radial:'מעל 80 — עורק רדיאלי',
-  weak:'מעל 80 — רדיאלי חלש',
-  carotid:'60-80 — עורק קרוטיד'
+  radial_strong:'דופק רדיאלי חזק (הערכה: מעל 80)',
+  radial_weak:'דופק רדיאלי חלש (הערכה: מעל 80)',
+  carotid_strong:'דופק קרוטיד חזק (הערכה: 60-80)',
+  carotid_weak:'דופק קרוטיד חלש (הערכה: 60-80)',
+  absent:'דופק לא נמוש (הערכה: מתחת 60)',
+  radial:'דופק רדיאלי (הערכה: מעל 80)',
+  weak:'דופק רדיאלי חלש (הערכה: מעל 80)',
+  carotid:'דופק קרוטיד (הערכה: 60-80)'
 };
 const ACCESS_LABELS = {partial:'לכוד', trapped:'לכוד', full:'לא לכוד', free:'לא לכוד', none:'לכוד', not_trapped:'לא לכוד'};
 const TRAP_LABELS = {trapped:'לכוד', not_trapped:'לא לכוד', access_blocked:'אין גישה', unknown:'לא תועד'};
@@ -11246,7 +11251,7 @@ function medicRowVitals(p){
   const v=p.vitals||{};
   const seen=k=>vitalObserved(p,k) && v[k]!=null;
   const bp=String(v.bp_estimate||'');
-  const bpText=['radial_weak','weak'].includes(bp)?'80+ חלש':['radial','radial_strong'].includes(bp)?'80+':bp.startsWith('carotid')?'60-80':bp==='absent'?'<60':bp;
+  const bpText=['radial_weak','weak'].includes(bp)?'רדיאלי חלש':['radial','radial_strong'].includes(bp)?'רדיאלי':bp.startsWith('carotid')?'קרוטיד בלבד':bp==='absent'?'לא נמוש':bp;
   const rr=seen('rr')||v.rr===0 ? v.rr : v.rr_range || (breathingKnownYes(p)?'נושם':null);
   const rrNumber=typeof rr==='number' ? rr : RR_RANGE_FOR_TRIAGE[rr];
   const old=k=>{
@@ -11261,11 +11266,11 @@ function medicRowVitals(p){
     {key:'rr', k:'נש׳', t:rr, bad:rrNumber===0 || C5Rules.rrOutOfMstartBand(rrNumber,p)},
     {key:'spo2', k:'SpO₂', t:noMeter?'אין מד':seen('spo2')?v.spo2:null, bad:!noMeter && seen('spo2') && v.spo2<94},
     {key:'avpu', k:'הכרה', t:seen('avpu')?v.avpu:null, bad:seen('avpu') && v.avpu!=='A'},
-    {key:'bp_estimate', k:'ל״ד', t:seen('bp_estimate')?bpText:null, bad:seen('bp_estimate') && (bp.startsWith('carotid')||['absent','radial_weak','weak'].includes(bp))}
+    {key:'bp_estimate', k:seen('bp_estimate')?'':'מישוש', t:seen('bp_estimate')?bpText:null, bad:seen('bp_estimate') && (bp.startsWith('carotid')||['absent','radial_weak','weak'].includes(bp))}
   ];
   if(!cells.some(c=>c.t!=null)) return '';
   const fromSweep=cells.some(c=>c.t!=null && p.vitalsObserved?.[c.key]?.src==='mstart');
-  return `<span class="mrow-vitals">${cells.map(c=>`<span class="${c.bad?'bad':''}">${c.bad?'! ':''}${c.k} <b><bdi>${c.t==null?'–':escAttr(c.t)}</bdi></b>${c.t==null?'':old(c.key)}</span>`).join('')}${fromSweep?'<span class="mrow-muted">(MSTART)</span>':''}</span>`;
+  return `<span class="mrow-vitals">${cells.map(c=>`<span class="${c.bad?'bad':''}">${c.bad?'! ':''}${c.k?c.k+' ':''}<b><bdi>${c.t==null?'–':escAttr(c.t)}</bdi></b>${c.t==null?'':old(c.key)}</span>`).join('')}${fromSweep?'<span class="mrow-muted">(MSTART)</span>':''}</span>`;
 }
 // A real reading exists: taken on a phone (a range button counts), or known to the server, whose
 // last_vitals_at only VITALS_RECORDED sets. MSTART answers are not a vitals reading, and lastVitalsAt
@@ -14345,7 +14350,7 @@ function renderPatientVitals(p){
   const old=k=>overdue || (p.vitalsObserved?.[k]?.at>0 && Date.now()-p.vitalsObserved[k].at>=C5Rules.vitalsIntervalMsFor(p.triage));
   // The flags belong to a check saved on this phone; newer values from another phone are not marked by them.
   const flags=p.deterioration||[], critical=p.criticalVitals||null;
-  const FLAG_WORD={pulse:'דופק',spo2:'SpO₂',rr:'נשימות',avpu:'AVPU', bp_estimate:'לחץ דם'};
+  const FLAG_WORD={pulse:'דופק',spo2:'SpO₂',rr:'נשימות',avpu:'AVPU', bp_estimate:'מישוש דופק'};
   const flagged=k=>!p.vitalsFrom && !!(critical?.[k] || flags.some(f=>f.includes(FLAG_WORD[k]) || (k==='rr' && v.rr===0 && f.includes('לא נושם'))));
   const black=triageKey(p.triage)==='black';
   Object.keys(status).forEach(k=>{
@@ -14409,7 +14414,7 @@ function renderPatientVitals(p){
       ${tile('rr','נשימות / דקה'+(rrCounted?vitalSourceTag(p,'rr'):''),rrCounted?v.rr:rrDisplay(p),rrCounted,30)}
       ${tile('avpu','AVPU'+vitalSourceTag(p,'avpu'),v.avpu||'לא נמדד',!!v.avpu,30)}
     </div>
-    <div class="vital-tile" data-vital="bp_estimate" style="background:var(--surface2);border-radius:12px;padding:9px 11px;margin-bottom:8px${flagged('bp_estimate')?`;box-shadow:inset 0 0 0 2px ${R}`:''}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:13px;color:${M}">לחץ דם${vitalSourceTag(p,'bp_estimate')}</span><b class="vital-value" style="font-size:15px;color:${status.bp_estimate?.[1]||M}">${v.bp_estimate&&!black&&old('bp_estimate')?'היה: ':''}${BP_LABELS[v.bp_estimate]||'לא נמדד'}</b></div>${kept('bp_estimate')}</div>`;
+    <div class="vital-tile" data-vital="bp_estimate" style="background:var(--surface2);border-radius:12px;padding:9px 11px;margin-bottom:8px${flagged('bp_estimate')?`;box-shadow:inset 0 0 0 2px ${R}`:''}"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span style="font-size:13px;color:${M}">מישוש${vitalSourceTag(p,'bp_estimate')}</span><b class="vital-value" style="font-size:15px;color:${status.bp_estimate?.[1]||M}">${v.bp_estimate&&!black&&old('bp_estimate')?'היה: ':''}${feltPulse(v.bp_estimate)}</b></div>${BP_LABELS[v.bp_estimate]?`<div style="font-size:12px;color:${M};text-align:end">הערכת לחץ דם: <bdi style="white-space:nowrap">${bpNumber(v.bp_estimate)}</bdi></div>`:''}${kept('bp_estimate')}</div>`;
 }
 // Slow pulse climb (C5Rules.slowPulseClimb): a request to count again and look for bleeding, not an
 // alert: p.alert, triage and sync are untouched. "נבדק" closes it until the pulse climbs another 16.
@@ -14928,7 +14933,7 @@ function mistSummaryPayload(p){
     signs:`HR ${pulseDisplay(p,'en')}, RR ${rrDisplay(p,'en')}, AVPU=${p.vitals.avpu||'—'}`, treatment:(p.txHistory||[]).map(tx=>tx.text).join('; ')||'none recorded'};
 }
 function mistTextForPatient(p){
-  return `פצוע ${p.visualId||p.id}. שעת פציעה: ${mistInjuryTimeText(p)}. מנגנון: ${mistMechanismText(p)}. פציעות: ${mistInjuriesText(p)}. סימנים: דופק ${pulseDisplay(p)}, נשימות ${rrDisplay(p)}, הכרה ${p.vitals?.avpu?p.vitals.avpu+vitalSourceTag(p,'avpu'):'לא נמדד'}, לחץ דם ${BP_LABELS[p.vitals?.bp_estimate]?BP_LABELS[p.vitals.bp_estimate]+vitalSourceTag(p,'bp_estimate'):'לא נמדד'}. טיפול: ${(p.txHistory||[]).map(tx=>tx.text).join(', ')||'לא תועד'}. מיקום: ${p.location||''} ${p.locDetail||''}.`;
+  return `פצוע ${p.visualId||p.id}. שעת פציעה: ${mistInjuryTimeText(p)}. מנגנון: ${mistMechanismText(p)}. פציעות: ${mistInjuriesText(p)}. סימנים: דופק ${pulseDisplay(p)}, נשימות ${rrDisplay(p)}, הכרה ${p.vitals?.avpu?p.vitals.avpu+vitalSourceTag(p,'avpu'):'לא נמדד'}, מישוש: ${BP_LABELS[p.vitals?.bp_estimate]?BP_LABELS[p.vitals.bp_estimate]+vitalSourceTag(p,'bp_estimate'):'לא נמדד'}. טיפול: ${(p.txHistory||[]).map(tx=>tx.text).join(', ')||'לא תועד'}. מיקום: ${p.location||''} ${p.locDetail||''}.`;
 }
 function speakMist(id){
   const p=patients.find(x=>x.id===id); if(!p) return;
@@ -15489,7 +15494,7 @@ function updateRapidVitalsSummary(){
   const breathing=flowVitals.rr===0?'לא נושם':(flowVitals.rr||state.rapidBreathing==='yes')?'נושם':'—';
   const avpu=flowVitals.avpu||'—';
   const bp=BP_LABELS[flowVitals.bp_estimate]||'—';
-  el.textContent=`הליכה: ${walking} · דימום: ${bleeding} · נשימה: ${breathing} · AVPU: ${avpu} · לחץ דם: ${bp}`;
+  el.textContent=`הליכה: ${walking} · דימום: ${bleeding} · נשימה: ${breathing} · AVPU: ${avpu} · מישוש: ${bp}`;
 }
 function clearRapidAutoSelections(){
   document.querySelectorAll('#rapid-breathing-grid .tap-btn,#rapid-avpu-grid .tap-btn,#rapid-bp-grid .tap-btn').forEach(b=>b.classList.remove('selected'));
@@ -16629,7 +16634,7 @@ function renderSummary(){
     <div class="summary-row"><span class="summary-key">גיל</span><span class="summary-val">${AGE_BAND_LABELS[state.patientAgeBand]||AGE_BAND_LABELS.adult}</span></div>
     <div class="summary-row"><span class="summary-key">דופק</span><span class="summary-val" style="font-family:var(--mono)">${flowVitals.pulse ?? '—'}${flowVitals.pulse?' bpm':''}</span></div>
     <div class="summary-row"><span class="summary-key">SpO₂</span><span class="summary-val" style="font-family:var(--mono)">${flowVitals.spo2||'לא נמדד'}</span></div>
-    <div class="summary-row"><span class="summary-key">לחץ דם</span><span class="summary-val">${BP_LABELS[flowVitals.bp_estimate]||'—'}</span></div>
+    <div class="summary-row"><span class="summary-key">מישוש דופק</span><span class="summary-val">${BP_LABELS[flowVitals.bp_estimate]||'—'}</span></div>
     <div class="summary-row"><span class="summary-key">נשימות</span><span class="summary-val" style="font-family:var(--mono)">${flowVitals.rr ?? '—'}${flowVitals.rr !== null && flowVitals.rr !== undefined?' / דקה':''}</span></div>
     <div class="summary-row"><span class="summary-key">AVPU</span><span class="summary-val" style="font-family:var(--mono)">${flowVitals.avpu||'—'}</span></div>
     <div class="summary-row"><span class="summary-key">זיהוי מכשיר</span><span class="summary-val device-id">${deviceId}</span></div>
@@ -16995,10 +17000,11 @@ async function saveModalVitals(){
     const bpWorsened = C5Rules.perfusionWorsened(lastBp, next.bp_estimate);
     if(pulseDrop >= 20 || bpWorsened){
       criticalEvent = pulseDrop < 20 && !lastBp
-        ? `🚨 CRITICAL: מישוש ראשון — ${BP_LABELS[next.bp_estimate]}` // nothing earlier: not a "drop"
+        ? `🚨 CRITICAL: מישוש ראשון — ${feltPulse(next.bp_estimate)}` // nothing earlier: not a "drop"
         : `🚨 CRITICAL: ירידה חדה — דופק ${prev.pulse??'לא נספר'}→${next.pulse??'לא נספר'}` +
-          (bpWorsened ? `, לחץ דם ${BP_LABELS[lastBp]||'לא נמדד'} → ${BP_LABELS[next.bp_estimate]}` : '') +
+          (bpWorsened ? `, מישוש: ${feltPulse(lastBp)} → ${feltPulse(next.bp_estimate)}` : '') +
           ` תוך ${timeDeltaMin.toFixed(0)} דקות`;
+      if(pulseDrop < 20 && lastBp) criticalEvent = `🚨 CRITICAL: החמרה במישוש — ${feltPulse(lastBp)} → ${feltPulse(next.bp_estimate)} תוך ${timeDeltaMin.toFixed(0)} דקות`; // the count did not drop: leave it out
       p.criticalVitals = {text:criticalEvent, pulse:pulseDrop >= 20, bp_estimate:bpWorsened};
     }
   }

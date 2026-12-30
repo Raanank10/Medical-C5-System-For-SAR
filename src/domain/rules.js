@@ -584,7 +584,7 @@
 
     const reasons = [];
     if (rrOutOfMstartBand(v.rr, patient)) reasons.push(patient && isPediatricPatient(patient) ? `נשימות ${v.rr}/דקה (ילד: 15-45)` : `נשימות ${v.rr}/דקה`);
-    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("לחץ דם ירוד");
+    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("אין דופק רדיאלי");
     if (v.avpu && v.avpu !== "A") reasons.push(`AVPU ${v.avpu}`);
     if (v.spo2 && v.spo2 < 94) reasons.push(`SpO₂ ${v.spo2}%`);
 

@@ -224,10 +224,10 @@ const look = (page) => page.evaluate((id) => {
     // palpation does not hide the change from the one before it.
     for (const [earlier, before, now, words] of [
       [null, null, 'radial_weak', null],
-      [null, null, 'carotid_weak', /מישוש ראשון.*קרוטיד חלש/],
-      [null, null, 'absent', /מישוש ראשון.*לא נמוש/],
-      [null, 'radial_strong', 'radial_weak', /ירידה חדה.*רדיאלי חזק → .*רדיאלי חלש/],
-      ['radial_strong', null, 'radial_weak', /ירידה חדה.*רדיאלי חזק → .*רדיאלי חלש/],
+      [null, null, 'carotid_weak', /מישוש ראשון.*דופק קרוטיד חלש$/],
+      [null, null, 'absent', /מישוש ראשון.*דופק לא נמוש$/],
+      [null, 'radial_strong', 'radial_weak', /החמרה במישוש — דופק רדיאלי חזק → דופק רדיאלי חלש/],
+      ['radial_strong', null, 'radial_weak', /החמרה במישוש — דופק רדיאלי חזק → דופק רדיאלי חלש/],
     ]) {
       await setup(page, [[20, 100], [10, 100]], { triage: 'red' });
       const r = await page.evaluate(async ([id, was, bp, next]) => {
