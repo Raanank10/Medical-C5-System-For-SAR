@@ -14,7 +14,7 @@ const ID = 'tour-r1';
 // Resets the casualty: rows are [minutes ago, pulse].
 const setup = (page, rows, patch = {}) => page.evaluate(([id, list, extra]) => {
   const x = patients.find((q) => q.id === id), n = Date.now();
-  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'lastFelt', 'feltRow', 'redWarningAnsweredFor', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
+  ['patientAge', 'patientAgeGroup', 'vitalsFrom', 'lastFelt', 'feltRow', 'redWarningAnsweredFor', 'checkedHereAt', 'vitalsValuesAt', 'criticalVitals', 'pulseClimbCheckedAt', 'priorityRecommendation', 'redDeteriorationPrompt'].forEach((k) => delete x[k]);
   const rest = { spo2: 97, rr: 18, avpu: 'A', bp_estimate: 'radial' };
   Object.assign(x, { triage: 'green', patientStatus: 'in_treatment', alert: false, deterioration: [], events: [] });
   x.vitalsHistory = list.map(([a, pulse]) => ({ t: n - a * 60000, pulse, ...rest }));
@@ -213,10 +213,10 @@ const look = (page) => page.evaluate((id) => {
     assert.match(critical.text, /CRITICAL.*100→76/);
     assert(critical.buttons >= 2, 'with its call buttons');
     assert.match(critical.sent, /CRITICAL.*100→76/, 'the PC reads why');
-    // Marked yellow and back to red: the card of the old check does not return.
+    // Marked yellow and back to red, not answered: raised after a check that warned, so it shows (owner 2026-12-30).
     await page.evaluate((id) => { for (const c of ['yellow', 'red']) { manualTriageOverride(id, c); closeAllOpenModals(); } }, ID);
     o = await offer();
-    assert.deepEqual([o.triage, o.card], ['red', null]);
+    assert.deepEqual([o.triage, o.card], ['red', 'red-worse']);
     await count(page, 80);
     assert.equal((await offer()).card, 'better', 'the next check with no warning clears it');
     // The pulse felt by hand, with the count unchanged (owner 2026-12-30). felt: what was felt before
@@ -329,7 +329,11 @@ const look = (page) => page.evaluate((id) => {
     await count(page, 76);
     o = await raise('red');
     assert.deepEqual([o.triage, o.card], ['red', 'red-worse']); assert.match(o.text, /CRITICAL.*100→76/);
-    await page.evaluate((id) => answerRedDeteriorationPrompt(id, 'keep'), ID);
+    assert.match(o.text, /נמדד לפני 0 דק׳/);
+    await raise('yellow');
+    assert.equal((await raise('red')).card, 'red-worse', 'not answered yet: a mistaken colour does not lose it');
+    await page.evaluate((id) => answerRedDeteriorationPrompt(id, 'watch'), ID);
+    await page.evaluate((id) => { patients.find((q) => q.id === id).lastVitalsAt += 3; }, ID); // what a pull does
     assert.equal((await offer()).card, null);
     await raise('yellow');
     assert.equal((await raise('red')).card, null, 'answered for this check');
@@ -347,6 +351,36 @@ const look = (page) => page.evaluate((id) => {
     await count(page, 76);
     await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 1000).toISOString(), payload_json: { pulse: 98 } }]), ID);
     assert.equal((await raise('red')).card, null, 'a newer reading from another phone replaced the check');
+    // The raise arrives first, the newer reading after it: the card goes.
+    await setup(page, [[10, 100]], { triage: 'yellow' });
+    await count(page, 76);
+    assert.equal((await raise('red')).card, 'red-worse');
+    await page.evaluate((id) => applyRemoteVitals([{ patient_id: id, device_id: 'other-phone', actor_role: 'medic', local_timestamp: new Date(Date.now() + 1000).toISOString(), payload_json: { pulse: 98 } }]), ID);
+    assert.equal((await offer()).card, null);
+    // Other sweep taps keep what the vitals sheet found since; a new sweep answer replaces it.
+    await feel(null, 'radial_weak');
+    const swept = await page.evaluate((id) => {
+      const x = patients.find((q) => q.id === id), at = x.vitalsObserved.bp_estimate.at;
+      x.mstart = { walking: 'no', breathing: 'yes', perfusion: 'radial_strong', avpu: 'A' }; x.mstartAuto = [];
+      syncPatientFromSweep(x, 'trapped');
+      const kept = [x.vitals.bp_estimate, x.vitalsObserved.bp_estimate.at === at, newestFeltPulse(x).value];
+      syncPatientFromSweep(x, 'perfusion');
+      return { kept, then: [x.vitals.bp_estimate, x.vitalsObserved.bp_estimate.src] };
+    }, ID);
+    assert.deepEqual(swept, { kept: ['radial_weak', true, 'radial_weak'], then: ['radial_strong', 'mstart'] });
+    // A phone 10 minutes fast felt a strong pulse; a weak one felt here; its next check carries the old one on.
+    await setup(page, [[10, 100]], { triage: 'red' });
+    const carried = await page.evaluate(async (id) => {
+      const x = patients.find((q) => q.id === id), n = Date.now(); delete x.vitalsObserved.bp_estimate;
+      const row = (min, extra) => ({ patient_id: id, device_id: 'FAST', actor_role: 'medic', local_timestamp: new Date(n + min * 60000).toISOString(), payload_json: { pulse: 100, bp_estimate: 'radial_strong', ...extra } });
+      applyRemoteVitals([row(10)]);
+      await new Promise((r) => setTimeout(r, 20));
+      openQuickVitals(id); document.querySelector('#modal-bp-grid .bp-btn[data-bp="radial_weak"]').click();
+      modalTreatmentNeeded = false; await saveModalVitals();
+      applyRemoteVitals([row(10), row(15.3, { bp_estimate_age_min: 5 })]);
+      return [x.vitals.bp_estimate, newestFeltPulse(x).value];
+    }, ID);
+    assert.deepEqual(carried, ['radial_weak', 'radial_weak']);
     // Offered, then the colour changed by hand and back again: the old suggestion does not return.
     await setup(page, [[20, 88], [10, 92]], { triage: 'red' });
     await count(page, 92);
