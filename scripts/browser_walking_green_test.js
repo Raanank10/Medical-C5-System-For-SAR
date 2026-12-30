@@ -90,6 +90,17 @@ const ID = 'tour-r1';
       { const x = normal(); outside(x, 'red'); tap('avpu', 'A'); out.heldSays = /מחוץ לסריקה/.test(x.sweepWarning); }
       { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); confirmSuspectedNotSalvageable(true); tap('breathing', 'yes');
         cancelSuspectedNotSalvageable(); tap('breathing', 'yes'); tap('perfusion', 'radial_strong'); tap('avpu', 'A'); out.cancelledThenNormal = x.triage; }
+      // Breathing only after the airway was opened: red, whatever is answered next.
+      { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); recordSweepTreatment('airway'); setBreathingAfterAirway('yes'); const a = x.triage;
+        tap('perfusion', 'radial_strong'); tap('avpu', 'A'); out.breathesAfterAirway = [a, x.triage].join(); }
+      // A finding recorded after the medic chose a colour in the sweep wins; one already known then does not.
+      const chosen = (first) => { const x = normal(); if (first) tap(...first); wait(); overrideSweepColor('yellow'); return x; };
+      out.newFinding = [['breathing', 'no'], ['perfusion', 'absent'], ['avpu', 'P']].map(([k, v]) => { const x = chosen(); tap(k, v); return [x.triage, !!x.sweepWarning].join(); });
+      { const x = chosen(); recordSweepTreatment('airway'); out.newFinding.push([x.triage, !!x.sweepWarning].join()); }
+      { const x = chosen(); late(36); tap('trapped', 'not_trapped'); out.newFinding.push([x.triage, !!x.sweepWarning].join()); }
+      { const x = chosen(); late(36); closeSweepMarker(); out.newFinding.push([x.triage, !!x.sweepWarning].join()); }
+      { const x = chosen(['avpu', 'V']); tap('trapped', 'not_trapped'); setSweepAgeBand('adult'); out.knownFinding = [x.triage]; tap('avpu', 'A'); out.knownFinding.push(x.triage); closeSweepMarker(); out.knownFinding.push(x.triage); }
+      { const x = chosen(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); out.neverBlackAlone = [x.triage, x.mstart.blackPending].join(); }
       // A black from another phone, or a refused undo: no sweep answer changes it.
       out.realBlack = Object.values(taps).map((t) => { const x = normal(); outside(x, 'black'); x.patientStatus = 'deceased'; t(); return [x.triage, x.patientStatus, x.mstart.blackPending].join(); });
       { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); confirmSuspectedNotSalvageable(true); tap('breathing', 'yes'); out.realBlack.push([x.triage, x.patientStatus, x.mstart.blackPending].join()); }
@@ -101,10 +112,11 @@ const ID = 'tour-r1';
       remotePulse: 'red,,,true', remoteRate: 'red,,,true', remoteSat: 'red,,,true', fine: 'green,yes,A,false', mistap: 'red,,U,true',
       normal: 'yellow,no,A,false', black: 'true,red,false,', chosen: 'yellow',
       cancelled: ['black,red,red,stabilizing', 'black,red,red,stabilizing', 'black,red,red,stabilizing'], oldCancel: 'red,true',
-      airway: 'yellow,', child: 'red', adult: 'yellow', lateRate: 'red,', byHand: 'red',
+      airway: 'red,', child: 'red', adult: 'yellow', lateRate: 'red,', byHand: 'red',
       elsewhere: Array(4).fill('red,red'), cardThenRed: Array(4).fill('red'), cardThenFinding: Array(3).fill('red'), loweredOnPurpose: 'yellow',
-      realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'yellow',
-      overOverride: ['yellow', 'red', 'yellow'], oldRedAnswer: 'red,true', oldRecord: 'yellow', heldSays: true, cancelledThenNormal: 'yellow',
+      realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'red',
+      overOverride: ['yellow', 'red', 'yellow'], oldRedAnswer: 'red,true', oldRecord: 'yellow', heldSays: true, cancelledThenNormal: 'red',
+      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], neverBlackAlone: 'red,true',
     });
 
     // 2. The vitals sheet: a full normal check.

@@ -201,6 +201,10 @@ assert.equal(
 // first-pass sweep in index.html — distinct from suggestMstartTriage, which runs later during
 // full-vitals re-triage. Previously had zero test coverage despite making the sweep's black/red call.
 assert.equal(rules.suggestedSweepColor({ walking: "yes" }), "green");
+// Whoever needed the airway opened is red, also when breathing after it (owner 2026-12-30); black only when not.
+for (const after of ["yes", "unsure", null]) {
+  assert.equal(rules.suggestedSweepColor({ walking: "no", breathing: "yes", perfusion: "radial_strong", avpu: "A", airwayOpened: true, breathingAfterAirway: after }), "red", String(after));
+}
 // A red finding beats "walking" (owner 2026-12-30).
 for (const bad of [{ avpu: "V" }, { avpu: "P" }, { avpu: "U" }, { perfusion: "absent" }, { perfusion: "carotid_only" }, { perfusion: "radial_weak" }, { breathing: "no" }]) {
   assert.equal(rules.suggestedSweepColor({ walking: "yes", ...bad }), "red", JSON.stringify(bad));
