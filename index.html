@@ -22257,7 +22257,8 @@ function applyPatientTransit(rows, siteId){
       changed=true;
     }
   });
-  refreshEvacPointBanner(byId);
+  // Not a casualty with an unsent edit: its trip was not copied above, so where to is still unknown here.
+  refreshEvacPointBanner(new Set([...byId.keys()].filter(id=>!pending.has(id))));
   checkTransitIssues();
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
 }
