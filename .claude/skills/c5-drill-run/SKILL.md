@@ -20,8 +20,8 @@ The run itself is the owner's. This skill prepares it and reads the results. The
 
 Known before the run, so not a surprise finding:
 - The app has no screen wake lock, and alerts run on page timers: with the screen locked nothing alerts. The checklist turns auto-lock off on every phone.
-- The handover link probably opens as raw code: Supabase rewrites `text/html` from Edge Functions to `text/plain` unless the project has a custom domain ([limits](https://supabase.com/docs/guides/functions/limits)), and `handover-consume` returns HTML. The run confirms it or not (T6). The fix (a page next to the app, V2.99.124) is a separate PR, to be merged after the drill.
-- Out of this run on purpose, so say "not tested" and not "works": undoing a black (V2.99.121) and the rescue chain's phones ("חשד לנפטר", V2.99.120). They need a paramedic or physician and an RPC / RCC, and a second run.
+- The handover link opens `handover.html` next to the app (V2.99.125), and a tap there asks `handover-consume` (v6, deployed 2026-12-30). The deployed code was compared with the repo, but no real request had reached it by then: this run is its first live test (T6). Expected: page, tap, details once, "כבר נמסר" the second time. `handover_links` in `baseline.sql` shows the server's side.
+- Out of this run on purpose, so say "not tested" and not "works": undoing a black (V2.99.121, and `database/117`, live since 2026-12-30: the undone casualty needs a full assessment again) and the rescue chain's phones ("חשד לנפטר", V2.99.120). They need a paramedic or physician and an RPC / RCC, and a second run.
 
 ## After (the owner sends the incident number)
 
@@ -45,5 +45,6 @@ Known before the run, so not a surprise finding:
 | The PC sends a medic to the נאפ״ל, the medic answers | WP-32 |
 | Two phones change one casualty's colour in the same minute | F3 (`docs/CONFLICT_RESOLUTION_DECISION.md`), field Session 2 |
 | Screen locked for 10 minutes while treating | WP-29 |
-| Handover link opened on another phone | T6 |
+| Handover link opened on another phone, confirmed, opened again | T6 |
+| Sweep casualty with no reading shows "לא נמדד" | Medic patient list (V2.99.124) |
 | Close and stored report | WP-16 |
