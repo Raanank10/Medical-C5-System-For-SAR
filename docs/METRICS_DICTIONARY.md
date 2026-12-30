@@ -22,7 +22,7 @@ Count of active patients currently triaged red.
 
 A red patient counts until a vehicle takes them (owner 2026-12-28, as WP-33): `evacuating`, on the way to the evacuation point or waiting there, is counted, and so is a red in an ambulance until the MIST handover is recorded (as the WP-33 alert). Such a patient is also in Transferred Patients below, so the two numbers must not be added. Not counted: `handed_over`, `closed`, `self_evacuated`, `deceased`, and the phone-only `evacuated`.
 
-Known differences: the server's `active_red_patients` (`database/037`), shown on the incident picker card and in the command matrix, does not count `evacuating` yet, so it can be lower than the live summary screen; changing it needs SQL and the owner's approval. In the analytics package, the `command_summary()` fallback counts every red whatever the status, and the medic-to-critical ratio still counts `self_evacuated`.
+The server's `active_red_patients`, shown on the incident picker card and in the command matrix, follows the same rule since `database/118` (applied live 2026-12-30). Known difference: in the analytics package, the `command_summary()` fallback counts every red whatever the status, and the medic-to-critical ratio still counts `self_evacuated`.
 
 Decision use: critical load, medic allocation, evacuation priority.
 
