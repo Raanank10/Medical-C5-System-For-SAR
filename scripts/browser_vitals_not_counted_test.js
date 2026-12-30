@@ -184,6 +184,18 @@ async function patientFlows(browser) {
   assert(quick.afterBreathing === null && quick.afterAvpu === null, `quick flow must not invent a breathing rate (got ${JSON.stringify(quick)})`);
   assert(quick.pulse === null && quick.bp === 'radial_strong', `quick flow must not invent a pulse rate from a pulse location (got ${JSON.stringify(quick)})`);
 
+  // Owner 2026-12-30: a weak radial pulse has its own button (it was "קרוטיד / חלש", saved as carotid).
+  const rapid = await page.evaluate(() => {
+    startNewPatient('quick');
+    goTo('step4'); // the vitals step, where these buttons are on screen
+    return [...document.querySelectorAll('#rapid-bp-grid .tap-btn')].map((b) => {
+      b.click();
+      const lines = b.innerText.split('\n').map((t) => t.trim()).filter(Boolean);
+      return [lines[lines.length - 2], flowVitals.bp_estimate, document.querySelectorAll('#rapid-bp-grid .selected').length, b.classList.contains('selected')].join('|');
+    });
+  });
+  assert(JSON.stringify(rapid) === JSON.stringify(['רדיאלי חזק|radial_strong|1|true', 'רדיאלי חלש|radial_weak|1|true', 'קרוטיד בלבד|carotid_weak|1|true', 'לא נמוש|absent|1|true']), `rapid form pulse buttons (got ${JSON.stringify(rapid)})`);
+
   const full = await page.evaluate(() => {
     startNewPatient('extended');
     selectFlowMode(document.querySelector('#flow-mode-grid .tap-btn') || document.createElement('button'), 'extended');

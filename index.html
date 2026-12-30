@@ -1752,9 +1752,10 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
         <button class="tap-btn" onclick="selectRapidAvpu(this,'P')"><span class="icon">⚠</span>P/U</button>
       </div>
       <div class="field-label">מישוש דופק — לפיו מוערך לחץ הדם</div>
-      <div class="tap-grid" id="rapid-bp-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
+      <div class="tap-grid" id="rapid-bp-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:14px">
         <button class="tap-btn" onclick="selectRapidBp(this,'radial_strong')"><span class="icon">✅</span>רדיאלי חזק<br><small>הערכה: מעל 80</small></button>
-        <button class="tap-btn" onclick="selectRapidBp(this,'carotid_weak')"><span class="icon">⚠</span>קרוטיד / חלש<br><small>הערכה: 60-80</small></button>
+        <button class="tap-btn" onclick="selectRapidBp(this,'radial_weak')"><span class="icon">⚠</span>רדיאלי חלש<br><small>הערכה: מעל 80</small></button>
+        <button class="tap-btn" onclick="selectRapidBp(this,'carotid_weak')"><span class="icon">⚠</span>קרוטיד בלבד<br><small>הערכה: 60-80</small></button>
         <button class="tap-btn" onclick="selectRapidBp(this,'absent')"><span class="icon">🚨</span>לא נמוש<br><small>הערכה: מתחת 60</small></button>
       </div>
       <div class="calc-confirm" id="rapid-vitals-summary">נשימה: — · AVPU: — · מישוש: —</div>
