@@ -204,6 +204,30 @@ async function otherPhone(browser) {
       await pullProjectedPatientState(inc); if (hold) hold(); await trip; await new Promise((r) => setTimeout(r, 400));
       const text = document.querySelector(`#evac-point-banner [data-evac-text="${id}"]`)?.textContent; closeEvacPointBanner(); return [calls, text].join();
     };
+    // Answered while running, read before the send (no row): looked at again when it answers.
+    const early = async () => {
+      patients.splice(0, patients.length); calls = 0; hold = null;
+      const q = { select: () => q, eq: () => q, then: (ok) => Promise.resolve({ error: null, data: q.t === 'patients' ? [row('n10')] : [] }).then(ok) };
+      getSupabaseClient = () => ({ from: (t) => { q.t = t; return q; }, rpc: async () => { if (++calls === 1) { await new Promise((r) => { hold = r; }); return { error: null, data: [] }; } return { error: null, data: calls === 2 && window.__never ? [] : [{ id: 'n10', destination: 'ambulance', sent_at: ago(1) }] }; } });
+      const trip = pullPatientTransit(inc); await pullProjectedPatientState(inc); hold(); await trip; await new Promise((r) => setTimeout(r, 400));
+      const label = patientStatusLabel(__p('n10')); closeEvacPointBanner(); return [calls, label].join();
+    };
+    out.early = await early(); window.__never = true; out.earlyNever = await early(); window.__never = false;
+    // An arrival marked here and already sent while an older trip answer was on its way is not undone.
+    patients.splice(0, patients.length); patients.push(rec('s1')); startTransit(__p('s1'), 'evac_point', Date.now() - 60000); __p('s1').evacPointArrivedAt = Date.now();
+    applyPatientTransit([{ id: 's1', destination: 'evac_point', sent_at: ago(1) }], 'SITE_A', { at: Date.now() - 1000, pending: new Set(['s1']) });
+    out.sentWhileReading = Number.isFinite(__p('s1').evacPointArrivedAt);
+    // The arrival came without its trip and an entry is unsent: the trip still says where and with whom.
+    patients.push(rec('s2')); applyEvacPointArrivals([{ id: 's2', evac_point_arrived_at: ago(3), evac_point_arrived_role: 'rpc' }]);
+    const pend2 = patientsWithPendingLocalEdits; patientsWithPendingLocalEdits = () => new Set(['s2']);
+    applyPatientTransit([{ id: 's2', destination: 'ambulance', sent_at: ago(4), arrived_at: ago(3), arrived_role: 'rpc' }], 'SITE_A');
+    patientsWithPendingLocalEdits = pend2; __p('s2').evacPointMedicUnknownSince = null;
+    out.arrivedNoTrip = [patientStatusLabel(__p('s2')), transitIssue(__p('s2'))?.kind || ''].join();
+    // Sent again after coming back: the earlier trip's ambulance and medic are not reused.
+    patients.push(rec('s3')); Object.assign(__p('s3'), { patientStatus: 'stabilizing', tripPending: false, transitDestination: 'ambulance', evacPointMedicAt: 5, _serverVersion: 1 });
+    applyProjectedPatientState([{ ...row('s3'), version: 9 }]);
+    out.second = [__p('s3').transitDestination, __p('s3').evacPointMedicAt, patientStatusLabel(__p('s3'))];
+    await new Promise((r) => setTimeout(r, 400)); closeEvacPointBanner();
     out.tripFirst = await run('n8', true); out.tripLast = await run('n9', false); getSupabaseClient = client;
     // The trip data never comes: after two minutes the phone says so instead of staying silent.
     patients.splice(0, patients.length); patients.push(rec('o3'));
@@ -237,6 +261,10 @@ async function otherPhone(browser) {
   assert(s.arrivedLine === 'יצא לפינוי' && s.arrivedBanner.includes('הגיע לנאפ״ל'), `a casualty who already arrived is never shown on the way (${JSON.stringify([s.arrivedLine, s.arrivedBanner])})`);
   assert(s.arrivedFirst === 'יצא לפינוי', `... nor when the arrival is known before the banner opens (${s.arrivedFirst})`);
   assert(s.tripFirst === '2,בדרך לאמבולנס' && s.tripLast === '1,בדרך לאמבולנס', `the destination is shown in either order, asked again only when missing (${JSON.stringify([s.tripFirst, s.tripLast])})`);
+  assert(s.early === '2,בדרך לאמבולנס' && s.earlyNever === '2,יצא לפינוי · היעד לא ידוע', `a trip read before the send is asked again once, never in a loop (${JSON.stringify([s.early, s.earlyNever])})`);
+  assert(s.sentWhileReading, 'an older trip answer does not undo an arrival sent meanwhile');
+  assert(s.arrivedNoTrip === 'באמבולנס · ממתין למסירת MIST,', `an arrival whose trip comes later is not called the נאפ״ל without a medic (${s.arrivedNoTrip})`);
+  assert(s.second[0] === null && s.second[1] === null && s.second[2] === 'יצא לפינוי · היעד לא ידוע', `a second trip does not reuse the first one's destination (${JSON.stringify(s.second)})`);
   assert(s.noData.includes('אין מידע על הגעה'), `missing trip data is said, not hidden (got ${s.noData})`);
   assert(s.unknownMedic === null && s.stillUnknown === 'no_medic' && s.medicThere === null, `arrival before the trip row (${JSON.stringify([s.unknownMedic, s.stillUnknown, s.medicThere])})`);
   assert(s.known[0] === 'evacuating' && s.known[1] === true && s.known[2] === null, `a known patient that was sent waits for the arrival data (${JSON.stringify(s.known)})`);

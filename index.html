@@ -9122,7 +9122,7 @@ function rescueMarkArrived(id, place, medicPresent){
   if(takeover && !medicPresent) return; // already known: no medic yet
   const correcting=rescueAtAmbulance(p);
   if(correcting && place==='ambulance') return;
-  p.transitDestination=place==='ambulance'?'ambulance':'evac_point';
+  p.transitDestination=place==='ambulance'?'ambulance':'evac_point'; p.tripPending=false;
   if(!takeover && !correcting){ p.evacPointArrivedAt=at; p.evacPointArrivedRole=role; } // the first arrival stays (database/077)
   p.evacPointMedicAt=medicPresent?at:null;
   if(currentUser && p.sourcedFromRemote) p.rescueEvacPointAt=p.evacPointArrivedAt;
@@ -21030,7 +21030,10 @@ function applyProjectedPatientState(rows, read={}){
       if(status) existing.patientStatus=status;
       // Only a new trip: a second "sent" moves the status time, never the clock (database/109 keeps the first).
       if(status==='evacuating'){ const sentAt=serverEvacSentAt(row); if(sentAt && ((wasStatus!=='evacuating' && !undone) || !existing.evacSentAt)) existing.evacSentAt=sentAt; }
-      if(status==='evacuating' && wasStatus!=='evacuating' && !undone){ existing.tripPending=true; existing.tripPendingSince=Date.now(); }
+      if(status==='evacuating' && wasStatus!=='evacuating' && !undone){
+        // A new trip: where the earlier one went, and its medic, say nothing about this one.
+        existing.tripPending=true; existing.tripPendingSince=Date.now(); existing.transitDestination=null; existing.evacPointMedicAt=null;
+      }
       if(status==='evacuating' && wasStatus!=='evacuating' && !undone) noteEvacPointNews(existing, 'sent', existing.evacSentAt);
       // The server's "unknown" never wipes what this phone recorded (before V2.99.80 every pull did,
       // and the sweep's trapped mark was lost); reconcileAccessSync() sends the phone's value up.
@@ -22227,24 +22230,27 @@ async function pullTripAndArrivals(incidentId){
 // pull just found on the way would wait 45 seconds for where to: ask again now, once.
 function pullMissingTrips(incidentId){
   const siteId=siteIdForIncident(incidentId);
-  if(!siteId || _tripPullsRunning.has(incidentId) || currentUser?.role==='logistics_officer') return;
+  if(!siteId || currentUser?.role==='logistics_officer') return;
+  if(_tripPullsRunning.has(incidentId)){ _tripRechecks.add(incidentId); return; } // look again when it answers
   if(patients.some(p=>(p.siteId||'SITE_A')===siteId && p.tripPending && p.patientStatus==='evacuating' && p.triage!=='black')) pullPatientTransit(incidentId);
 }
-const _tripPullsRunning=new Set();
+const _tripPullsRunning=new Set(), _tripRechecks=new Set();
 async function pullPatientTransit(incidentId){
   _tripPullsRunning.add(incidentId);
   try{ await readPatientTransit(incidentId); }finally{ _tripPullsRunning.delete(incidentId); }
+  if(_tripRechecks.delete(incidentId)) pullMissingTrips(incidentId); // once per status pull, never a loop
 }
 async function readPatientTransit(incidentId){
   if(!currentUser) return;
   const client=getSupabaseClient();
   if(!client) return;
   let result;
+  const read={at:Date.now(), pending:patientsWithPendingLocalEdits()}; // an edit sent while this was read is newer than the answer
   try{ result=await client.rpc('get_patient_transit', {p_incident_id:incidentId}); }
   catch(e){ return; }
   const siteId=siteIdForIncident(incidentId); // null: the incident was switched meanwhile
   if(result.error || !Array.isArray(result.data) || !siteId) return;
-  applyPatientTransit(result.data, siteId);
+  applyPatientTransit(result.data, siteId, read);
 }
 function transitFieldsFromRow(row){
   const t=v=>{ const x=Date.parse(v||''); return Number.isFinite(x)?x:null; };
@@ -22252,16 +22258,17 @@ function transitFieldsFromRow(row){
     transitSentByName:row.sent_by_name?sanitizeRemoteText(row.sent_by_name, 80):'', transitSentByRole:row.sent_by_role?mapServerRole(String(row.sent_by_role)):null,
     evacPointArrivedAt:t(row.arrived_at), evacPointArrivedRole:row.arrived_role?mapServerRole(String(row.arrived_role)):null, evacPointMedicAt:t(row.medic_at), evacPointMedicUnknownSince:null};
 }
-function applyPatientTransit(rows, siteId){
-  const pending=patientsWithPendingLocalEdits();
+function applyPatientTransit(rows, siteId, read={}){
+  const pending=patientsWithPendingLocalEdits(read.at||null);
+  (read.pending||[]).forEach(id=>pending.add(id));
   const byId=new Map(rows.filter(r=>r&&r.id).map(r=>[r.id,r]));
   const rescue=RESCUE_SERVER_ROLES.has(currentUser?.role);
   let changed=false;
   patients.forEach(p=>{
     const row=byId.get(p.id), here=(p.siteId||'SITE_A')===siteId;
     // Local edit wins until pushed. A trip this phone never knew cannot be what was edited (sending and
-    // arriving here both set it), so an unsent vitals entry does not hold back where the casualty goes.
-    const tripUnknown=!!p.tripPending && p.patientStatus==='evacuating' && !Number.isFinite(p.evacPointArrivedAt);
+    // arriving here both clear tripPending), so an unsent vitals entry does not hold back where the casualty goes.
+    const tripUnknown=!!p.tripPending && p.patientStatus==='evacuating';
     if(pending.has(p.id) && !(row && tripUnknown)){ if(here && p.tripPending && p.patientStatus!=='evacuating'){ p.tripPending=false; changed=true; } return; }
     // No row for a casualty on the way (read before the send, or black): where to stays unknown.
     if(here && p.tripPending && (row || rescue || p.patientStatus!=='evacuating')){ p.tripPending=false; changed=true; }
