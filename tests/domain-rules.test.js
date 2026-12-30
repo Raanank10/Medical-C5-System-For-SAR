@@ -171,9 +171,12 @@ assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "absent", avpu: "A
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "V", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 91 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial", avpu: "A", spo2: 98 }), "green");
-assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "weak", avpu: "A", spo2: 98 }), "yellow");
+assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "weak", avpu: "A", spo2: 98 }), "red"); // as in the sweep (owner 2026-12-30)
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98 }), "green");
-assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 }), "yellow");
+assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 }), "red");
+assert.equal(rules.computeMstartTriage({ bp_estimate: "radial_weak" }), "red"); // enough by itself
+assert.deepEqual(rules.suggestMstartTriage({ vitals: { rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 } }), { triage: "red", reason: "דופק רדיאלי חלש", reasons: ["דופק רדיאלי חלש"] });
+assert.equal(rules.suggestMstartTriage({ vitals: { rr: 34, bp_estimate: "weak" } }).reason, "נשימות 34/דקה · דופק רדיאלי חלש");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "carotid_weak", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: null, avpu: null, spo2: null }), "yellow");
 

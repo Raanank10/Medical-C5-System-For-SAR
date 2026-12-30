@@ -19,12 +19,13 @@ Current rules (exact, from `src/domain/rules.js`):
 |---|---|
 | `rr === 0` (not breathing) | Red ("open the airway and recheck"), and a deterioration flag on every counted 0; Black only with `airwayOpened === true` (WP-48). No vitals screen sets `airwayOpened` today, so this classifier never returns black in the app; black comes from the sweep or the immediate screen after the airway recheck, or by hand |
 | RR > 30 or (RR > 0 and RR < 10); children under 8: RR > 45 or (RR > 0 and RR < 15) (JumpSTART, WP-48) | Red |
-| BP estimate absent/carotid-only | Red |
+| Pulse felt by hand: weak radial (owner 2026-12-30, as in the sweep: probable hypovolemic shock; it was yellow here before), carotid only, or none | Red |
 | AVPU not "A" | Red |
 | SpO2 < 94% | Red |
-| BP estimate "weak"/"radial weak" (and none of the above) | Yellow |
-| AVPU "A" + radial pulse + RR 10-30 (children under 8: 15-45, WP-48) | Green |
+| AVPU "A" + strong radial pulse + RR 10-30 (children under 8: 15-45, WP-48) | Green |
 | Anything else (partial/ambiguous data) | Yellow (never auto-Green on incomplete data) |
+
+Once breathing rate, AVPU and the pulse felt are known, the result is red or green; yellow remains for incomplete data, or by hand. A missing SpO2 does not prevent green.
 
 **Questions for the reviewer**: are these exact numeric cutoffs (RR 10/30, children under 8 RR 15/45 per JumpSTART (owner 2026-11-29), the rising-rate flag at +8 ending above the top of normal for the age, PALS 2015: adult 21, infant 46, 1-2 y 38, 3-5 y 29, 6-7 y 26 (2026-12-11; APLS UK would give infant 41 and 2-5 y 31: an infant's flag at 46 only fires on a rate already red), adult 'at risk' below 10 like MSTART (2026-12-11), SpO2 94%) the ones this organization's doctrine actually uses? Is "default to yellow on ambiguous data, never green" the correct conservative bias, or should some ambiguous cases default differently? Does the sweep classifier (pre-vitals) and the full classifier (post-vitals) disagree in any scenario in a way that would confuse a medic moving from one screen to the other?
 
@@ -109,7 +110,7 @@ What the slow climb rule rests on: a simulation with our own counting-error assu
 
 MSTART ignores the pulse, so it can suggest a lower priority ("שיפור במדדים") while the pulse climbs. That suggestion waits while the prompt is open, until "נבדק" or the end of the climb; a suggestion to raise the priority never waits (owner, 2026-12-29). A check that raised a deterioration flag or CRITICAL offers no lower priority at all, and on a red casualty either one shows the "פצוע אדום מידרדר" card (owner, 2026-12-30). Raising a casualty to red after such a check shows that card right away, until it is answered or another phone's newer reading arrives (owner, 2026-12-30). A card from a check on a casualty already red stays until answered or the next check. Both show the check's age; there is no age limit (not discussed). A red casualty whose last pulse felt is a weak radial one is probably in hypovolemic shock and may lose it again: no lower priority is suggested until a strong radial pulse is felt (`weakPulseKeepsRed`, owner, 2026-12-30). The medic can still change the color by hand. A pulse that falls by 25 or more (flag), or by 20% or more within 30 minutes (CRITICAL), therefore delays the suggestion by a check, also when it is settling.
 
-**Questions for the reviewer**: AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red? A weak radial pulse is red in the sweep (`suggestedSweepColor`) but yellow when suggested from vitals (`computeMstartTriage`): which is right?
+**Questions for the reviewer**: AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red? Answered by the owner 2026-12-30: a weak radial pulse is red everywhere.
 
 ## What the System Already Does to Support Human Override
 

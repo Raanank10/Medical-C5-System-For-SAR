@@ -569,14 +569,13 @@
     if (!vitals) return null;
     if (vitals.rr === 0) return apneaAfterAirway(vitals) ? "black" : "red";
     const highRR = rrOutOfMstartBand(vitals.rr, patient);
-    const lowBP = vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
-    const weakBP = vitals.bp_estimate === "weak" || vitals.bp_estimate === "radial_weak" || vitals.bp_estimate === "carotid_weak";
+    // A weak radial pulse is red too, as in the sweep: probable hypovolemic shock (owner 2026-12-30).
+    const poorPulse = ["weak", "radial_weak"].includes(vitals.bp_estimate) || vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
     const badAVPU = vitals.avpu && vitals.avpu !== "A";
     const badSpo2 = vitals.spo2 && vitals.spo2 < 94;
     const normalRR = vitals.rr > 0 && !rrOutOfMstartBand(vitals.rr, patient); // adults 10-30, children 15-45
-    const hasPerfusion = vitals.bp_estimate === "radial" || vitals.bp_estimate === "radial_strong" || vitals.bp_estimate === "radial_weak";
-    if (highRR || lowBP || badAVPU || badSpo2) return "red";
-    if (weakBP) return "yellow";
+    const hasPerfusion = vitals.bp_estimate === "radial" || vitals.bp_estimate === "radial_strong";
+    if (highRR || poorPulse || badAVPU || badSpo2) return "red";
     if (vitals.avpu === "A" && hasPerfusion && normalRR) return "green";
     return "yellow";
   }
@@ -590,16 +589,16 @@
 
     const reasons = [];
     if (rrOutOfMstartBand(v.rr, patient)) reasons.push(patient && isPediatricPatient(patient) ? `נשימות ${v.rr}/דקה (ילד: 15-45)` : `נשימות ${v.rr}/דקה`);
-    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("לחץ דם ירוד");
+    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("אין דופק רדיאלי");
+    if (v.bp_estimate === "weak" || v.bp_estimate === "radial_weak") reasons.push("דופק רדיאלי חלש");
     if (v.avpu && v.avpu !== "A") reasons.push(`AVPU ${v.avpu}`);
     if (v.spo2 && v.spo2 < 94) reasons.push(`SpO₂ ${v.spo2}%`);
 
     if (reasons.length) return { triage: "red", reason: reasons.join(" · "), reasons };
-    if (v.bp_estimate === "weak" || v.bp_estimate === "radial_weak") return { triage: "yellow", reason: "דופק רדיאלי חלש", reasons: ["פרפוזיה גבולית"] };
     if (v.avpu === "A" && (v.bp_estimate === "radial" || v.bp_estimate === "radial_strong") && v.rr > 0 && !rrOutOfMstartBand(v.rr, patient)) {
       return { triage: "green", reason: "מדדים תקינים · AVPU A", reasons: [] };
     }
-    return { triage: "yellow", reason: "מידע חלקי / מדדים בינוניים — לא מסווג אוטומטית כירוק", reasons: [] };
+    return { triage: "yellow", reason: "מידע חלקי — לא מסווג אוטומטית כירוק", reasons: [] };
   }
 
   function suggestedSweepColor(m = {}) {

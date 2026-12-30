@@ -245,7 +245,7 @@ const look = (page) => page.evaluate((id) => {
       }, [ID, felt, now, extra]);
     };
     const first = (words) => new RegExp(`מישוש ראשון.*${words}`);
-    const drop = /ירידה חדה.*רדיאלי חזק → .*רדיאלי חלש.*תוך 20 דקות/;
+    const drop = /CRITICAL: החמרה במישוש — דופק רדיאלי חזק → דופק רדיאלי חלש תוך 20 דקות$/;
     for (const [felt, now, words, extra] of [
       [null, 'radial_weak', null],
       [null, 'carotid_weak', first('קרוטיד חלש')],
@@ -300,6 +300,37 @@ const look = (page) => page.evaluate((id) => {
     await setup(page, [[10, 100]], { triage: 'yellow' });
     await count(page, 76);
     assert.equal((await offer()).card, null, 'the red card is for red casualties only');
+    // A weak radial pulse on a yellow one, everything else normal or nothing else known: suggest red (owner 2026-12-30).
+    for (const rr of [16, null]) {
+      await setup(page, [[10, 100]], { triage: 'yellow' });
+      const raise = await page.evaluate(async ([id, rate]) => {
+        const x = patients.find((q) => q.id === id);
+        x.vitals.rr = rate; if (rate == null) delete x.vitalsObserved.rr;
+        openQuickVitals(id); counts.mpulse15 = 24; markCounted('mpulse15');
+        document.querySelector('#modal-bp-grid .bp-btn[data-bp="radial_weak"]').click();
+        modalTreatmentNeeded = false; await saveModalVitals(); openPatient(id);
+        return [x.triage, x.priorityRecommendation?.suggested, x.priorityRecommendation?.direction, document.querySelector('[data-priority-card]')?.dataset.priorityCard,
+          document.querySelector('[data-vital="bp_estimate"] .vital-value').style.color];
+      }, [ID, rr]);
+      assert.deepEqual(raise, ['yellow', 'red', 'worse', 'worse', 'var(--red)'], `breathing ${rr}`);
+    }
+    // The pulse is strong again: the suggestion to raise goes; a red finding not measured again keeps it.
+    for (const [triage, rr, spo2, left] of [['yellow', null, 98, null], ['green', 16, 98, null], ['green', 16, 90, 'red']]) {
+      await setup(page, [[10, 100]], { triage });
+      const after = await page.evaluate(async ([id, rate, sat]) => {
+        const x = patients.find((q) => q.id === id), out = [];
+        x.vitals.rr = rate; if (rate == null) delete x.vitalsObserved.rr;
+        x.vitals.spo2 = sat; x.vitalsObserved.spo2 = { at: Date.now() - 60000, src: 'sheet' };
+        for (const bp of ['radial_weak', 'radial_strong']) {
+          await new Promise((r) => setTimeout(r, 20));
+          openQuickVitals(id); counts.mpulse15 = 25; markCounted('mpulse15');
+          document.querySelector(`#modal-bp-grid .bp-btn[data-bp="${bp}"]`).click();
+          modalTreatmentNeeded = false; await saveModalVitals(); out.push(x.priorityRecommendation?.suggested || null);
+        }
+        return out;
+      }, [ID, rr, spo2]);
+      assert.deepEqual(after, ['red', left], `${triage}, breathing ${rr}, SpO2 ${spo2}`);
+    }
     // A weak radial pulse on a red casualty: no lower priority on the first check, the second, or one that
     // skips the palpation; a strong one brings the suggestion back (owner 2026-12-30).
     await feel(null, 'radial_weak');
@@ -440,7 +471,7 @@ const look = (page) => page.evaluate((id) => {
     await page.evaluate((id) => { manualTriageOverride(id, 'red'); closeAllOpenModals(); }, ID);
     o = await offer();
     assert.deepEqual([o.triage, o.stored, o.card], ['red', null, null]);
-    // Green to yellow (weak radial pulse), then red from the server: tapping it would lower red to yellow.
+    // Green to yellow, then red from the server: tapping it would lower red to yellow.
     for (const to of ['red', 'black']) {
       await setup(page, [[10, 92]], { triage: 'green' });
       await page.evaluate(([id, t]) => { const x = patients.find((q) => q.id === id); x.priorityRecommendation = { suggested: 'yellow', current: 'green', direction: 'worse' }; x.triage = t; settlePrioritySuggestion(x); confirmPriorityRecommendation(id, 'update'); }, [ID, to]);
