@@ -4834,7 +4834,7 @@ function remoteFelt(row, at){
 function vitalSourceTag(p={}, key){
   const o=p.vitalsObserved?.[key];
   if(o?.src==='mstart') return ' (MSTART)';
-  if(!vitalObserved(p,key) && p.vitals?.[key]!=null && (p.mstartAuto||[]).length) return ' (נגזר מהליכה)';
+  if(!vitalObserved(p,key) && p.vitals?.[key]!=null && ((p.mstartAuto||[]).length || (p.mstartInferred||[]).length)) return ' (נגזר מהליכה)';
   return '';
 }
 function breathingKnownYes(p={}){
@@ -12000,6 +12000,7 @@ function suggestedSweepColor(m={}){
 function applyWalkingAutofill(p){
   p.mstart={...(p.mstart||{}), walking:'yes', breathing:'yes', perfusion:'radial_strong', avpu:'A', trapped:'not_trapped'};
   p.mstartAuto=['breathing','perfusion','avpu','trapped','color'];
+  p.mstartInferred=['perfusion','avpu']; // until really answered, also after "walking" is cancelled: never counts as felt
   p.trapStatus='not_trapped';
   p.accessibility='full';
   p.sweepWarning='';
@@ -12012,8 +12013,8 @@ function clearWalkingBecause(p, message){
     toast(message);
   }
 }
-// key: the answer just given. AVPU and the pulse felt are taken from the sweep when they are that
-// answer; another tap never replaces what the vitals sheet or another phone found since.
+// key: the answer just given; p.mstartAt keeps when each one was. The newest finding wins: a tap on
+// something else never replaces what the vitals sheet or another phone found after the sweep answer.
 function syncPatientFromSweep(p, key=null){
   // WP-48 (owner 2026-11-29): MSTART's black ("לא נושם אחרי פתיחת נתיב אוויר") is only a
   // suggestion until "אשר חשד" passes the 2/2; until then the casualty stays red, so nothing black
@@ -12026,25 +12027,28 @@ function syncPatientFromSweep(p, key=null){
   p.mstart.blackPending=suggested==='black' && !blackDecided;
   p.mstart.color=p.mstart.blackPending ? 'red' : suggested;
   p.triage=p.mstart.color; settlePrioritySuggestion(p);
-  // MSTART asks whether the casualty breathes, not how fast: no rate is invented (was 16).
-  p.vitals.rr=p.mstart.breathing==='no'?0:null;
-  const auto=p.mstartAuto||[];
-  const obs={...(p.vitalsObserved||{})};
-  const other=(field, answer)=>!!key && key!==answer && !!obs[field]; // recorded before this tap
-  const foundSince=(field, answer)=>other(field, answer) && obs[field].src!=='mstart';
-  const fromSweep=(key, observedNow, keepTime=false)=>{
-    if(observedNow) obs[key]={at:keepTime ? obs[key].at : Date.now(), src:'mstart'};
-    else if(obs[key]?.src==='mstart') delete obs[key];
+  p.mstartAt=p.mstartAt||{};
+  if(key) p.mstartAt[key]=Date.now();
+  const at=p.mstartAt, inferred=[...(p.mstartAuto||[]), ...(p.mstartInferred||[])];
+  const obs={...legacyObserved(p)};
+  const keep=(field, answer)=>!!key && !!obs[field] && p.vitals[field]!=null
+    && (inferred.includes(answer) || (obs[field].src!=='mstart' && obs[field].at>(at[answer]||0)));
+  const fromSweep=(field, answer, value, given)=>{
+    if(keep(field, answer)) return;
+    if(given && !inferred.includes(answer)) obs[field]={at:key && at[answer] || Date.now(), src:'mstart'};
+    else if(obs[field]?.src==='mstart') delete obs[field];
+    p.vitals[field]=value;
   };
-  fromSweep('rr', p.mstart.breathing==='no');
-  if(!foundSince('avpu','avpu')){
-    fromSweep('avpu', !!p.mstart.avpu && !auto.includes('avpu'), other('avpu','avpu'));
-    p.vitals.avpu=p.mstart.avpu||null;
+  // MSTART asks whether the casualty breathes, not how fast: no rate is invented (was 16). A counted
+  // rate stays unless "not breathing" was answered after it; a counted 0 goes when breathing was.
+  if(p.mstart.breathing==='no') fromSweep('rr', 'breathing', 0, true);
+  else if(!(obs.rr && obs.rr.src!=='mstart' && (p.vitals.rr>0 || keep('rr','breathing')))){
+    if(p.vitals.rr!=null) delete obs.rr;
+    p.vitals.rr=null;
   }
-  const keepFelt=foundSince('bp_estimate','perfusion');
-  if(!keepFelt) fromSweep('bp_estimate', !!p.mstart.perfusion && !auto.includes('perfusion'), other('bp_estimate','perfusion'));
+  fromSweep('avpu', 'avpu', p.mstart.avpu||null, !!p.mstart.avpu);
+  fromSweep('bp_estimate', 'perfusion', {radial_strong:'radial_strong',radial_weak:'radial_weak',carotid_only:'carotid_weak',absent:'absent'}[p.mstart.perfusion]||null, !!p.mstart.perfusion);
   p.vitalsObserved=obs;
-  if(!keepFelt) p.vitals.bp_estimate={radial_strong:'radial_strong',radial_weak:'radial_weak',carotid_only:'carotid_weak',absent:'absent'}[p.mstart.perfusion]||null;
   p.alert=['red','black'].includes(p.triage);
 }
 function startSweepCasualtyMarker(){
@@ -12145,7 +12149,7 @@ function updateSweepField(key,value){
     if(p.tourniquet) clearWalkingBecause(p, 'חסם פעיל סותר סיווג ירוק אוטומטי — בדוק MSTART.');
   }else{
     p.mstart[key]=value;
-    if(key!=='walking') p.mstartAuto=(p.mstartAuto||[]).filter(x=>x!==key);
+    if(key!=='walking'){ p.mstartAuto=(p.mstartAuto||[]).filter(x=>x!==key); p.mstartInferred=(p.mstartInferred||[]).filter(x=>x!==key); }
   }
   if(key==='breathing' && ['no','unsure'].includes(value)){
     clearWalkingBecause(p, 'הנתון החדש סותר ״הולך״ — הסיווג האוטומטי בוטל.');
@@ -14515,7 +14519,7 @@ function settlePrioritySuggestion(p){
   // checkedHereAt is this phone's own time of the check: a pull overwrites lastVitalsAt.
   if(p.triage!=='red') delete p.redDeteriorationPrompt;
   else if(!p.redDeteriorationPrompt && p.checkedHereAt && p.redWarningAnsweredFor!==p.checkedHereAt && !p.vitalsFrom && warningReasons(p).length)
-    p.redDeteriorationPrompt={at:new Date().toISOString(), flags:warningReasons(p), checkedAt:p.checkedHereAt};
+    p.redDeteriorationPrompt={at:new Date().toISOString(), flags:warningReasons(p), checkedAt:p.checkedHereAt, raised:true};
   dropLowerPrioritySuggestion(p);
   const rec=p.priorityRecommendation; if(!rec) return;
   if(p.triage==='black' || C5Rules.priorityRecommendationDirection(p.triage, rec.suggested)!=='worse') delete p.priorityRecommendation;
@@ -15180,7 +15184,7 @@ function clearBlackMarks(p, triage, atMs, label='הסימון השחור בוט�
   if(p.mstart){
     Object.assign(p.mstart, {color:triage, overrideReason:label, blackUndone:true, blackConfirmed:false, blackPending:false, blackContinuationOpen:false,
       walking:null, breathing:null, perfusion:null, avpu:null, airwayOpened:false, breathingAfterAirway:null, airwayPrompt:null});
-    p.mstartAuto=[];
+    p.mstartAuto=[]; p.mstartInferred=[];
     p.sweepWarning='סימון חשד לנפטר בוטל — בדוק נשימה מחדש והמשך הערכה.';
   }
   if(p.vitals?.rr===0) p.vitals.rr=null; // "not breathing" from the black is no longer a current finding
@@ -17137,7 +17141,7 @@ async function saveModalVitals(){
   // A red casualty who gets worse stays red, so MSTART suggests nothing: the medic still gets the
   // choice to ask the PC or a paramedic to look (owner 2026-11-21).
   // CRITICAL alone too (owner 2026-12-30): 100 to 76 is a drop of 24%, under the 25 of the pulse flag.
-  if(warned && p.triage==='red' && !priorityRecommendation) p.redDeteriorationPrompt={at:new Date().toISOString(), flags:[...(criticalEvent?[criticalEvent]:[]), ...flags]};
+  if(warned && p.triage==='red' && !priorityRecommendation) p.redDeteriorationPrompt={at:new Date().toISOString(), checkedAt:savedAt, flags:[...(criticalEvent?[criticalEvent]:[]), ...flags]};
   else if(!warned) delete p.redDeteriorationPrompt;
   // A yellow casualty getting worse on two re-checks in a row without a new category (option B,
   // owner 2026-11-21). The flags of both re-checks are shown, so the medic sees the trend.
@@ -22197,7 +22201,7 @@ function applyRemoteVitals(rows){
     p.vitalsHistory=p.vitalsHistory||[];
     if(!p.vitalsHistory.some(h=>h.t===hit.at && h.remote)) p.vitalsHistory.push({t:hit.at, pulse:v.pulse, spo2:v.spo2, rr:v.rr, avpu:v.avpu, bp_estimate:v.bp_estimate, remote:true});
     dropLowerPrioritySuggestion(p);
-    if(p.redDeteriorationPrompt?.checkedAt) delete p.redDeteriorationPrompt; // shown by a raise that arrived before this newer reading
+    if(p.redDeteriorationPrompt?.raised) delete p.redDeteriorationPrompt; // shown by a raise that arrived before this newer reading
     changed=true;
   });
   if(changed){ saveDemoState(); refreshActiveScreenData(); }
