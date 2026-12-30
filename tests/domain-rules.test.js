@@ -179,7 +179,7 @@ for (const walks of [{ mstart: { walking: "yes" } }, { rapidWalking: true }, { i
     assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_strong", avpu: "A", spo2: 98, ...bad }, walks), "red", JSON.stringify(bad));
   }
 }
-for (const no of [{ mstart: { walking: "no" } }, { rapidWalking: false }, {}]) assert.equal(rules.casualtyWalks(no), false);
+for (const no of [{ mstart: { walking: "no" } }, { rapidWalking: false }, { rapidWalking: false, immediate: { walking: true } }, {}]) assert.equal(rules.casualtyWalks(no), false);
 assert.equal(rules.computeMstartTriage({ rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 }), "red");
 assert.equal(rules.computeMstartTriage({ bp_estimate: "radial_weak" }), "red"); // enough by itself
 assert.deepEqual(rules.suggestMstartTriage({ vitals: { rr: 16, bp_estimate: "radial_weak", avpu: "A", spo2: 98 } }), { triage: "red", reason: "דופק רדיאלי חלש", reasons: ["דופק רדיאלי חלש"] });

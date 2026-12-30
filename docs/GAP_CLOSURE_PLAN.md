@@ -73,6 +73,7 @@ Nineteen recommendations were put to the owner; all were accepted except number 
 
 **Answers to follow-up questions, 2026-12-27**
 - **`111` and `112`:** approved, and applied live the same day. `114` and `115` approved by the owner the same evening and applied live the same night, after #180; `113` is not approved yet.
+- **Green only for those who walk (owner 2026-12-30, V2.99.133, client only):** normal vitals without walking are yellow, and a red finding beats "הולך" on every screen; `docs/CLINICAL_GOVERNANCE_REVIEW_FRAMEWORK.md` has the table.
 - **`120` (2026-12-30):** every red before a stabilized yellow on the rescue board (owner decided the order 2026-12-30). Written and tested locally (`scripts/sql_test_120_red_before_yellow.sql`), **not applied**: the owner approves the SQL first. Apply it before or together with the client that has the same order (V2.99.132).
 - **WP-46:** a new tourniquet that was never marked as bleeding, cancelled as a typing mistake after "yes, controlled", brings the limb back to "controlled". Clinically right, no change.
 - **#175, dead and trapped 60 minutes or more:** the medic call goes out immediately (replaced 2026-12-27, next item); the physician deals with the dead casualty last, after all the living. Built: the call in #175; on the physician's screen (V2.99.118), death certifications and medic calls for the dead come after everything about the living.

@@ -439,7 +439,7 @@ Rules:
 ```text
 No breathing in MCI mode → open the airway and recheck: RED until "not breathing after the airway was opened" is recorded, then BLACK (WP-48)
 Breathing present + major bleeding/tourniquet used → RED suggestion
-Breathing present + pulse present + ambulatory/minor injury → GREEN or YELLOW manual assignment
+Breathing present + pulse present + ambulatory → GREEN; not walking → YELLOW (owner 2026-12-30), or manual assignment
 Unknown pulse/breathing → PENDING / requires assessment
 ```
 
@@ -503,8 +503,9 @@ IF RR = 0:
 IF RR < 15 OR RR > 45 → RED
 IF BP = None → RED
 IF AVPU = Unresponsive → RED
-IF AVPU = Pain → YELLOW
-ELSE → GREEN
+IF AVPU = Pain → YELLOW   (not used, see above: RED)
+IF walking → GREEN (owner 2026-12-30, as for adults)
+ELSE → YELLOW
 ```
 
 ### Pediatric Medication Safety

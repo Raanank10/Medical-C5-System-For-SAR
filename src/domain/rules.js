@@ -566,10 +566,12 @@
   }
 
   // Green is for casualties who walk (MSTART, owner 2026-12-30): with normal vitals, one who does not walk,
-  // or nobody said, is yellow. Known from the sweep (mstart) or the new-patient forms.
+  // or nobody said, is yellow. Known from the sweep (mstart), or from the new-patient forms while they are
+  // open: the rapid form's answer replaces the one from the immediate screen before it. Not saved from them.
   function casualtyWalks(patient) {
     const p = patient || {};
-    return p.mstart?.walking === "yes" || p.rapidWalking === true || p.immediate?.walking === true;
+    if (p.mstart?.walking === "yes") return true;
+    return typeof p.rapidWalking === "boolean" ? p.rapidWalking : p.immediate?.walking === true;
   }
 
   function computeMstartTriage(vitals, patient) {

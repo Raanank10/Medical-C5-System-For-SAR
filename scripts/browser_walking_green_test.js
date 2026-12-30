@@ -56,12 +56,30 @@ const ID = 'tour-r1';
       startSweepCasualtyMarker(); const y = p();
       y.vitals = { spo2: 90 }; y.vitalsObserved = observedFrom(y.vitals, Date.now(), 'sheet');
       y.mstart.overrideReason = 'test'; y.mstart.color = 'yellow'; tap('avpu', 'A'); out.chosen = y.triage;
+      // A cancelled suspicion of death: "walks" or any other tap never makes it black again without the 2/2.
+      out.cancelled = [['walking', 'yes'], ['avpu', 'A'], ['trapped', 'trapped']].map(([k, v]) => {
+        startSweepCasualtyMarker(); const z = p();
+        tap('breathing', 'no'); z.mstart.airwayOpened = true; setBreathingAfterAirway('no'); confirmSuspectedNotSalvageable(true);
+        const was = z.triage; cancelSuspectedNotSalvageable(); const after = z.triage; tap(k, v);
+        return [was, after, z.triage, z.patientStatus].join();
+      });
+      // A record cancelled by an older build still carries the old confirmation.
+      startSweepCasualtyMarker(); const o = p();
+      Object.assign(o, { triage: 'red', patientStatus: 'stabilizing' }); Object.assign(o.mstart, { breathing: 'no', airwayOpened: true, breathingAfterAirway: 'no', blackConfirmed: true });
+      tap('avpu', 'A'); out.oldCancel = [o.triage, o.mstart.blackPending].join();
+      startSweepCasualtyMarker(); p().mstart.airwayOpened = true; tap('walking', 'yes'); out.airway = [p().triage, p().mstart.walking || null].join();
+      const late = (rr) => { const x = p(); x.vitals = { ...x.vitals, rr }; x.vitalsObserved = { ...x.vitalsObserved, ...observedFrom({ rr }, Date.now(), 'remote') }; return x; };
+      startSweepCasualtyMarker(); tap('walking', 'yes'); const c = late(12); setSweepAgeBand('child'); out.child = c.triage; setSweepAgeBand('adult'); out.adult = c.triage;
+      startSweepCasualtyMarker(); tap('walking', 'yes'); const l = late(36); saveAndNextSweepCasualty(); out.lateRate = [l.triage, l.mstart.walking || null].join();
+      startSweepCasualtyMarker(); tap('walking', 'yes'); const h = p(), sid = h.id; manualTriageOverride(sid, 'red'); goTo('sweep'); activeSweepPatientId = sid; renderMstartSweep(); tap('trapped', 'not_trapped'); out.byHand = h.triage;
       return out;
     });
     assert.deepEqual(sweep, {
       walks: 'green,yes,A,false', found: 'red,,P,true', later: 'red,,P,false', pulse: 'red,,,true', rechecked: 'green,yes,A,false',
       remotePulse: 'red,,,true', remoteRate: 'red,,,true', remoteSat: 'red,,,true', fine: 'green,yes,A,false', mistap: 'red,,U,true',
       normal: 'yellow,no,A,false', black: 'true,red,false,', chosen: 'yellow',
+      cancelled: ['black,red,red,stabilizing', 'black,red,red,stabilizing', 'black,red,red,stabilizing'], oldCancel: 'red,true',
+      airway: 'yellow,', child: 'red', adult: 'yellow', lateRate: 'red,', byHand: 'red',
     });
 
     // 2. The vitals sheet: a full normal check.
@@ -80,6 +98,7 @@ const ID = 'tour-r1';
     assert.equal(await check('yellow', {}), 'yellow,,false,', 'a yellow with normal vitals stays yellow');
     assert.equal(await check('green', {}), 'green,,false,', 'normal vitals are no reason to raise a green');
     assert.equal(await check('yellow', { walking: 'yes' }), 'yellow,green,false,better', 'one who walks may be green');
+    assert.equal(await check('red', { walking: 'yes' }), 'red,yellow,false,better', 'an old red record that still says "walks": yellow, not green');
     assert.equal(await check('green', { walking: 'yes' }, 'radial_weak'), 'red,yellow,false,better', 'walked before getting worse: green needs a new answer');
 
     // 3. The rapid form: walking and the finding in both orders, by its real buttons.
@@ -88,20 +107,24 @@ const ID = 'tour-r1';
       const run = (steps, rr) => { startNewPatient('quick'); state.triage = null; goTo('step4'); steps.forEach(([g, t]) => btn(g, t)); if (rr) flowVitals.rr = rr; goTo('step5');
         return [state.triage, document.querySelector('#triage-grid .selected')?.className.match(/triage-(\w+)/)?.[1], state.rapidWalking, flowVitals.avpu].join(); };
       const W = ['walking', 'הולך'];
-      return { walks: run([W]), then: run([W, ['bp', 'לא נמוש']]), before: run([['avpu', 'P/U'], W]), rate: run([W], 36), bleeding: run([['bleeding', 'כן'], W]).split(',')[2],
+      return { walks: run([W]), then: run([W, ['bp', 'לא נמוש']]), before: run([['avpu', 'P/U'], W]), rate: run([W], 36), bleeding: run([['bleeding', 'כן'], W]), bleedingAfter: run([W, ['bleeding', 'כן']]),
+        corrected: run([W, ['walking', 'לא הולך']]), correctedLate: (() => { run([W]); goTo('step4'); btn('walking', 'לא הולך'); goTo('step5'); return state.triage; })(),
+        chosen: (() => { run([['walking', 'לא הולך']]); document.querySelector('#triage-grid .triage-red').click(); goTo('step4'); btn(...W); goTo('step5'); return state.triage; })(),
+        overImmediate: (() => { startNewPatient('quick'); state.triage = null; state.immediate = { walking: true }; goTo('step4');
+          [['walking', 'לא הולך'], ['breathing', 'נושם'], ['avpu', 'AVPU = A'], ['bp', 'רדיאלי חזק']].forEach(([g, t]) => btn(g, t)); flowVitals.rr = 18; goTo('step5'); return state.triage; })(),
         apnoea: run([['breathing', 'לא נושם'], W]), rechecked: run([['avpu', 'P/U'], W, ['avpu', 'A'], W]) };
     });
-    assert.deepEqual(rapid, { walks: 'green,green,true,A', then: 'red,red,,', before: 'red,red,,P', rate: 'red,red,,', bleeding: '', apnoea: 'red,red,,', rechecked: 'green,green,true,A' });
+    assert.deepEqual(rapid, { walks: 'green,green,true,A', then: 'red,red,,', before: 'red,red,,P', rate: 'red,red,,', bleeding: 'red,red,,', bleedingAfter: 'red,red,,', corrected: 'yellow,yellow,false,', correctedLate: 'yellow', chosen: 'red', overImmediate: 'yellow', apnoea: 'red,red,,', rechecked: 'green,green,true,A' });
 
     // 4. The immediate screen.
     const immediate = await page.evaluate(() => {
       const run = (fields) => { startNewPatient('quick'); state.immediate = {};
         fields.forEach(([k, v]) => setImmediateField(null, k, v)); return [immediateTriageFromState(), state.immediate.walking ?? null, state.immediate.conscious ?? null].join(); };
       const W = ['walking', true];
-      return { walks: run([W]), before: run([['conscious', false], W]), after: run([W, ['conscious', false]]), apnoea: run([['breathing', false], W]), bleeding: run([['bleeding', true], W]),
+      return { walks: run([W]), before: run([['conscious', false], W]), after: run([W, ['conscious', false]]), apnoea: run([['breathing', false], W]), bleeding: run([['bleeding', true], W]), trapped: run([['trapStatus', 'trapped'], W]),
         rechecked: run([['conscious', false], W, ['conscious', true], W]) };
     });
-    assert.deepEqual(immediate, { walks: 'green,true,true', before: 'red,,false', after: 'red,false,false', apnoea: 'red,,', bleeding: 'red,,', rechecked: 'green,true,true' });
+    assert.deepEqual(immediate, { walks: 'green,true,true', before: 'red,,false', after: 'red,false,false', apnoea: 'red,,', bleeding: 'red,,', trapped: 'red,,', rechecked: 'green,true,true' });
 
     assert.deepEqual(errors, []);
     console.log('Walking / green test passed.');
