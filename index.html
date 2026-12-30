@@ -1076,7 +1076,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99125</div>
+      <div class="demo-kicker">Demo V2.99126</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1174,7 +1174,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99125</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99126</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1184,7 +1184,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99125</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99126</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -4059,7 +4059,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.125';
+const APP_VERSION = '2.99.126';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -9703,6 +9703,7 @@ function renderCommandStatusStrip(role, pts, alerts){
       ${more}
     </div>
     ${commandTriageStripHtml(pts)}
+    ${role==='pc'?vitalsReadIssueHtml():''}
     ${reviewLines?`<div class="cmd-strip-reviews">${reviewLines}</div>`:''}
     <div class="cmd-strip-alerts${commandStripExpanded?' expanded':''}">${shown.map(g=>commandAlertLineHtml(g)).join('')}</div>
   </div>`;
@@ -12880,6 +12881,12 @@ function pushAlert(list, alert){
 // Patient-level alerts only, from the patient fields alone, so the CC all-incidents view can run
 // the same checks on another incident's server rows (ccOverviewAlertGroups).
 function outOfFieldCare(p){ return p.patientStatus==='deceased' || LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus); }
+// "בטיפול" covers what was measured before it, and the readings on screen when it was pressed here: a
+// measuring phone whose clock runs ahead must not leave the alert standing after the tap.
+function alertAckCovers(p, at){
+  const ack=Date.parse(p.alertAcknowledgedAt||'');
+  return Number.isFinite(ack) && (ack>=at || (p.alertAckReadingAt||0)>=at);
+}
 function patientAlertObjects(pts){
   const alerts=[];
   pts.forEach(p=>{
@@ -12891,10 +12898,10 @@ function patientAlertObjects(pts){
       pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:reason});
     }else if(p.vitalsReadings && !outOfFieldCare(p)){
       // The phone that took the vitals raises the alert above only for itself. The חמ״ל רפואי (owner
-      // 2026-12-29) runs its own checks on the readings it pulled (setVitalsReadings). "בטיפול" covers
+      // 2026-12-29) and the PC (owner 2026-12-30) run their own checks on the readings they pulled (setVitalsReadings). "בטיפול" covers
       // only what was measured before it: a later worse reading is listed again.
       const d=C5Rules.deteriorationFromReadings(p.vitalsReadings, p);
-      if(d && !(Date.parse(p.alertAcknowledgedAt||'')>=d.at)) pushAlert(alerts,{...base,createdAt:new Date(d.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:[...d.flags,...(d.suggestsRed?['המדדים מתאימים לאדום']:[]),`נמדד ${timeAgoLabel(d.at)}`].join(' · ')});
+      if(d && !alertAckCovers(p, d.at)) pushAlert(alerts,{...base,createdAt:new Date(d.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:[...d.flags,...(d.suggestsRed?['המדדים מתאימים לאדום']:[]),`נמדד ${timeAgoLabel(d.at)}`].join(' · ')});
     }
     // Until a vehicle takes the patient (owner, 2026-11-18): at the extraction site and at the
     // evacuation point the red patient is still the platoon's to evacuate; after it, no alert.
@@ -16790,6 +16797,7 @@ function acknowledgeAlert(id){
   const p=patients.find(x=>x.id===id); if(!p) return;
   p.alertAcknowledgedAt=new Date().toISOString();
   p.alertAcknowledgedBy=getDeviceId();
+  p.alertAckReadingAt=Math.max(0, ...(p.vitalsReadings||[]).map(r=>r.at));
   p.alertAcknowledgedByName=null; // this device: shown as "את/ה"
   p.alertAckFromServer=false;
   p.lastTouchedBy=getDeviceId();
@@ -21753,15 +21761,17 @@ function vitalsValuesTime(p){
   if(!p.sourcedFromRemote) local.push(Date.parse(p.createdAt||'')||0);
   return local.length ? Math.max(...local) : 0;
 }
-// Inside an incident the חמ״ל רפואי's clinical alerts depend on this read, so a missing one is said.
+// Inside an incident the clinical alerts of the חמ״ל רפואי and the PC depend on this read, so a missing
+// one is said.
+const SYNCED_VITALS_ALERT_ROLES=['chamal','pc'];
 let vitalsReadIssue=null;
 function setVitalsReadIssue(issue){
-  if(currentUser?.role!=='chamal' || vitalsReadIssue===issue) return;
+  if(!SYNCED_VITALS_ALERT_ROLES.includes(currentUser?.role) || vitalsReadIssue===issue) return;
   vitalsReadIssue=issue; refreshActiveScreenData();
 }
 function vitalsReadIssueHtml(){
-  if(!vitalsReadIssue || currentUser?.role!=='chamal') return '';
-  return `<div class="role-row-sub" data-chamal-vitals-issue style="padding:6px 2px;color:var(--orange);font-weight:800">⚠ ${vitalsReadIssue==='partial'?'יותר מדי מדידות: הישנות לא התקבלו':'המדדים לא התקבלו בעדכון האחרון'} · ייתכן שחסרות התראות קליניות</div>`;
+  if(!vitalsReadIssue || !SYNCED_VITALS_ALERT_ROLES.includes(currentUser?.role)) return '';
+  return `<div class="role-row-sub" data-vitals-read-issue style="padding:6px 2px;color:var(--orange);font-weight:800">⚠ ${vitalsReadIssue==='partial'?'יותר מדי מדידות: הישנות לא התקבלו':'המדדים לא התקבלו בעדכון האחרון'} · ייתכן שחסרות התראות קליניות</div>`;
 }
 async function pullRemoteVitals(incidentId){
   if(!currentUser) return;
@@ -21785,9 +21795,9 @@ function vitalsReadingsByPatient(rows){
     });
   return out;
 }
-// Only the חמ״ל רפואי keeps them, for its clinical alert (patientAlertObjects).
+// Only the חמ״ל רפואי and the PC keep them, for their clinical alert (patientAlertObjects).
 function setVitalsReadings(rows){
-  if(currentUser?.role!=='chamal') return;
+  if(!SYNCED_VITALS_ALERT_ROLES.includes(currentUser?.role)) return;
   const by=vitalsReadingsByPatient(rows);
   let changed=false;
   patients.forEach(p=>{

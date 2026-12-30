@@ -710,7 +710,7 @@ async function checkAllIncidents(browser, viewport) {
     const slow = refreshOpenIncidents(); await settle(); out.midRefresh = types(); release(); await slow; pullChamalOverviewData = realPull;
     // Vitals that cannot be read are named.
     failing.add('VITALS_RECORDED'); await refreshOpenIncidents(); out.vitalsFail = snap().issues; failing.clear();
-    // The same rule inside an incident, for the chamal only.
+    // The same rule inside an incident, for the chamal and the PC.
     const keepPts = patients;
     patients = [{ ...remotePatientRecord(row('in1', 'inc-a', 'P009-AA', 'yellow', 'stabilizing')), siteId: 'SITE_A' }];
     setVitalsReadings([reading('in1', 12, {}), reading('in1', 3, { avpu: 'P' })]);
@@ -720,6 +720,18 @@ async function checkAllIncidents(browser, viewport) {
     out.tqFor = { living: tqFor('yellow', 'stabilizing'), moving: tqFor('yellow', 'evacuating'), handed: tqFor('yellow', 'handed_over'), dead: tqFor('black', 'deceased') };
     const seen = (role) => buildAlertObjects(patients).filter((a) => a.audience.includes(role)).map((a) => a.type);
     out.inside = { chamal: seen('chamal'), pc: seen('pc'), cc: seen('cc') };
+    // The PC (owner 2026-12-30): the real panel, "בטיפול", a fast clock on the measuring phone, unread vitals.
+    const keepUser = currentUser, fresh = () => { patients = [{ ...remotePatientRecord(row('in1', 'inc-a', 'P009-AA', 'yellow', 'stabilizing')), siteId: 'SITE_A' }]; };
+    const asRole = (role) => { currentUser = { ...keepUser, role }; fresh(); setVitalsReadings([reading('in1', 12, {}), reading('in1', -5, { avpu: 'P' })]); return !!patients[0].vitalsReadings; };
+    out.keeps = { medic: asRole('medic'), cc: asRole('cc'), pc: asRole('pc') };
+    const strip = () => renderCommandStatusStrip('pc', patients, buildAlertObjects(patients).filter((a) => a.audience.includes('pc')));
+    const has = () => seen('pc').includes('CRITICAL_CLINICAL_ACTION');
+    out.pcPanel = { before: has(), html: strip(), button: strip().includes("acknowledgeAlert('in1')") };
+    acknowledgeAlert('in1'); out.pcPanel.acked = has();
+    setVitalsReadings([reading('in1', 12, {}), reading('in1', -5, { avpu: 'P' }), reading('in1', -6, { avpu: 'U' })]); out.pcPanel.worse = has();
+    failing.add('VITALS_RECORDED'); await pullRemoteVitals('inc-a'); out.pcPanel.issue = strip().includes('data-vitals-read-issue'); failing.clear();
+    await pullRemoteVitals('inc-a'); out.pcPanel.issueGone = !strip().includes('data-vitals-read-issue');
+    currentUser = keepUser; fresh();
     failing.add('VITALS_RECORDED'); await pullRemoteVitals('inc-a'); out.insideIssue = vitalsReadIssueHtml(); failing.clear();
     await pullRemoteVitals('inc-a'); out.insideIssueGone = vitalsReadIssueHtml();
     patients = keepPts;
@@ -789,11 +801,15 @@ async function checkAllIncidents(browser, viewport) {
   assert(!r.acked.a1 && r.acked.b1, `${tag}: an acknowledged clinical alert is not listed: ${j(r.acked)}`);
   assert(r.worseAfterAck.a1?.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: a worse reading after "בטיפול" is listed again: ${j(r.worseAfterAck)}`);
   assert(r.midRefresh.a1?.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: a render during a refresh keeps the alert: ${j(r.midRefresh)}`);
+  assert(r.keeps.pc && !r.keeps.medic && !r.keeps.cc, `${tag}: only the PC (and chamal) keep synced readings: ${j(r.keeps)}`);
+  assert(r.pcPanel.before && r.pcPanel.button && r.pcPanel.html.includes('הידרדרות'), `${tag}: the PC strip shows the synced clinical alert with "בטיפול": ${r.pcPanel.html}`);
+  assert(r.pcPanel.acked === false && r.pcPanel.worse, `${tag}: "בטיפול" closes it even with a fast clock, a later worse reading reopens it: ${j({ ...r.pcPanel, html: '' })}`);
+  assert(r.pcPanel.issue && r.pcPanel.issueGone, `${tag}: the PC strip says when vitals were not read`);
   assert(r.insideIssue.includes('לא התקבלו') && r.insideIssueGone === '', `${tag}: inside an incident unread vitals are said: ${r.insideIssue}`);
   assert(!r.ackBtn.chamal && r.ackBtn.others, `${tag}: no "בטיפול" for the chamal on an awareness alert, other roles keep it: ${j(r.ackBtn)}`);
   assert(r.tqFor.living && r.tqFor.moving && r.tqFor.handed === false && r.tqFor.dead === false, `${tag}: critical tourniquet only while in field care: ${j(r.tqFor)}`);
   assert(r.vitalsFail.includes('מדדים'), `${tag}: unread vitals are named: ${r.vitalsFail}`);
-  assert(r.inside.chamal.includes('CRITICAL_CLINICAL_ACTION') && !r.inside.pc.includes('CRITICAL_CLINICAL_ACTION') && !r.inside.cc.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: inside an incident, other roles unchanged: ${j(r.inside)}`);
+  assert(r.inside.chamal.includes('CRITICAL_CLINICAL_ACTION') && r.inside.pc.includes('CRITICAL_CLINICAL_ACTION') && !r.inside.cc.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: inside an incident the chamal and the PC get it, the CC does not: ${j(r.inside)}`);
   assert(r.stayed === 'inc-b', `${tag}: with no server answer "כל האירועים" stays in the incident (got ${r.stayed})`);
   assert(r.opened.id === 'inc-b' && r.opened.chip && r.opened.cards === 1, `${tag}: a card opens its incident, with a way back: ${j(r.opened)}`);
   assert(r.back.active === null && r.back.cards === 3, `${tag}: "כל האירועים" comes back: ${j(r.back)}`);
