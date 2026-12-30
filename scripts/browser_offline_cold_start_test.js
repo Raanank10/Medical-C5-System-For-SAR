@@ -296,6 +296,11 @@ async function main() {
       await page.evaluate(() => { patients.push({ id: 'P-OFFLINE-1', visualId: 'P-OFFLINE-1', triage: 'red', siteId: 'SITE_A', events: [], vitals: { ...VITALS_BASELINE } }); saveDemoState(); });
       await page.waitForTimeout(300);
       await waitForWorker(page);
+      // The receiving crew's page sits in the same folder: opening it must not replace the cached app.
+      const crew = await context.newPage();
+      await crew.goto(base.replace('index.html', 'handover.html'), { waitUntil: 'load' });
+      assert((await crew.title()) === 'מסירת פצוע', 'handover.html opens as itself');
+      await crew.close();
       await setNetwork(context, false);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await unlock(page);
