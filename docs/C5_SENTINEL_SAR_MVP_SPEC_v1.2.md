@@ -472,8 +472,9 @@ IF RR < 10                 → RED   (was "< 8" here; the code has used 10. The 
 IF BP = None               → RED
 IF radial pulse is weak    → RED   (owner 2026-12-30; also a carotid pulse only)
 IF AVPU = Unresponsive     → RED
-IF AVPU = Pain             → YELLOW
-ELSE                       → GREEN
+IF AVPU = V / Pain         → RED   (as built: any AVPU other than A)
+IF walking                 → GREEN (only then; owner 2026-12-30. A red finding above wins)
+ELSE                       → YELLOW
 ```
 
 Black is only for a casualty who does not breathe after the airway was opened (owner 2026-11-28/29, WP-48). A breathing casualty with no palpable pulse is RED (profound shock or a missed pulse), never BLACK. The app never suggests BLACK from a counted rate of 0 unless the airway opening is recorded.

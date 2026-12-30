@@ -565,6 +565,13 @@
     return patient && isPediatricPatient(patient) ? (rr < 15 || rr > 45) : (rr < 10 || rr > 30);
   }
 
+  // Green is for casualties who walk (MSTART, owner 2026-12-30): with normal vitals, one who does not walk,
+  // or nobody said, is yellow. Known from the sweep (mstart) or the new-patient forms.
+  function casualtyWalks(patient) {
+    const p = patient || {};
+    return p.mstart?.walking === "yes" || p.rapidWalking === true || p.immediate?.walking === true;
+  }
+
   function computeMstartTriage(vitals, patient) {
     if (!vitals) return null;
     if (vitals.rr === 0) return apneaAfterAirway(vitals) ? "black" : "red";
@@ -576,7 +583,7 @@
     const normalRR = vitals.rr > 0 && !rrOutOfMstartBand(vitals.rr, patient); // adults 10-30, children 15-45
     const hasPerfusion = vitals.bp_estimate === "radial" || vitals.bp_estimate === "radial_strong";
     if (highRR || poorPulse || badAVPU || badSpo2) return "red";
-    if (vitals.avpu === "A" && hasPerfusion && normalRR) return "green";
+    if (vitals.avpu === "A" && hasPerfusion && normalRR && casualtyWalks(patient)) return "green";
     return "yellow";
   }
 
@@ -596,7 +603,8 @@
 
     if (reasons.length) return { triage: "red", reason: reasons.join(" · "), reasons };
     if (v.avpu === "A" && (v.bp_estimate === "radial" || v.bp_estimate === "radial_strong") && v.rr > 0 && !rrOutOfMstartBand(v.rr, patient)) {
-      return { triage: "green", reason: "מדדים תקינים · AVPU A", reasons: [] };
+      return casualtyWalks(patient) ? { triage: "green", reason: "הולך · מדדים תקינים · AVPU A", reasons: [] }
+        : { triage: "yellow", reason: "מדדים תקינים — ירוק רק למי שהולך", reasons: [] };
     }
     return { triage: "yellow", reason: "מידע חלקי — לא מסווג אוטומטית כירוק", reasons: [] };
   }
@@ -604,13 +612,14 @@
   function suggestedSweepColor(m = {}) {
     if (m.overrideReason && m.color) return m.color;
     if (m.lifeThreateningHemorrhage) return "red";
-    if (m.walking === "yes") return "green";
     if (m.breathing === "no") return m.airwayOpened === true && m.breathingAfterAirway === "no" ? "black" : "red";
     // Breathing means there is cardiac output: a pulse that cannot be felt is a palpation failure or
     // profound shock, the most urgent red, never black (owner 2026-11-28).
     if (m.perfusion === "absent") return "red";
     if (["carotid_only", "radial_weak"].includes(m.perfusion)) return "red";
     if (["V", "P", "U"].includes(m.avpu)) return "red";
+    // After the findings: a red finding beats "walking" (owner 2026-12-30).
+    if (m.walking === "yes") return "green";
     if (["trapped", "immobile"].includes(m.trapped)) return "yellow";
     if (m.breathing === "yes" && m.perfusion === "radial_strong" && m.avpu === "A") return "yellow";
     return "yellow";
@@ -1128,6 +1137,7 @@
     canChangePatientStatus,
     canWritePreEvacuationReport,
     computeMstartTriage,
+    casualtyWalks,
     detectDeterioration,
     rrRiseFloor,
     rrOutOfMstartBand,
