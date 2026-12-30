@@ -40,7 +40,7 @@ for (const rel of files) {
   assert(html.includes("type:'MEDIC_ASSIGNED_TO_INCIDENT'"), `${rel}: assignment must be logged as a local event`);
   assert(html.includes('applyEnrouteAssignmentPrefill();\n    renderEnrouteIncidentContext();'), `${rel}: goTo('enroute') must prefill and render the incident context`);
   assert(html.includes("type:'SITE_PREFILL_CORRECTED'"), `${rel}: medic corrections to prefilled values must be logged`);
-  assert(html.includes('medicIncidentAssignments,demoSyncMode,lastSyncAt}));'), `${rel}: assignments must persist in the demo snapshot`);
+  assert(html.includes('medicIncidentAssignments,demoSyncMode,lastSyncAt,lastServerContactAt};'), `${rel}: assignments must persist in the demo snapshot`);
 
   // Signed-in safety: the live medic is only a member of incident A, so a local assignment must
   // never move a signed-in device's sync target, and the new events must stay local-only.

@@ -217,12 +217,14 @@ async function checkPanel(browser, viewport) {
     _remoteDevicePresence = [
       { device_id: 'PHONE-LIVE-1', incident_id: inc, last_heartbeat_at: new Date(Date.now() - 60000).toISOString(), sync_status: 'ok' },
       { device_id: 'PHONE-QUIET-2', incident_id: inc, last_heartbeat_at: new Date(Date.now() - 25 * 60000).toISOString(), sync_status: 'ok' },
+      { device_id: 'PHONE-OTHER-3', incident_id: 'another-incident', last_heartbeat_at: new Date(Date.now() - 40 * 60000).toISOString(), sync_status: 'ok' },
     ];
     return true;
   });
   assert(signed, `${tag}: could not set the signed-in device state`);
   const live = await sameDevices('signed in');
   assert(live.panel.includes('PHONE-LIVE-1') && live.panel.includes('PHONE-QUIET-2'), `${tag}: server presence rows missing: ${live.panel}`);
+  assert(!live.panel.includes('PHONE-OTHER-3'), `${tag}: a device of an incident opened earlier is not listed here: ${live.panel}`);
   assert(live.silent[0] === 'PHONE-QUIET-2', `${tag}: the silent device must be listed first and marked: ${live.silent}`);
   await page.evaluate(() => { currentUser = null; activeIncident = null; _remoteDevicePresence = []; });
 
@@ -716,6 +718,12 @@ async function checkAllIncidents(browser, viewport) {
     setVitalsReadings([reading('in1', 12, {}), reading('in1', 3, { avpu: 'P' })]);
     const line = (role) => commandAlertLineHtml(commandAlertGroups(buildAlertObjects(patients).filter((a) => a.audience.includes('chamal')))[0], role);
     out.ackBtn = { chamal: line('chamal').includes('acknowledgeAlert'), others: line(null).includes('acknowledgeAlert') };
+    // The clinical line on screen: what changed and when, whole, also when the casualty has another alert.
+    const box = document.createElement('div'); box.style.width = '340px'; document.querySelector('.screen.active').appendChild(box);
+    const clin = (extra) => { const g = commandAlertGroups([...buildAlertObjects(patients).filter((a) => a.type === 'CRITICAL_CLINICAL_ACTION'), ...extra])[0];
+      box.innerHTML = commandAlertLineHtml(g); const el = box.querySelector('.cmd-strip-alert-sub'); return { text: el.textContent, shown: el.clientWidth > 0, cut: el.scrollWidth > el.clientWidth + 1 }; };
+    out.clinLine = { one: clin([]), two: clin([{ type: 'TRAPPED_NO_MEDIC_CONTACT', severity: 'critical', patientId: 'in1', title: 'P009-AA — לכוד ללא קשר חובש', detail: '' }]) };
+    box.remove();
     const tqFor = (triage, patientStatus) => patientAlertObjects([{ ...patients[0], triage, patientStatus, tourniquets: [{ id: 'T', appliedAt: Date.now() - 130 * 60000, status: 'active' }], tourniquet: { id: 'T', appliedAt: Date.now() - 130 * 60000, status: 'active' } }]).find((a) => a.type === 'TOURNIQUET_CRITICAL')?.audience.includes('chamal');
     out.tqFor = { living: tqFor('yellow', 'stabilizing'), moving: tqFor('yellow', 'evacuating'), handed: tqFor('yellow', 'handed_over'), dead: tqFor('black', 'deceased') };
     const seen = (role) => buildAlertObjects(patients).filter((a) => a.audience.includes(role)).map((a) => a.type);
@@ -828,6 +836,8 @@ const vitalsEvent = (v) => saveLocalEvent({ type: 'VITALS_RECORDED', patient_id:
   assert(r.pcPanel.issue && r.pcPanel.issueGone, `${tag}: the PC strip says when vitals were not read`);
   assert(r.insideIssue.includes('לא התקבלו') && r.insideIssueGone === '', `${tag}: inside an incident unread vitals are said: ${r.insideIssue}`);
   assert(!r.ackBtn.chamal && r.ackBtn.others, `${tag}: no "בטיפול" for the chamal on an awareness alert, other roles keep it: ${j(r.ackBtn)}`);
+  for (const l of [r.clinLine.one, r.clinLine.two]) assert(l.shown && !l.cut && l.text.includes('AVPU') && l.text.includes('נמדד'), `${tag}: the clinical line shows the change and its time in full: ${j(r.clinLine)}`);
+  assert(r.clinLine.two.text.includes('לכוד'), `${tag}: ... beside the casualty's other alert: ${j(r.clinLine.two)}`);
   assert(r.tqFor.living && r.tqFor.moving && r.tqFor.handed === false && r.tqFor.dead === false, `${tag}: critical tourniquet only while in field care: ${j(r.tqFor)}`);
   assert(r.vitalsFail.includes('מדדים'), `${tag}: unread vitals are named: ${r.vitalsFail}`);
   assert(r.inside.chamal.includes('CRITICAL_CLINICAL_ACTION') && r.inside.pc.includes('CRITICAL_CLINICAL_ACTION') && !r.inside.cc.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: inside an incident the chamal and the PC get it, the CC does not: ${j(r.inside)}`);
