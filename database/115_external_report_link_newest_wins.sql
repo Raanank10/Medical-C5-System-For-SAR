@@ -1,6 +1,6 @@
 -- 115: an old link or unlink of an external report that arrives late no longer undoes a newer one
--- (WP-37, docs/GAP_CLOSURE_PLAN.md; the "known limit" in 069). NOT APPLIED LIVE: waits for the
--- owner's approval.
+-- (WP-37, docs/GAP_CLOSURE_PLAN.md; the "known limit" in 069). Approved by the owner,
+-- applied live 2026-12-27.
 --
 -- Why. external_patient_links keeps no trace of an unlink, so a link recorded offline before the
 -- unlink but pushed after it came back. The opposite happened too: an unlink recorded offline before a
