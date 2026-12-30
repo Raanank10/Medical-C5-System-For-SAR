@@ -39,7 +39,7 @@ const count = (page, pulse) => page.evaluate(async ([id, beats]) => {
 const look = (page) => page.evaluate((id) => {
   const x = patients.find((q) => q.id === id);
   goTo('dashboard'); renderDashboard();
-  const row = [...document.querySelectorAll('#patient-list .patient-card')].find((c) => c.getAttribute('onclick')?.includes(id));
+  const row = document.querySelector(`#patient-list [data-patient-row="${id}"]`);
   const list = row ? row.innerText : '';
   openPatient(id);
   const card = document.querySelector('#detail-vitals [data-pulse-climb]');
@@ -70,7 +70,7 @@ const look = (page) => page.evaluate((id) => {
     await setup(page, [[20, 104], [10, 112]]);
     let s = await look(page);
     assert.equal(s.card, null);
-    assert.match(s.list, /Stable/);
+    assert.doesNotMatch(s.list, /↑ דופק/);
     const types = await count(page, 120);
     assert(await page.getByText('דופק בעלייה הדרגתית: ספור שוב ובדוק דימום').last().isVisible(), 'said when saved from the list');
     assert.deepEqual(types, ['VITALS_RECORDED'], 'nothing new is sent to the server');
@@ -78,7 +78,6 @@ const look = (page) => page.evaluate((id) => {
     assert.match(s.card, /דופק בעלייה הדרגתית: ספור שוב ובדוק דימום.*104 → 120.*20 דק/);
     assert.equal(s.fits, true);
     assert.match(s.list, /↑ דופק/);
-    assert.equal(/Stable/.test(s.list), false, 'the list never calls a climbing pulse stable');
     assert.deepEqual([s.alert, s.triage, s.flags, s.rec, s.raised], [false, 'green', [], null, 1], 'no alert, no flag, no triage change');
 
     // Another check in the same climb: the prompt stays, but is not raised again.
@@ -93,7 +92,7 @@ const look = (page) => page.evaluate((id) => {
     assert.deepEqual([s.card, s.checked], [null, 1]);
     assert.match(s.list, /↑ דופק/);
     assert.match(s.list, /104→124 · נבדק/);
-    assert.equal(/Stable/.test(s.list), false, 'checked is not stable');
+    assert.match(s.list, /נבדק/, 'the list says it was checked');
     await count(page, 132);
     assert.equal((await look(page)).card, null);
     await count(page, 136);
@@ -121,7 +120,7 @@ const look = (page) => page.evaluate((id) => {
     const offer = () => page.evaluate((id) => {
       const x = patients.find((q) => q.id === id);
       goTo('dashboard'); renderDashboard();
-      const badge = /שקול קדימות/.test([...document.querySelectorAll('#patient-list .patient-card')].find((c) => c.getAttribute('onclick')?.includes(id)).innerText);
+      const badge = /שקול קדימות/.test(document.querySelector(`#patient-list [data-patient-row="${id}"]`).innerText);
       openPatient(id);
       return { stored: x.priorityRecommendation?.direction || null, badge, card: document.querySelector('[data-priority-card]')?.dataset.priorityCard || null, held: !!document.querySelector('[data-held-improvement]'), triage: x.triage, log: x.events.find((e) => e.type === 'IMPROVEMENT_PRIORITY_RECOMMENDED')?.detail || '' };
     }, ID);

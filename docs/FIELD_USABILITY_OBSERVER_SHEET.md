@@ -1,6 +1,6 @@
 # Field Usability Observer Sheet
 
-A companion to `docs/FIELD_USABILITY_TEST_PLAN.md` — one fillable recording template per session, built directly from that plan's own "What to record" lines (nothing invented here). Use this alongside the app's own in-app capture: the "📝 הערת צופה לניסוי" button on the medic dashboard (`observerNotes()`) and the AAR screen's "ייצוא סיכום" export (`exportExperimentLog()`, produces `rescue_incident_export.json` with embedded `observer_notes.csv` etc.). This sheet is the paper/parallel backup — useful when the observer's own hands are also gloved, or when a second observer is watching a screen they're not logged into.
+A companion to `docs/FIELD_USABILITY_TEST_PLAN.md` — one fillable recording template per session, built directly from that plan's own "What to record" lines (nothing invented here). Use this alongside the app's own in-app capture: the "הערת צופה לניסוי" button (medic's list, under "עוד") on the medic dashboard (`observerNotes()`) and the AAR screen's "ייצוא סיכום" export (`exportExperimentLog()`, produces `rescue_incident_export.json` with embedded `observer_notes.csv` etc.). This sheet is the paper/parallel backup — useful when the observer's own hands are also gloved, or when a second observer is watching a screen they're not logged into.
 
 **Synthetic data only, every session** (`docs/OPERATIONS_SAFETY.md`) — no real names, no real locations, no real casualties.
 
@@ -114,7 +114,7 @@ Not a fixed script — log injects and emergent issues as they happen.
 
 ## After the Session
 
-1. Any note logged via the in-app "📝 הערת צופה לניסוי" button is already timestamped and tied to `device_id`/`phase` — no transcription needed for those.
+1. Any note logged via the in-app "הערת צופה לניסוי" button (medic's list, under "עוד") is already timestamped and tied to `device_id`/`phase` — no transcription needed for those.
 2. Transcribe this paper sheet's findings into the in-app observer note panel (or directly into the relevant doc below) before the paper copy is set aside.
 3. Route findings per `docs/FIELD_USABILITY_TEST_PLAN.md`'s "What Findings Feed Into":
    - Triage/vitals/tourniquet/dosing UX → `docs/TACTICAL_UI_GUIDELINES.md`

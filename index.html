@@ -67,6 +67,55 @@ body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:1
 .stat-card.grey .stat-num{color:var(--muted);}
 .stat-label{font-size:9px;color:var(--muted);margin-top:3px;}
 
+/* ── MEDIC PATIENT LIST (compact rows) ── */
+.mfilter-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;padding:8px 12px;}
+.mfilter{min-height:52px;padding:2px 0;border-radius:10px;border:2px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;text-align:center;cursor:pointer;}
+.mfilter b{display:block;font-size:18px;line-height:1.1;}
+.mfilter span{display:block;font-size:13px;font-weight:600;}
+.mfilter.red{border-color:var(--triage-red);}.mfilter.yellow{border-color:var(--triage-yellow);}.mfilter.green{border-color:var(--triage-green);}
+.mfilter.black{border-color:var(--triage-black-border);}.mfilter.pending{border:2px dashed #c9c9d8;}
+.mfilter[aria-pressed="true"]{background:var(--text);color:#0a0a0f;}
+.mtotals{padding:0 14px 6px;font-size:13px;color:var(--muted);}
+.malerts-bar{display:block;width:calc(100% - 24px);margin:0 12px 6px;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-family:inherit;font-size:14px;font-weight:700;text-align:start;cursor:pointer;}
+.malerts-bar.critical{background:#fff;color:#a3140b;border-color:#fff;}
+.mfilter-note{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 12px 6px;padding:4px 4px 4px 4px;padding-inline-start:12px;border-radius:10px;border:2px solid var(--orange);font-size:14px;font-weight:700;}
+.mfilter-note button{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-family:inherit;font-size:14px;font-weight:800;cursor:pointer;}
+.mlist-label{padding:4px 14px 2px;font-size:14px;font-weight:600;color:var(--muted);}
+#patient-list .mrow{margin:0 12px 8px;padding:0;border-radius:10px;background:var(--surface);box-shadow:none;cursor:default;display:grid;grid-template-columns:minmax(0,1fr) 76px;gap:0;align-items:stretch;}
+#patient-list .mrow::before{display:none;}
+#patient-list .mrow.pending{border:2px dashed #c9c9d8;}
+.mrow-main,.mrow-timer{border:0;background:none;color:inherit;font-family:inherit;cursor:pointer;min-width:0;}
+.mrow-main{padding:7px 8px;text-align:start;display:flex;flex-direction:column;gap:3px;font-size:14px;line-height:1.35;overflow-wrap:anywhere;}
+.mrow-main>span{display:block;}
+.mrow-main .mrow-top{display:flex;flex-wrap:wrap;align-items:center;column-gap:7px;}
+.mrow-id{font-size:17px;font-weight:700;white-space:nowrap;}
+.mrow-pill{border-radius:6px;padding:1px 8px;font-weight:700;border:2px solid transparent;white-space:nowrap;}
+.mrow-pill.red{background:#d42a1f;color:#fff;}.mrow-pill.yellow{background:var(--triage-yellow);color:#1a1500;}.mrow-pill.green{background:var(--triage-green);color:#04210c;}
+.mrow-pill.black{background:var(--triage-black-bg);color:#fff;border-color:var(--triage-black-border);}.mrow-pill.pending{border:2px dashed #c9c9d8;}
+.mrow-main .mrow-trap{color:#ffb340;font-weight:700;}
+.mrow-main .mrow-strip{border-radius:6px;padding:2px 8px;font-weight:700;border:2px solid var(--triage-red);color:var(--text);}
+.mrow-main .mrow-strip.warn{background:var(--orange);border-color:var(--orange);color:#1a0a00;}
+.mrow-main .mrow-strip.critical{background:#fff;border-color:#fff;color:#a3140b;}
+.mrow-main .mrow-vitals{display:flex;flex-wrap:wrap;column-gap:6px;}
+.mrow-vitals>span{white-space:nowrap;border-radius:4px;}
+.mrow-vitals>.bad{background:#ffb340;color:#201300;padding:0 3px;}
+.mrow-next{font-weight:700;color:#b9c5ff;}
+.mrow-muted{color:var(--muted);}
+.mrow-old{font-size:12px;}
+.mrow-mine{white-space:nowrap;font-size:13px;}
+.mrow-timer{border-inline-start:1px solid var(--border);background:var(--surface2);padding:4px 2px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:13px;font-weight:600;line-height:1.2;}
+.mrow-timer b{font-size:28px;line-height:1.05;}
+.mrow-timer b.word{font-size:16px;line-height:1.2;}
+.mrow-timer.warn{color:var(--triage-yellow);}
+.mrow-timer.late{background:#fff;color:#a3140b;}
+.mrow-timer.unmeasured{border-inline-start:2px dashed #77778c;}
+.mrow button:focus-visible,.mfilter:focus-visible,.malerts-bar:focus-visible{outline:3px solid #8fa4ff;outline-offset:-3px;}
+.mbar{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px;z-index:90;}
+.mbar button{margin:0;min-height:60px;}
+.mmore-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;}
+.mmore-label{font-size:13px;font-weight:700;color:var(--muted);margin:10px 0 6px;}
+#medic-more-modal .chip-row{flex-wrap:wrap;overflow:visible;}
+
 /* ── PATIENT LIST ── */
 .section-label{padding:6px 16px 4px;font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;}
 .patient-card{margin:5px 16px;background:var(--surface);border:2px solid var(--border);border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer;position:relative;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(255,255,255,.02);}
@@ -1075,7 +1124,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99125</div>
+      <div class="demo-kicker">Demo V2.99126</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1173,7 +1222,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99125</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99126</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1183,7 +1232,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99125</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99126</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -1300,8 +1349,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle">RESCUE // ACTIVE</div>
       <div class="header-title" id="site-name-header">אין מוקד פעיל</div>
+      <div class="sync-pill" id="sync-pill-dashboard" style="align-self:flex-start">SYNC</div>
     </div>
     <div class="header-right">
       <button class="briefing-trigger" onclick="openRoleBriefing('medic')" aria-haspopup="dialog">
@@ -1311,42 +1360,25 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     </div>
   </div>
 
-  <div class="demo-strip">
-    <div>
-      <div class="demo-strip-title">תרחיש הדגמה מבצעי</div>
-      <div class="demo-strip-sub" id="demo-status-line">תרחיש חוג"ד פעיל</div>
+  <!-- Colour counts of the casualties on the list; each is also a filter (renderMedicFilterChips). -->
+  <div class="mfilter-grid" id="medic-filter-chips"></div>
+  <!-- Whole incident, evacuated and reported before arrival included; shown when it differs from the list. -->
+  <div class="mtotals" id="medic-totals" style="display:none">סה״כ באירוע, כולל מי שיצא או פונה:
+    אדום <bdi id="count-red">0</bdi> · צהוב <bdi id="count-yellow">0</bdi> · ירוק <bdi id="count-green">0</bdi> · שחור <bdi id="count-black">0</bdi> · ממתין <bdi id="count-pending">0</bdi></div>
+
+  <!-- The most urgent alert is always open; the rest are behind the bar. -->
+  <div id="alerts-top"></div>
+  <button type="button" class="malerts-bar" id="medic-alerts-bar" aria-expanded="false" aria-controls="medic-alerts-panel" onclick="toggleMedicAlerts()"></button>
+  <div id="medic-alerts-panel" style="display:none">
+    <div class="alert-slicer" id="alert-slicer">
+      <button class="alert-slice active" onclick="setAlertFilter('critical',this)">עכשיו לטפל <span id="alert-critical-count">0</span></button>
+      <button class="alert-slice other" onclick="setAlertFilter('routine',this)">להשלים כשאפשר <span id="alert-routine-count">0</span></button>
+      <button class="alert-slice" onclick="setAlertFilter('all',this)">הכל <span id="alert-all-count">0</span></button>
     </div>
-    <div class="sync-pill" id="sync-pill-dashboard">SYNC</div>
-  </div>
-  <div class="experiment-strip">
-    <div class="experiment-title">תמונת מצב פעילה</div>
-    <div class="experiment-meta" id="experiment-line-dashboard">—</div>
-    <button class="demo-mini-btn" onclick="showObserverNote()" style="margin-top:8px">📝 הערת צופה לניסוי</button>
+    <div id="alerts-banner"></div>
+    <div id="medic-nba-banner" style="padding:10px 16px"></div>
   </div>
 
-  <!-- Big action buttons -->
-  <div class="action-bar">
-    <button class="action-btn primary" onclick="startMstartSweep()">
-      <div class="action-icon">🩺</div>
-      <div class="action-label">MSTART — סריקה מהירה</div>
-    </button>
-    <button class="action-btn site-btn" onclick="goTo('site')">
-      <div class="action-icon">🏢</div>
-      <div class="action-label">עדכון מוקד / צפי נפגעים</div>
-    </button>
-  </div>
-  <div id="zone-context-bar" style="padding:0 16px 10px"></div>
-  <div id="medic-nba-banner" style="padding:0 16px 10px"></div>
-
-  <!-- Stats -->
-  <div class="stat-grid">
-    <div class="stat-card red"><div class="stat-num" id="count-red">0</div><div class="stat-label">קשה</div></div>
-    <div class="stat-card yellow"><div class="stat-num" id="count-yellow">0</div><div class="stat-label">בינוני</div></div>
-    <div class="stat-card green"><div class="stat-num" id="count-green">0</div><div class="stat-label">קל</div></div>
-    <div class="stat-card grey"><div class="stat-num" id="count-black">0</div><div class="stat-label">לא בר הצלה</div></div>
-  </div>
-
-  <!-- Medic operational surface intentionally keeps only scan, patients, site/zone, and resupply paths. -->
   <div id="observer-note-panel" class="aar-note" style="display:none">
     <div class="aar-note-title">הערת צופה לניסוי</div>
     <textarea id="observer-note-text" placeholder="מה קרה בשטח? טעות הקשה, עיכוב, תגובת חובש..." style="margin-bottom:10px"></textarea>
@@ -1356,26 +1388,43 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     </div>
   </div>
 
-  <div class="alert-slicer" id="alert-slicer">
-    <button class="alert-slice active" onclick="setAlertFilter('critical',this)">עכשיו לטפל <span id="alert-critical-count">0</span></button>
-    <button class="alert-slice other" onclick="setAlertFilter('routine',this)">להשלים כשאפשר <span id="alert-routine-count">0</span></button>
-    <button class="alert-slice" onclick="setAlertFilter('all',this)">הכל <span id="alert-all-count">0</span></button>
-  </div>
-  <div id="alerts-banner"></div>
-  <div class="section-label">פצועים באתר — מעקב מדדים (שטיפלתי ראשונים)</div>
-  <div class="chip-row" style="padding:0 16px 8px">
-    <button class="chip selected" onclick="setPatientBoardFilter('all',this)">הכל</button>
-    <button class="chip" onclick="setPatientBoardFilter('red',this)">אדום</button>
-    <button class="chip" onclick="setPatientBoardFilter('trapped',this)">לכודים</button>
-    <button class="chip" onclick="setPatientBoardFilter('tourniquet',this)">חסם</button>
-    <button class="chip" onclick="setPatientBoardFilter('airway',this)">נתיב אוויר</button>
-    <button class="chip" onclick="setPatientBoardFilter('no_vitals',this)">אין מדדים מלאים</button>
-    <button class="chip" onclick="setPatientBoardFilter('stale',this)">מדדים ישנים</button>
-    <button class="chip" onclick="setPatientBoardFilter('unknown_identity',this)">לא מזוהה</button>
-    <button class="chip" onclick="setPatientBoardFilter('low_supplies',this)">ציוד נמוך</button>
-    <button class="chip" onclick="setPatientBoardFilter('zone',this)">אזור נוכחי</button>
-  </div>
+  <div id="medic-filter-note"></div>
   <div id="patient-list"></div>
+  <div class="bottom-bar mbar">
+    <button class="btn-primary" onclick="startMstartSweep()">סריקת MSTART</button>
+    <button class="btn-secondary" id="medic-more-btn" aria-haspopup="dialog" onclick="openMedicMore()">עוד</button>
+  </div>
+</div>
+
+<!-- ══════════════════════ MEDIC "MORE" SHEET ══ -->
+<!-- Everything the medic's list screen offers besides the list and the sweep. A tap on any button
+     here runs it and closes the sheet (closeMedicMore). -->
+<div class="modal-overlay hidden" id="medic-more-modal" role="dialog" aria-modal="true" aria-labelledby="medic-more-title" onclick="closeMedicMore(event)">
+  <div class="modal-sheet">
+    <div class="modal-title" id="medic-more-title">עוד</div>
+    <div class="mmore-grid">
+      <button class="demo-mini-btn" onclick="goTo('site')">עדכון מוקד / צפי נפגעים</button>
+      <button class="demo-mini-btn" onclick="openMedicResupplySheet()">חסר לי ציוד</button>
+      <button class="demo-mini-btn" onclick="showObserverNote()">הערת צופה לניסוי</button>
+    </div>
+    <div id="zone-context-bar" style="padding:10px 0"></div>
+    <div class="mmore-label">סינון רשימת הפצועים</div>
+    <div class="chip-row" id="medic-more-filters">
+      <button class="chip" data-board-filter="all" onclick="setPatientBoardFilter('all')">הכל</button>
+      <button class="chip" data-board-filter="trapped" onclick="setPatientBoardFilter('trapped')">לכודים</button>
+      <button class="chip" data-board-filter="tourniquet" onclick="setPatientBoardFilter('tourniquet')">חסם</button>
+      <button class="chip" data-board-filter="airway" onclick="setPatientBoardFilter('airway')">נתיב אוויר</button>
+      <button class="chip" data-board-filter="no_vitals" onclick="setPatientBoardFilter('no_vitals')">אין מדדים מלאים</button>
+      <button class="chip" data-board-filter="stale" onclick="setPatientBoardFilter('stale')">מדדים ישנים</button>
+      <button class="chip" data-board-filter="unknown_identity" onclick="setPatientBoardFilter('unknown_identity')">לא מזוהה</button>
+      <button class="chip" data-board-filter="low_supplies" onclick="setPatientBoardFilter('low_supplies')">ציוד נמוך</button>
+      <button class="chip" data-board-filter="zone" onclick="setPatientBoardFilter('zone')">אזור נוכחי</button>
+    </div>
+    <div class="mmore-label">נתוני הניסוי</div>
+    <div class="demo-strip-sub" id="demo-status-line"></div>
+    <div class="experiment-meta" id="experiment-line-dashboard">—</div>
+    <button class="btn-secondary" style="margin-top:14px;min-height:56px">סגור</button>
+  </div>
 </div>
 
 <!-- ══════════════════════ SITE ══ -->
@@ -3081,6 +3130,26 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     return { at: raised.t, from: whole.from, to: last.pulse, minutes: whole.minutes };
   }
 
+  // What the medic's patient list shows for the vitals clock. "measured" = a real vitals reading
+  // exists (the caller knows; lastVitalsAt alone may be only the clock's start, and a swept
+  // casualty has none at all). An unmeasured casualty never gets a number counted from 1970; late
+  // turns true once the interval has passed since the clock's start or the registration.
+  // state none | not_measured | overdue | warn | ok. minutes: late by (overdue), left (warn / ok),
+  // since registration (not_measured, null when unknown).
+  function vitalsBoardStatus(patient, measured, nowMs = Date.now()) {
+    if (!needsVitals(patient)) return { state: "none", late: false, minutes: null };
+    const last = Number(patient.lastVitalsAt);
+    const hasLast = Number.isFinite(last) && last > 0;
+    const from = hasLast ? last : Date.parse(patient.createdAt || "");
+    const age = Number.isFinite(from) ? Math.max(0, nowMs - from) : NaN;
+    const intervalMs = vitalsIntervalMsFor(patient.triage);
+    if (!measured || !hasLast) {
+      return { state: "not_measured", late: age >= intervalMs, minutes: Number.isFinite(age) ? Math.floor(age / 60000) : null };
+    }
+    if (age >= intervalMs) return { state: "overdue", late: true, minutes: Math.floor((age - intervalMs) / 60000) };
+    return { state: age >= intervalMs - VITALS_WARN_BUFFER_MS ? "warn" : "ok", late: false, minutes: Math.ceil((intervalMs - age) / 60000) };
+  }
+
   function elapsedMinutes(timestamp, nowMs = Date.now()) {
     const parsed = typeof timestamp === "string" ? Date.parse(timestamp) : timestamp;
     return Number.isFinite(parsed) ? Math.max(0, Math.floor((nowMs - parsed) / 60000)) : 0;
@@ -4037,6 +4106,8 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     tourniquetSnoozeOption,
     tourniquetTimer,
     vitalsAgeMs,
+    vitalsBoardStatus,
+    rrOutOfMstartBand,
     vitalsIntervalMsFor,
     vitalsTimer,
     vitalTrend,
@@ -4100,7 +4171,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.125';
+const APP_VERSION = '2.99.126';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
@@ -8019,13 +8090,13 @@ const DecisionSupportEngine=(()=>{
       const deteriorating=(p.deterioration||[]).length>0;
       const evacuationDelayed=['red','yellow'].includes(p.triage) && !['evacuating','evacuated','handed_over','deceased'].includes(p.patientStatus);
       if((p.triage==='red'&&stale) || deteriorating){
-        const ageMin=Math.floor(vitalsAgeMs(p,ctx.nowMs)/60000);
+        const ageText=hasVitalsReading(p)&&Number(p.lastVitalsAt)>0?`לא הוערך ${Math.floor(vitalsAgeMs(p,ctx.nowMs)/60000)} דקות`:'עוד לא נמדדו מדדים';
         recs.push(createRecommendation({
           id:`REC_PATIENT_DETERIORATION_${p.id}`,
           category:'Patient Deterioration',
           priority:p.triage==='red'?'CRITICAL':'HIGH',
           title:`${p.visualId||p.id} דורש הערכה חוזרת`,
-          explanation:`${p.triage==='red'?'פצוע אדום':TRIAGE_LABELS[p.triage]||'פצוע'} ${stale?`לא הוערך ${ageMin} דקות`:''}${deteriorating?` · הידרדרות: ${(p.deterioration||[]).join(' / ')}`:''}`,
+          explanation:`${p.triage==='red'?'פצוע אדום':TRIAGE_LABELS[p.triage]||'פצוע'} ${stale?ageText:''}${deteriorating?` · הידרדרות: ${(p.deterioration||[]).join(' / ')}`:''}`,
           suggestedAction:'מדדים חוזרים עכשיו, בדיקת התערבויות קריטיות והחלטת פינוי',
           responsibleRole:'PC',
           affectedSector:patientSector(p),
@@ -8583,7 +8654,7 @@ function renderDedicatedPcCommandBoard(myPts){
     </div>`;
   }).join('') : `<div class="cmd-matrix-row"><div class="cmd-matrix-sub">אין חסמי עורקים פעילים</div></div>`;
   const cards=sortedPatientsByEvacPriority(myPts).map(p=>renderPcPatientTile(p)).join('') || renderOperationalEmptyState('אין פצועים במיקוד הנוכחי');
-  const rhythm=stale.map(p=>`<div class="cmd-matrix-row"><div><div class="cmd-matrix-title">${p.visualId||p.id}</div><div class="cmd-matrix-sub">לא עודכן ${Math.floor(vitalsAgeMs(p)/60000)} דקות</div></div><button class="demo-mini-btn" onclick="remindMedicVitals('${p.id}')">תזכר לחובש</button></div>`).join('') || `<div class="cmd-matrix-row"><div class="cmd-matrix-sub">אין מדדים ישנים כרגע.</div></div>`;
+  const rhythm=stale.map(p=>`<div class="cmd-matrix-row"><div><div class="cmd-matrix-title">${p.visualId||p.id}</div><div class="cmd-matrix-sub">${hasVitalsReading(p)&&Number(p.lastVitalsAt)>0?`לא עודכן ${Math.floor(vitalsAgeMs(p)/60000)} דקות`:'לא נמדד עדיין'}</div></div><button class="demo-mini-btn" onclick="remindMedicVitals('${p.id}')">תזכר לחובש</button></div>`).join('') || `<div class="cmd-matrix-row"><div class="cmd-matrix-sub">אין מדדים ישנים כרגע.</div></div>`;
   // Split by command-panel tab (V2.99.62). The red/yellow/green/trapped counts moved to the
   // status strip above the tabs.
   return {
@@ -10748,6 +10819,7 @@ function showObserverNote(){
   const input=document.getElementById('observer-note-text');
   if(panel) panel.style.display='block';
   if(input) input.focus();
+  if(panel) panel.scrollIntoView({block:'center'});
 }
 function hideObserverNote(){
   const panel=document.getElementById('observer-note-panel');
@@ -11031,53 +11103,143 @@ function renderDashboard(){
 
   const evacTotal=(siteData.initialEvacuation.green||0)+(siteData.initialEvacuation.yellow||0)+(siteData.initialEvacuation.red||0);
   const evacNote=evacTotal ? `<div class="patient-card green" style="cursor:pointer" onclick="openPreEvacuationSheet()"><div class="patient-id">MASS</div><div class="patient-info"><div style="font-weight:700">פונו לפני הגעת כוח רפואי</div><div style="margin-top:2px">${preEvacSummaryHtml({compact:true})}</div><div class="patient-badges"><span class="triage-pill green">מונה מוקד</span><span class="badge badge-muted">לא רשומת פצוע</span></div></div></div>` : '';
-  const onSite=patients.filter(p=>!['evacuating','evacuated','handed_over'].includes(p.patientStatus)).filter(patientMatchesBoardFilter);
+  const listed=patients.filter(p=>!['evacuating','evacuated','handed_over'].includes(p.patientStatus));
+  renderMedicFilterChips(listed, c);
+  const onSite=listed.filter(patientMatchesBoardFilter);
   const mine=sortedPatientsByColorThenUrgency(onSite.filter(isPatientHandledByMe));
   const others=sortedPatientsByColorThenUrgency(onSite.filter(p=>!isPatientHandledByMe(p)));
   const active=[...mine, ...others];
-  const groupLabel=(text,count,id)=>`<div class="section-label" id="${id}" style="padding-top:6px">${text} (${count})</div>`;
-  document.getElementById('patient-list').innerHTML=evacNote+active.map((p,i)=>{
+  const groupLabel=(text,count,id)=>`<div class="mlist-label" id="${id}">${text} (${count})</div>`;
+  const empty=active.length ? '' : `<div class="mlist-label" id="patient-list-empty">${listed.length?'אין פצועים בסינון הזה':'אין פצועים באתר עדיין. התחל סריקת MSTART.'}</div>`;
+  document.getElementById('patient-list').innerHTML=evacNote+empty+active.map((p,i)=>{
     const heading=(mine.length && others.length && i===0) ? groupLabel('טיפלתי',mine.length,'my-patients-label')
       : (mine.length && others.length && i===mine.length) ? groupLabel('פצועים נוספים באתר',others.length,'other-patients-label') : '';
-    const timer=vitalsTimerLabel(p);
-    const tq=tourniquetTimerLabel(p);
-    const det=p.deterioration&&p.deterioration.length;
-    const trend=deteriorationIndex(p);
-    const triage=triageKey(p.triage);
-    const activeAlert=p.alert===true && !p.alertAcknowledgedAt;
-    const ageBand=ageBandOf(p);
-    return `${heading}<div class="patient-card ${triage} ${activeAlert?'active-alert':''}" onclick="openPatient('${p.id}')" data-mine="${isPatientHandledByMe(p)?'1':'0'}">
-      <div class="patient-id">${p.visualId||p.id}</div>
-      <div class="patient-info">
-        ${triageBand(p.triage,p)}
-        <div style="font-weight:900">${p.location}${p.locDetail?' · '+p.locDetail:''}</div>
-        <div style="font-size:12px;color:var(--muted);margin-top:2px">${injuryLabel(p)} · ${patientStatusLabel(p)}</div>
-        <div class="patient-badges">
-          ${isPatientHandledByMe(p)?'<span class="badge badge-accent">✓ טיפלתי</span>':''}
-          <span class="badge ${['stabilizing','in_treatment'].includes(p.patientStatus)?'badge-green':['evacuating','evacuated'].includes(p.patientStatus)?'badge-accent':p.patientStatus==='deceased'?'badge-red':'badge-muted'}">${patientStatusLabel(p)}</span>
-          <span class="badge badge-muted">${TRAP_LABELS[normalizeTrapStatus(p)]||'לא תועד'}</span>
-          ${p.needsFullAssessment?'<span class="badge badge-orange">חסר הערכה</span>':''}
-          ${patientHasFieldConflict(p)?'<span class="badge badge-orange">⚠ עדכון תפקידי</span>':''}
-          ${ageBand==='infant'?'<span class="badge badge-yellow">תינוק</span>':ageBand==='child'?'<span class="badge badge-yellow">ילד</span>':ageBand==='elderly'?'<span class="badge badge-orange">קשיש</span>':''}
-          ${patientSyncRejection(p)?`<span class="badge badge-red">⛔ לא הגיע לשרת</span>`:''}
-          ${p.unsyncedEvents?`<span class="badge badge-accent">${p.unsyncedEvents} unsynced</span>`:''}
-          ${timer?`<span class="vitals-timer ${timer.cls}" onclick="event.stopPropagation();openQuickVitals('${p.id}')">${timer.label}</span>`:''}
-          ${tq?`<span class="tq-timer ${tq.cls}">${tq.label}</span>`:''}
-          ${det?`<span class="deteri-flag">⚠ הידרדרות</span>`:''}
-          <span class="badge ${trend.cls}">${trend.label}</span>
-          ${shownPriorityRecommendation(p)?`<span class="badge badge-red">שקול קדימות: ${TRIAGE_LABELS[p.priorityRecommendation.suggested]||p.priorityRecommendation.suggested}</span>`:''}
-          ${p.medicReminder?`<span class="badge badge-orange">${p.medicReminder}</span>`:''}
-          <span style="font-family:var(--mono);font-size:10px;color:var(--muted)">${p.time}</span>
-        </div>
-        <div style="font-size:11px;color:var(--muted);margin-top:3px">${trend.detail}</div>
-        ${ageBand==='elderly'?'<div style="font-size:10px;color:var(--orange);margin-top:2px">⚠ קשיש — מדדים תקינים אינם שוללים הלם</div>':''}
-        ${ticketMetaHtml(p,'medic')}
-        <button class="demo-mini-btn" onclick="event.stopPropagation();openMedicResupplySheet('${p.id}','manual_request')" style="margin-top:8px;background:var(--surface2);border-color:var(--border);color:var(--muted)">חסר לי ציוד</button>
-      </div>
-      ${p.alert?'<div class="alert-dot"></div>':''}
-    </div>`;
+    return heading+medicPatientRowHtml(p);
   }).join('');
   updateDemoStatus();
+}
+// The colour buttons: how many casualties of each colour are on the list, and a filter for it.
+const MEDIC_COLOR_FILTERS=[['all','הכל'],['red','אדום'],['yellow','צהוב'],['green','ירוק'],['black','שחור'],['pending','ממתין']];
+const MEDIC_FILTER_LABELS={trapped:'לכודים',tourniquet:'חסם',airway:'נתיב אוויר',no_vitals:'אין מדדים מלאים',stale:'מדדים ישנים',unknown_identity:'לא מזוהה',low_supplies:'ציוד נמוך',zone:'אזור נוכחי'};
+function renderMedicFilterChips(listed, totals){
+  const count=k=>k==='all'?listed.length:listed.filter(p=>triageKey(p.triage)===k).length;
+  document.getElementById('medic-filter-chips').innerHTML=MEDIC_COLOR_FILTERS.map(([k,label])=>
+    `<button type="button" class="mfilter ${k}" data-board-filter="${k}" aria-pressed="${patientBoardFilter===k}" onclick="setPatientBoardFilter('${k}')"><b>${count(k)}</b><span>${label}</span></button>`).join('');
+  const all={...totals, pending:patients.filter(p=>triageKey(p.triage)==='pending').length};
+  document.getElementById('count-pending').textContent=all.pending;
+  document.getElementById('medic-totals').style.display=Object.keys(all).some(k=>all[k]!==count(k))?'':'none';
+  document.querySelectorAll('#medic-more-filters .chip').forEach(b=>b.classList.toggle('selected', b.dataset.boardFilter===patientBoardFilter));
+  // A filter chosen in the "עוד" sheet is not visible above the list, so the list says it is partial.
+  const extra=MEDIC_FILTER_LABELS[patientBoardFilter];
+  document.getElementById('medic-filter-note').innerHTML=extra
+    ? `<div class="mfilter-note"><span>מסונן: ${extra} · ${listed.filter(patientMatchesBoardFilter).length} מתוך ${listed.length}</span><button type="button" onclick="setPatientBoardFilter('all')">הצג הכל</button></div>` : '';
+}
+// The five vitals in a fixed order. Only what was really observed is a value; the rest is "–".
+// Marked only by limits that already make a casualty red in MSTART (computeMstartTriage): AVPU other
+// than A, breathing 0 or outside the band for the age, SpO₂ below 94, no palpable radial pulse; and a
+// weak radial pulse (owner 2026-12-29), which is red in the sweep and yellow in computeMstartTriage.
+// MSTART has no limit for pulse. A value older than the interval says how old it is when newer
+// readings restarted the clock beside it.
+function medicRowVitals(p){
+  const v=p.vitals||{};
+  const seen=k=>vitalObserved(p,k) && v[k]!=null;
+  const bp=String(v.bp_estimate||'');
+  const bpText=['radial_weak','weak'].includes(bp)?'80+ חלש':['radial','radial_strong'].includes(bp)?'80+':bp.startsWith('carotid')?'60-80':bp==='absent'?'<60':bp;
+  const rr=seen('rr')||v.rr===0 ? v.rr : v.rr_range || (breathingKnownYes(p)?'נושם':null);
+  const rrNumber=typeof rr==='number' ? rr : RR_RANGE_FOR_TRIAGE[rr];
+  const old=k=>{
+    // A range button or "נושם" has no time of its own: it was taken when the casualty was registered.
+    const at=p.vitalsObserved?.[k]?.at ?? (['rr','pulse'].includes(k) && !seen(k)?Date.parse(p.createdAt||''):NaN);
+    const stale=Number.isFinite(at) && Date.now()-at>=C5Rules.vitalsIntervalMsFor(p.triage) && (p.lastVitalsAt||0)-at>60000;
+    return stale?` <span class="mrow-old">(לפני ${Math.floor((Date.now()-at)/60000)} דק׳)</span>`:'';
+  };
+  const noMeter=!!p.vitalsObserved?.spo2?.unavailable || (!!v.spo2_unavailable && v.spo2==null);
+  const cells=[
+    {key:'pulse', k:'דופק', t:seen('pulse')?v.pulse:v.pulse_range||null},
+    {key:'rr', k:'נש׳', t:rr, bad:rrNumber===0 || C5Rules.rrOutOfMstartBand(rrNumber,p)},
+    {key:'spo2', k:'SpO₂', t:noMeter?'אין מד':seen('spo2')?v.spo2:null, bad:!noMeter && seen('spo2') && v.spo2<94},
+    {key:'avpu', k:'הכרה', t:seen('avpu')?v.avpu:null, bad:seen('avpu') && v.avpu!=='A'},
+    {key:'bp_estimate', k:'ל״ד', t:seen('bp_estimate')?bpText:null, bad:seen('bp_estimate') && (bp.startsWith('carotid')||['absent','radial_weak','weak'].includes(bp))}
+  ];
+  if(!cells.some(c=>c.t!=null)) return '';
+  const fromSweep=cells.some(c=>c.t!=null && p.vitalsObserved?.[c.key]?.src==='mstart');
+  return `<span class="mrow-vitals">${cells.map(c=>`<span class="${c.bad?'bad':''}">${c.bad?'! ':''}${c.k} <b><bdi>${c.t==null?'–':escAttr(c.t)}</bdi></b>${c.t==null?'':old(c.key)}</span>`).join('')}${fromSweep?'<span class="mrow-muted">(MSTART)</span>':''}</span>`;
+}
+// A real reading exists: taken on a phone (a range button counts), or known to the server, whose
+// last_vitals_at only VITALS_RECORDED sets. MSTART answers are not a vitals reading, and lastVitalsAt
+// alone may be only the clock's start. A patient saved by an older build has no vitalsObserved; there
+// a history point with a value is the reading.
+function hasVitalsReading(p={}){
+  const taken=Object.values(p.vitalsObserved||{}).filter(o=>o && o.src!=='mstart');
+  if(taken.some(o=>!o.unavailable) || p.vitals?.rr_range || p.vitals?.pulse_range) return true;
+  if(taken.length) return false; // only "אין מד סטורציה" was recorded: nothing was measured
+  if(p.vitalsValuesAt || p.vitalsMeasuredAt || p.serverVitalsAt) return true;
+  if(p.sourcedFromRemote===true && Number(p.lastVitalsAt)>0) return true;
+  if(p.vitalsObserved) return false;
+  return (p.vitalsHistory||[]).some(h=>h && OBSERVABLE_VITALS.some(k=>h[k]!=null));
+}
+function medicRowTimer(p){
+  const st=C5Rules.vitalsBoardStatus(p, hasVitalsReading(p));
+  const cell=(cls,top,word,big,bottom)=>`<button type="button" class="mrow-timer ${cls}" data-vitals-state="${st.state}" aria-label="${escAttr(p.visualId||p.id)}: ${top} ${big} ${bottom} · עדכן מדדים" onclick="openQuickVitals('${p.id}')"><span>${top}</span><b class="${word?'word':''}">${big}</b><span>${bottom}</span></button>`;
+  if(st.state==='none') return `<div class="mrow-timer" data-vitals-state="none"><span>אין מעקב<br>מדדים</span></div>`;
+  if(st.state==='not_measured') return cell(`unmeasured ${st.late||p.triage==='red'?'late':''}`,'מדדים',true,'לא נמדד',st.minutes?`${st.minutes} דק׳`:'');
+  if(st.state==='overdue') return st.minutes ? cell('late','באיחור',false,st.minutes,'דק׳') : cell('late','מדדים',true,'עכשיו','');
+  return cell(st.state==='warn'?'warn':'','בדיקה בעוד',false,st.minutes,'דק׳');
+}
+// What is missing, the most important first; the full list is on the patient's screen.
+function medicRowMissing(p){
+  const debt=assessmentDebtList(p);
+  if(!debt.length) return '';
+  const rank=k=>k==='missing_vitals'?0:k==='stale_vitals'?5:DEBT_CRITICAL_FOR_RED.includes(k)?1:DEBT_OVERDUE.includes(k)?2:k==='pending_handover'?4:3; // the clock beside it already shows late vitals
+  const first=[...debt].sort((a,b)=>rank(a)-rank(b))[0];
+  return `<span class="mrow-muted"> · ${debtLabel(first)}${debt.length>1?` ועוד ${debt.length-1}`:''}</span>`;
+}
+// One casualty on the medic's list (option B, owner 2026-12-28): who, where, tourniquet, vitals,
+// next step, and the vitals clock as its own button. A tap on the row opens the patient's screen.
+function medicPatientRowHtml(p){
+  const tq=tourniquetTimerLabel(p);
+  const triage=triageKey(p.triage);
+  const trap=normalizeTrapStatus(p);
+  const activeAlert=p.alert===true && !p.alertAcknowledgedAt;
+  const ageBand=ageBandOf(p);
+  const age=ageBand==='infant'?'תינוק':ageBand==='child'?'ילד':ageBand==='elderly'?'קשיש':'';
+  const color={red:'אדום',yellow:'צהוב',green:'ירוק',black:'שחור',pending:'ממתין סיווג'}[triage]||'ממתין סיווג';
+  const trend=deteriorationIndex(p);
+  const getsWorse=(p.deterioration&&p.deterioration.length) || trend.cls==='badge-red';
+  const climb=trend.label==='↑ דופק' ? trend.detail : ''; // the slow pulse climb prompt, also after "נבדק"
+  const tqUnknown=activeTourniquets(p).some(tourniquetTimeUnknown);
+  const flags=[
+    patientSyncRejection(p)?'⛔ לא הגיע לשרת':'',
+    patientHasFieldConflict(p)?'⚠ עדכון תפקידי':'',
+    climb?`↑ ${climb}`:'',
+    shownPriorityRecommendation(p)?`שקול קדימות: ${TRIAGE_LABELS[p.priorityRecommendation.suggested]||p.priorityRecommendation.suggested}`:'',
+    p.medicReminder?escAttr(p.medicReminder):'',
+    needsAssessmentAfterUndo(p)?'נדרשת הערכה מחדש אחרי ביטול שחור':'',
+    p.alert===true && p.alertAcknowledgedAt?'התראה בטיפול':''
+  ].filter(Boolean);
+  const lifeSaving=lifeSavingSummary(p).split(' · ').filter(x=>!['חסם','לא נרשם טיפול מציל חיים'].includes(x)).join(' · ');
+  const place=[...new Set([p.location,p.zone,p.locDetail].filter(Boolean))].join(' · ');
+  return `<div class="patient-card mrow ${triage} ${activeAlert?'active-alert':''}" data-patient-row="${p.id}" data-mine="${isPatientHandledByMe(p)?'1':'0'}">
+    <button type="button" class="mrow-main" onclick="openPatient('${p.id}')">
+      <span class="mrow-top"><span class="mrow-pill ${triage}">${color}</span><bdi class="mrow-id">${p.visualId||p.id}</bdi><span>${escAttr(injuryLabel(p))}${age?` · <b>${age}</b>`:''}</span>${isPatientHandledByMe(p)?'<span class="mrow-muted mrow-mine">✓ טיפלתי</span>':''}</span>
+      <span>${escAttr(place||'מיקום חסר')} · <span class="${['trapped','access_blocked'].includes(trap)?'mrow-trap':''}">${trap&&trap!=='unknown'?TRAP_LABELS[trap]:'לכידות לא תועדה'}</span> · ${patientStatusLabel(p)}</span>
+      ${tq?`<span class="mrow-strip ${tq.cls}" data-row-tq>${tq.cls==='critical'?'! ':''}${tq.label}${tqUnknown?' · שעה לא ידועה':''}</span>`:''}
+      ${getsWorse?`<span class="mrow-strip critical">! הידרדרות${(p.deterioration||[]).length?`: ${escAttr(p.deterioration.join(' · '))}`:''}</span>`:''}
+      ${flags.map(f=>`<span class="mrow-strip">${f}</span>`).join('')}
+      ${lifeSaving?`<span>טופל: ${escAttr(lifeSaving)}</span>`:''}
+      ${medicRowVitals(p)}
+      ${ageBand==='elderly'?'<span style="color:#ffb340">⚠ קשיש — מדדים תקינים אינם שוללים הלם</span>':''}
+      <span><span class="mrow-next">הבא: <bdi>${getNextAction(p,'medic')}</bdi></span>${p.needsFullAssessment?'<span class="mrow-muted"> · חסר הערכה</span>':''}${medicRowMissing(p)}${p.unsyncedEvents?`<span class="mrow-muted"> · ${p.unsyncedEvents} לא סונכרנו</span>`:''}</span>
+    </button>
+    ${medicRowTimer(p)}
+  </div>`;
+}
+let medicAlertsOpen=false;
+function toggleMedicAlerts(){ medicAlertsOpen=!medicAlertsOpen; renderAlerts(); }
+function openMedicMore(){ document.getElementById('medic-more-modal').classList.remove('hidden'); }
+// Tap outside the sheet, or any button in it (its own action has already run).
+function closeMedicMore(e){
+  if(!e || e.target.id==='medic-more-modal' || e.target.closest('button')) document.getElementById('medic-more-modal').classList.add('hidden');
 }
 
 // ═══════════════════════════════════════════════
@@ -11095,8 +11257,10 @@ function isVitalsOverdue(p, nowMs){
 function vitalsTimerLabel(p){
   const timer=C5Rules.vitalsTimer(p);
   if(!timer) return null;
-  if(timer.cls==='overdue') return {cls:timer.cls,label:`⏱ +${timer.minutes}m`};
-  return {cls:timer.cls,label:`⏱ ${timer.remainingMinutes}m`};
+  const board=C5Rules.vitalsBoardStatus(p, hasVitalsReading(p));
+  if(board.state==='not_measured') return {cls:board.late||p.triage==='red'?'overdue':'warn',label:'⏱ לא נמדד'}; // never counted from 1970 or from the clock's start
+  if(timer.cls==='overdue') return {cls:timer.cls,label:board.minutes?`⏱ באיחור ${board.minutes} דק׳`:'⏱ מדדים עכשיו'}; // lateness, as on the medic's list
+  return {cls:timer.cls,label:`⏱ בעוד ${timer.remainingMinutes} דק׳`};
 }
 function elapsedMinutes(ts){
   return C5Rules.elapsedMinutes(ts);
@@ -11519,8 +11683,9 @@ function patientPriorityScore(p){
 function sortedPatients(list=patients){
   return [...list].sort((a,b)=>patientPriorityScore(a)-patientPriorityScore(b) || String(a.id).localeCompare(String(b.id)));
 }
-// Medic board only: strict two-level sort - triage color is always the primary key (red < yellow
-// < green < black/pending), therapeutic urgency only breaks ties within the same color and can
+// Medic board only: strict two-level sort - triage color is always the primary key (red < pending
+// < yellow < green < black; pending moved up from last, owner 2026-12-29: an unsorted casualty may be
+// red, and the rescue chain's evacuation order puts it after the urgent ones too), therapeutic urgency only breaks ties within the same color and can
 // never let a lower-color patient outrank a higher one. Reuses the exact same urgency signals
 // patientPriorityScore already computes (active alert, deterioration, tourniquet, trapped, stale
 // vitals, needs full assessment) - just restructured so color always wins first. Other screens
@@ -11543,8 +11708,8 @@ function medicBoardUrgencyScore(p){
   return 8;
 }
 function medicBoardSortScore(p){
-  const colorOrder = {red:0, yellow:1, green:2, black:3, pending:4, unknown:4};
-  const color = colorOrder[triageKey(p.triage)] ?? 4;
+  const colorOrder = {red:0, pending:1, unknown:1, yellow:2, green:3, black:4};
+  const color = colorOrder[triageKey(p.triage)] ?? 1;
   return color*10 + medicBoardUrgencyScore(p);
 }
 function sortedPatientsByColorThenUrgency(list=patients){
@@ -11552,12 +11717,15 @@ function sortedPatientsByColorThenUrgency(list=patients){
 }
 function deteriorationIndex(p){
   const h=p.vitalsHistory||[];
+  // Nothing measured is not "stable" (the patient flow stores one empty history point).
+  if(!hasVitalsReading(p) && !(p.deterioration&&p.deterioration.length)) return {label:'לא נמדד', cls:'badge-muted', detail:'אין מדדים · לא ניתן לדעת אם יציב'};
   if(h.length<2 && !(p.deterioration&&p.deterioration.length)) return {label:'Stable', cls:'badge-green', detail:'מדדים יציבים / אין טרנד חריג'};
   const prev=h[h.length-2]||{};
   const cur=h[h.length-1]||p.vitals||{};
   const rrUp=Number(cur.rr||0) > Number(prev.rr||0)+5;
-  const avpuDown=avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
-  const bpDown=bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
+  // A vital that was not taken again is not a drop.
+  const avpuDown=!!cur.avpu && !!prev.avpu && avpuSeverity(cur.avpu) > avpuSeverity(prev.avpu);
+  const bpDown=!!cur.bp_estimate && !!prev.bp_estimate && bpSeverity(cur.bp_estimate) > bpSeverity(prev.bp_estimate);
   if((p.deterioration&&p.deterioration.length) || (rrUp && avpuDown) || bpDown) return {label:'↑↑ RR / ↓ AVPU', cls:'badge-red', detail:'חשד הידרדרות · הסלמה לחוג"ד'};
   const climb=C5Rules.slowPulseClimb(p); // also after "נבדק": a pulse still climbing is not "Stable"
   if(climb) return {label:'↑ דופק', cls:'badge-yellow', detail:openPulseClimb(p)?'דופק בעלייה הדרגתית: ספור שוב ובדוק דימום':`דופק בעלייה הדרגתית ${climb.from}→${climb.to} · נבדק`};
@@ -12937,22 +13105,33 @@ function renderAlertCard(alert, mode='commander'){
 }
 function renderAlerts(){
   const medicAlerts=buildAlertObjects(patients).filter(a=>a.audience.includes('medic'));
-  const critical=medicAlerts.filter(a=>a.category==='urgent');
+  // Most severe first: only the first one is open without a tap. Among equals, a casualty already
+  // marked "בטיפול" comes after one nobody has answered.
+  const answered=a=>patients.find(p=>p.id===a.patientId)?.alertAcknowledgedAt?1:0;
+  const bySeverity=(a,b)=>severityRank(a)-severityRank(b) || answered(a)-answered(b);
+  const critical=medicAlerts.filter(a=>a.category==='urgent').sort(bySeverity);
   const routine=medicAlerts.filter(a=>a.category==='complete');
-  const system=medicAlerts.filter(a=>a.category==='system'||a.category==='integrity');
+  const rest=medicAlerts.filter(a=>!['urgent','complete'].includes(a.category)).sort(bySeverity); // overdue vitals, trapped status, sync
   const criticalCount=document.getElementById('alert-critical-count');
   const routineCount=document.getElementById('alert-routine-count');
   const allCount=document.getElementById('alert-all-count');
   if(criticalCount) criticalCount.textContent=critical.length;
   if(routineCount) routineCount.textContent=routine.length;
   if(allCount) allCount.textContent=medicAlerts.length;
-  let list = alertFilter==='critical' ? critical : alertFilter==='routine' ? routine : [...critical,...routine,...system];
+  let list = alertFilter==='critical' ? critical : alertFilter==='routine' ? routine : [...critical,...rest,...routine];
   let h='';
   if(!list.length){
     h=`<div class="alert-banner muted"><span style="font-size:18px">✓</span><div><div class="alert-banner-title" style="color:var(--muted)">אין התראות ${alertFilter==='critical'?'קריטיות':alertFilter==='routine'?'אחרות':''}</div><div class="alert-banner-sub">אפשר לעבור בין הסינונים בלי להציף את החובש.</div></div></div>`;
   }
   list.forEach(a=>{ h+=renderAlertCard(a,'medic'); });
   document.getElementById('alerts-banner').innerHTML=h;
+  const bar=document.getElementById('medic-alerts-bar');
+  const next=(DecisionSupportEngine.forMedic().recommendations||[])[0];
+  bar.className=`malerts-bar ${critical.length?'critical':''}`;
+  bar.setAttribute('aria-expanded', String(medicAlertsOpen));
+  bar.innerHTML=`${medicAlertsOpen?'▴':'▾'} התראות: ${critical.length} עכשיו לטפל · ${medicAlerts.length-critical.length} אחרות${next?' · המלצה 1':''}`;
+  document.getElementById('medic-alerts-panel').style.display=medicAlertsOpen?'':'none';
+  document.getElementById('alerts-top').innerHTML=critical.length && !(medicAlertsOpen && alertFilter!=='routine') ? renderAlertCard(critical[0],'medic') : '';
 }
 // D1 (repo owner, 2026-10-20): the phone raises tourniquet time alerts itself, from its own clock,
 // whether or not it can reach the server. Before this, crossing 45/60/120 minutes only changed a
@@ -14182,6 +14361,7 @@ function patientHeroVitalsHtml(p){
   const vAgeMin=Math.floor((vitalsAgeMs(p)||0)/60000);
   const hasVitals=p.vitals && (p.vitals.pulse!=null || p.vitals.spo2!=null || p.vitals.rr!=null || p.vitals.avpu || p.vitals.bp_estimate);
   const vitalsAgeText=!hasVitals ? 'אין מדדים עדיין'
+    : !(Number(p.lastVitalsAt)>0) ? 'מועד המדידה לא ידוע'
     : vt?.cls==='overdue' ? `מדדים באיחור · נמדדו לפני ${vt.minutes} דק׳`
     : vt ? `נמדדו לפני ${vt.minutes} דק׳ · הבא בעוד ${vt.remainingMinutes} דק׳`
     : p.lastVitalsAt ? `נמדדו לפני ${vAgeMin} דק׳` : 'מועד המדידה לא ידוע';
@@ -14215,6 +14395,12 @@ function openPatient(id){
       <div id="detail-priority">${patientPriorityCardsHtml(p)}</div>
     </div>
     <div id="detail-bleeding">${conversionCheckHtml(p)}${patientTourniquetFixHtml(p)}</div>
+    <div class="summary-card" id="detail-missing">
+      <div style="font-weight:700;font-size:14px;margin-bottom:6px">מה חסר</div>
+      ${assessmentDebtHtml(p)}
+      <div class="summary-row"><span class="summary-key">מקור הסיווג</span><span class="summary-val">${escAttr(triageSourceInfo(p).detail)}</span></div>
+      <div class="summary-row"><span class="summary-key">חובש אחראי</span><span class="summary-val">${escAttr(displayUser(p.assignedMedicId)||p.medic||'לא שויך')}</span></div>
+    </div>
     <div class="summary-card">
       <div style="font-weight:700;font-size:14px;margin-bottom:12px">מגמת מדדים</div>
       <div id="detail-trend">${buildTrendChart(p.vitalsHistory, p)}</div>
@@ -14289,6 +14475,7 @@ function openPatient(id){
   const moreBtns=[
     canRecordTreatments() ? `<button class="btn-secondary" data-march-open="${p.id}" onclick="openMarchForPatient('${p.id}')">🩺 טיפולים MARCH-PAWS</button>` : '',
     `<button class="btn-secondary" onclick="speakMist('${p.id}')">🔊 הקרא MIST</button>`,
+    `<button class="btn-secondary" data-patient-resupply="${p.id}" onclick="openMedicResupplySheet('${p.id}','manual_request')">חסר לי ציוד לפצוע הזה</button>`,
     canRequestPcReview() && C5Rules.canChangePatientStatus(p) ? `<button class="btn-secondary" data-pc-review-request onclick="requestPcReview('${p.id}','manual')">👁 בקש חוג"ד${openPcReviewsForPatient(p.id).some(isMyPcReview)?' (פתוחה)':''}</button>` : '',
     showCollectionPointBtn || (showArrivedBtn && transitDestinationOf(p)!=='ambulance') ? handoverBtn : '',
     // The ambulance was not there: the patient is brought to the נאפ״ל instead.
@@ -17276,7 +17463,7 @@ function receiveLogisticsSupply(itemType, qty=1){
 }
 function patientMatchesBoardFilter(p){
   if(patientBoardFilter==='all') return true;
-  if(patientBoardFilter==='red') return p.triage==='red';
+  if(['red','yellow','green','black','pending'].includes(patientBoardFilter)) return triageKey(p.triage)===patientBoardFilter;
   if(patientBoardFilter==='trapped') return normalizeTrapStatus(p)==='trapped';
   if(patientBoardFilter==='tourniquet') return !!p.tourniquet;
   if(patientBoardFilter==='airway') return (p.lifeSavingTreatments||[]).some(t=>t.treatmentType==='airway') || (p.txHistory||[]).some(t=>String(t.text||'').includes('נתיב'));
@@ -17287,10 +17474,8 @@ function patientMatchesBoardFilter(p){
   if(patientBoardFilter==='zone') return (p.zone||p.locDetail)===zoneLabel();
   return true;
 }
-function setPatientBoardFilter(filter,btn){
+function setPatientBoardFilter(filter){
   patientBoardFilter=filter;
-  document.querySelectorAll('#screen-dashboard .chip-row .chip').forEach(b=>b.classList.remove('selected'));
-  if(btn) btn.classList.add('selected');
   renderDashboard();
 }
 function authCell(value){
@@ -20899,7 +21084,7 @@ function applyProjectedPatientState(rows){
       // and the sweep's trapped mark was lost); reconcileAccessSync() sends the phone's value up.
       if(access.trapStatus){ existing.accessibility=access.accessibility; existing.trapStatus=access.trapStatus; existing._accessSyncRef=access.trapStatus; }
       existing.needsFullAssessment=!!row.needs_full_assessment;
-      if(row.last_vitals_at) existing.lastVitalsAt=Date.parse(row.last_vitals_at)||existing.lastVitalsAt;
+      if(row.last_vitals_at){ existing.lastVitalsAt=Date.parse(row.last_vitals_at)||existing.lastVitalsAt; existing.serverVitalsAt=existing.lastVitalsAt; }
       if(undone) clearBlackMarks(existing, existing.triage, Date.parse(row.status_recorded_at||''));
       else if(existing.triage==='black') delete existing.blackUndoneAt;
       else if(needsAssessmentAfterUndo(existing) && !C5Rules.isFinalPatientStatus(existing.patientStatus)) existing.needsFullAssessment=true;

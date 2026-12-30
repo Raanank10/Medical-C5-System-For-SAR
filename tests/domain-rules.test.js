@@ -1079,4 +1079,38 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   assert.deepEqual(rules.detectDeterioration({ pulse: 114 }, { pulse: 122 }), []);
 }
 
+// The medic list's vitals clock (V2.99.124): lateness beyond the interval, never counted from 1970.
+{
+  const min = 60 * 1000;
+  const st = (p, measured, m) => rules.vitalsBoardStatus(p, measured, baseTime + m * min);
+  assert.deepEqual(st(patient(), true, 4), { state: "ok", late: false, minutes: 6 });
+  assert.deepEqual(st(patient(), true, 9), { state: "warn", late: false, minutes: 1 });
+  assert.deepEqual(st(patient(), true, 10), { state: "overdue", late: true, minutes: 0 });
+  assert.deepEqual(st(patient(), true, 13), { state: "overdue", late: true, minutes: 3 });
+  assert.deepEqual(st(patient({ triage: "yellow" }), true, 13), { state: "ok", late: false, minutes: 7 });
+  // lastVitalsAt may be only the clock's start: without a reading it is "not measured".
+  assert.deepEqual(st(patient(), false, 4), { state: "not_measured", late: false, minutes: 4 });
+  // A swept casualty has no lastVitalsAt: counted from its registration, pending uses red's 10 min.
+  const swept = patient({ triage: "pending", lastVitalsAt: undefined, createdAt: new Date(baseTime).toISOString() });
+  assert.deepEqual(st(swept, false, 3), { state: "not_measured", late: false, minutes: 3 });
+  assert.deepEqual(st(swept, false, 12), { state: "not_measured", late: true, minutes: 12 });
+  // No known time at all, and the server's null: no number, and never "ok".
+  assert.deepEqual(st(patient({ lastVitalsAt: null }), true, 1), { state: "not_measured", late: false, minutes: null });
+  assert.equal(st(patient({ lastVitalsAt: NaN }), true, 1).state, "not_measured");
+  // Same boundaries as vitalsTimer, for every interval.
+  for (const [triage, m] of [["red", 10], ["yellow", 20], ["green", 30]]) {
+    assert.equal(st(patient({ triage }), true, m - 1.01).state, "ok");
+    assert.equal(st(patient({ triage }), true, m - 1).state, "warn");
+    assert.equal(st(patient({ triage }), true, m).state, "overdue");
+  }
+  // Another phone's clock ahead of this one: never more than one full interval left.
+  assert.deepEqual(st(patient(), true, -5), { state: "ok", late: false, minutes: 10 });
+  // The band alone does not flag 0 ("not breathing"): whoever uses it must handle 0 first.
+  assert.equal(rules.rrOutOfMstartBand(0, patient()), false);
+  assert.equal(rules.rrOutOfMstartBand(9, patient()), true);
+  assert.equal(rules.rrOutOfMstartBand(30, patient()), false);
+  assert.equal(rules.rrOutOfMstartBand(34, patient({ patientAgeGroup: "pediatric" })), false);
+  assert.deepEqual(st(patient({ triage: "black" }), true, 99), { state: "none", late: false, minutes: null });
+}
+
 console.log("Domain rule tests passed.");

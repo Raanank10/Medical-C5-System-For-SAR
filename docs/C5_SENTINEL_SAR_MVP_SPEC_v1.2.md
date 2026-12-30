@@ -646,7 +646,7 @@ If YES:
 
 - Limb selector: L-Arm / R-Arm / L-Leg / R-Leg
 - Time applied: current time auto-filled, editable
-- Badge: amber at 60m, red at 120m
+- Badge: amber at 60m, red at 120m (on the medic's patient list, white with dark-red text and "!" at 120m)
 
 This information is captured even in Quick Patient mode.
 
