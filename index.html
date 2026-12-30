@@ -20374,6 +20374,9 @@ function aarHandoverMinutes(gh){
 }
 const AAR_DONE_STATUSES=new Set(['handed_over','evacuated','self_evacuated','deceased','closed']);
 const aarStillOpen=rep=>(rep.patient_rows||[]).filter(r=>!AAR_DONE_STATUSES.has(r.status));
+// The server's "not handed over past 60" also counts someone marked handed over / evacuated with no time.
+const aarNoTimeRows=rep=>(rep.patient_rows||[]).filter(r=>(r.status==='handed_over'||r.status==='evacuated')&&aarNum(r.minutes_to_handover)===null).length;
+const aarOpenUnder60=(rep,gh)=>Math.max(0, aarStillOpen(rep).length-Math.max(0,(aarNum(gh?.not_handed_over_past_60)||0)-aarNoTimeRows(rep)));
 const aarTimelineRows=rep=>Array.isArray(rep?.timeline?.rows)?rep.timeline.rows:null;
 // Registration to the first vitals, both on the phones' clocks. Black casualties are not expected to have any.
 function aarVitalsTimes(rep){
@@ -20410,10 +20413,10 @@ function aarTilesHtml(rep, gh, ghEarliest){
     const negative=handed.filter(r=>raw(r)<0).length, within=Math.max(0,(aarNum(gh?.handed_over_within_60)||0)-negative), all=within+after;
     const untimed=Math.max(0,(aarNum(pt.handed_over)??all)-all);
     const least=ghEarliest?handed.filter(r=>r.start_source==='registration').length:0, guessed=ghEarliest?0:handed.filter(r=>r.injury_time_source&&r.injury_time_source!=='entered').length;
-    const top=pts.reduce((m,x)=>!m||x.v>m.v?x:m,null), stillOpen=Math.max(0,aarStillOpen(rep).length-open), clean=!after&&!open&&!stillOpen&&!untimed&&!least&&!guessed;
+    const top=pts.reduce((m,x)=>!m||x.v>m.v?x:m,null), stillOpen=aarOpenUnder60(rep, gh), clean=!after&&!open&&!stillOpen&&!untimed&&!least&&!guessed;
     const verdict=!gh ? AAR_NOT_IN_REPORT : lines([
       !all ? (untimed?'':'לא תועדה מסירה') : strong(after?`▲ ${after} מתוך ${all} אחרי 60 דק׳`:`${clean?'✓ ':''}${all} מתוך ${all} בתוך 60 דק׳`),
-      top&&`הארוך: ${id(top.id)}, ${aarHoText(top.v)} דק׳${top.v===60.01?'':aarExcess(top.v,T.handover)}`,
+      top&&`הארוך: ${id(top.id)}, ${after&&top.v<=60?'מעט מעל 60':aarHoText(top.v)} דק׳${top.v===60.01?'':aarExcess(top.v,T.handover)}`,
       open&&strong(`▲ ${open} לא נמסרו ועברו 60 דק׳`), stillOpen&&strong(`${open?'עוד ':''}${stillOpen} לא נמסרו עד הסגירה`), untimed&&`${untimed} נמסרו ללא זמן שמיש`,
       least&&`ל-${least} הזמן הוא לפחות: נספר מהרישום`, guessed&&`ל-${guessed} שעת הפציעה משוערת`]);
     tiles.push(aarTileHtml('handover', ghEarliest||!gh?'מתחילת האירוע עד מסירה':'מפציעה עד מסירה', 'נקודה לכל פצוע שנמסר', med, 'דק׳ חציון', aarScaleHtml(pts, T.handover, 'יעד'), verdict)); }
@@ -20456,7 +20459,7 @@ const aarTriageTag=t=>`<span class="aar-tri"><i class="${AAR_TRIAGE_WORD[t]?t:'u
 function aarTimelineHtml(rep, gh, ghEarliest){
   const own=aarTimelineRows(rep), byId=new Map((own||[]).map(r=>[r.visual_id,r])), DONE=AAR_DONE_STATUSES;
   // Who is open past 60 minutes is stored only as a count: marked when it covers everyone still open.
-  const open=aarStillOpen(rep), openLate=open.length>0&&aarNum(gh?.not_handed_over_past_60)===open.length;
+  const open=aarStillOpen(rep), openLate=open.length>0&&!aarNoTimeRows(rep)&&aarNum(gh?.not_handed_over_past_60)===open.length;
   const rows=(rep.patient_rows||[]).map(r=>{ const o=byId.get(r.visual_id);
     return {id:r.visual_id||'', t:r.triage, st:r.status, a:aarMin(o?o.registered_min:r.minutes_from_open), server:!o||o.registered_source!=='phone', v:aarMin(o?.first_vitals_min), e:aarMin(o?.evac_arrived_min), amb:o?.evac_place==='ambulance', b:aarMin(o?o.handed_over_min:r.minutes_to_handover), tq:(o?.tourniquets||[]).filter(x=>aarNum(x.applied_min)!==null)}; });
   if(!rows.length) return '<div class="aar-panel" id="aar-timeline-panel"><h3>מה קרה לכל פצוע</h3><div>אין פצועים בדוח</div></div>';
@@ -20491,7 +20494,7 @@ function aarDiscussionPoints(rep, gh){
   const handed=n(gh?.handed_over_within_60)+n(gh?.handed_over_after_60);
   if(tt?n(tt.over_120_minutes):n(tq.over_120_minutes)) out.push(tt?`<strong>${n(tt.over_120_minutes)} חסמי עורקים מעל 120 דק׳ באחריותנו.</strong> מה השפיע על זמן הפינוי או ההחלטה?`:`<strong>${n(tq.over_120_minutes)} חסמי עורקים נספרו מעל 120 דק׳ עד הסגירה.</strong> האם הוסרו או נמסרו קודם?`);
   if(n(gh?.not_handed_over_past_60)) out.push(`<strong>${n(gh.not_handed_over_past_60)} לא נמסרו ועברו 60 דק׳.</strong> מה עיכב אותם, והאם המסירה תועדה?`);
-  { const rest=Math.max(0,aarStillOpen(rep).length-n(gh?.not_handed_over_past_60)); if(rest) out.push(`<strong>${rest} ${n(gh?.not_handed_over_past_60)?'נוספים ':''}לא נמסרו עד הסגירה.</strong> היכן הם, ומי אחראי עליהם?`); }
+  { const rest=aarOpenUnder60(rep, gh); if(rest) out.push(`<strong>${rest} ${n(gh?.not_handed_over_past_60)?'נוספים ':''}לא נמסרו עד הסגירה.</strong> היכן הם, ומי אחראי עליהם?`); }
   if(n(gh?.handed_over_after_60)) out.push(`<strong>${n(gh.handed_over_after_60)} מתוך ${handed} נמסרו אחרי 60 דק׳.</strong> מה עיכב: חילוץ, שליחה לנאפ״ל או רכב?`);
   if(n(ep.over_30_minutes)) out.push(`<strong>${n(ep.over_30_minutes)} המתינו בנאפ״ל מעל 30 דק׳.</strong> האם היה איתם חובש?`);
   if(vit){ const over=vit.timed.filter(x=>x.v>AAR_TARGETS.vitals).length;
@@ -20556,7 +20559,7 @@ function renderIncidentReport(){
   const epBox=`<div class="aar-box" id="aar-evac-point"><div class="aar-k">המתנה בנאפ״ל · מהגעה עד מסירה</div>${!ep
     ? '<div class="demo-strip-sub">לא נכלל בגרסה זו של הדוח</div>'
     : !(ep.arrived||ep.black_arrived) ? '<div class="demo-strip-sub">לא תועדה הגעה לנאפ״ל</div>'
-    : `<div class="aar-v">${Number(ep.arrived)||0}</div><div class="demo-strip-sub">חציון ${ep.median_minutes??'—'} דק׳ · הארוכה ${ep.longest_minutes??'—'} דק׳ · מעל 30 דק׳: ${ep.over_30_minutes??0}</div><div class="demo-strip-sub">עדיין ממתינים בסגירה ${ep.waiting_at_close??0}${ep.waiting_at_close?` (הארוך ${ep.longest_waiting_at_close_minutes??'—'} דק׳)`:''}${ep.left_time_unknown?` · עזבו ללא שעת מסירה ${ep.left_time_unknown}`:''}${ep.black_arrived?` · שחורים ${ep.black_arrived} (לא נמדדו)`:''}</div>`}${ep?.ambulance_arrived?`<div class="demo-strip-sub">הגיעו לאמבולנס ${ep.ambulance_arrived}</div>`:''}</div>`;
+    : `<div class="aar-v">${Number(ep.arrived)||0}</div><div class="demo-strip-sub">חציון ${ep.median_minutes??'—'} דק׳ · הארוכה ${Number(ep.longest_minutes)===30&&ep.over_30_minutes&&!ep.waiting_at_close?'מעט מעל 30':ep.longest_minutes??'—'} דק׳ · מעל 30 דק׳: ${ep.over_30_minutes??0}</div><div class="demo-strip-sub">עדיין ממתינים בסגירה ${ep.waiting_at_close??0}${ep.waiting_at_close?` (הארוך ${ep.longest_waiting_at_close_minutes??'—'} דק׳)`:''}${ep.left_time_unknown?` · עזבו ללא שעת מסירה ${ep.left_time_unknown}`:''}${ep.black_arrived?` · שחורים ${ep.black_arrived} (לא נמדדו)`:''}</div>`}${ep?.ambulance_arrived?`<div class="demo-strip-sub">הגיעו לאמבולנס ${ep.ambulance_arrived}</div>`:''}</div>`;
   // Each casualty's own times (database/119); a report without them has only the server's receipt time.
   const own=aarTimelineRows(rep), ownById=new Map((own||[]).map(r=>[r.visual_id,r])), tt=own?rep.timeline.tourniquet_times||{}:null;
   const regCell=r=>{ const o=ownById.get(r.visual_id); return own&&o?`${aarMin(o.registered_min)??'—'}${o.registered_source==='phone'?'':' <span class="demo-strip-sub">(לפי השרת)</span>'}</td><td>${aarMin(o.first_vitals_min)??'—'}</td><td>${aarMin(o.evac_arrived_min)??'—'}${o.evac_place==='ambulance'?' <span class="demo-strip-sub">(אמבולנס)</span>':''}`:own?'—</td><td>—</td><td>—':`${r.minutes_from_open??'—'}`; };
@@ -20587,7 +20590,7 @@ function renderIncidentReport(){
       ${ghBox}
       ${epBox}
       ${rescueBox}
-      <div class="aar-box"><div class="aar-k">חסמי עורקים</div><div class="aar-v">${tq.total??0}</div><div class="demo-strip-sub">${tt?`על הגפה בסגירה ${tt.still_on_at_close??0} · הארוך ${aarNum(tt.longest_minutes)===null?'—':aarShown(Number(tt.longest_minutes),120)} דק׳ · מעל 120 דק׳: ${tt.over_120_minutes??0} · ללא זמן שמיש ${tt.without_minutes??0}`:`פעילים בסגירה ${tq.active_at_close??0} · מקסימום ${tq.max_minutes??'—'} דק׳ · מעל 120 דק׳: ${tq.over_120_minutes??0} (נספר עד הסגירה גם אחרי מסירה)`}</div></div>
+      <div class="aar-box"><div class="aar-k">חסמי עורקים</div><div class="aar-v">${tq.total??0}</div><div class="demo-strip-sub">${tt?`על הגפה בסגירה ${tt.still_on_at_close??0} · הארוך ${aarNum(tt.longest_minutes)===null?'—':aarShown(Number(tt.longest_minutes),120)} דק׳ · מעל 120 דק׳: ${tt.over_120_minutes??0} · ללא זמן שמיש ${tt.without_minutes??0}`:`פעילים בסגירה ${tq.active_at_close??0} · מקסימום ${Number(tq.max_minutes)===120&&tq.over_120_minutes?'מעט מעל 120':tq.max_minutes??'—'} דק׳ · מעל 120 דק׳: ${tq.over_120_minutes??0} (נספר עד הסגירה גם אחרי מסירה)`}</div></div>
       <div class="aar-box"><div class="aar-k">פינוי לפי יעד</div><div>${aarCountChips(rep.evacuations_by_destination)}</div></div>
       <div class="aar-box"><div class="aar-k">מד״א מול מיון שטח</div><div>${(rep.mda_vs_field||[]).length?(rep.mda_vs_field||[]).map(x=>`<span class="aar-chip">${escAttr(TRIAGE_LABELS[x.field_triage]||x.field_triage)} → ${escAttr(x.mda_classification)}: <b>${x.count}</b></span>`).join(''):'<span class="demo-strip-sub">אין</span>'}</div></div>
       ${rep.external_reports?`<div class="aar-box" id="aar-external-reports"><div class="aar-k">דיווחים חיצוניים</div><div class="aar-v">${rep.external_reports.total??0}</div><div>${aarCountChips(rep.external_reports.by_source, SERVER_EXTERNAL_SOURCE_LABELS)}</div><div class="demo-strip-sub">דווחו: קשה ${rep.external_reports.reported?.red??0} · בינוני ${rep.external_reports.reported?.yellow??0} · קל ${rep.external_reports.reported?.green??0} · מת ${rep.external_reports.reported?.black??0} · פצועים משויכים ${rep.external_reports.linked_patients??0}</div><div>${(rep.external_reports.linked_mda_vs_field||[]).map(x=>`<span class="aar-chip">${escAttr(TRIAGE_LABELS[x.field_triage]||x.field_triage)} → ${escAttr(MDA_CLASSIFICATION_LABELS[x.mda_classification]||'לא דווח')}: <b>${x.count}</b></span>`).join('')}</div></div>`:''}
