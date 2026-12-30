@@ -23,6 +23,7 @@ REQUIRED_PATHS = [
     "SECURITY.md",
     "index.html",
     "sw.js",
+    "handover.html",
     "manifest.webmanifest",
     "icon.svg",
     "docs/DEVELOPMENT.md",
