@@ -111,6 +111,19 @@ const ID = 'tour-r1';
       out.worse = [[{ avpu: 'V' }, { avpu: 'P' }], [{ bp_estimate: 'radial_weak' }, { bp_estimate: 'absent' }], [{ rr: 36 }, { rr: 0 }]].map(([a, b]) => { const x = pick(a); seen(x, b); other(); return x.triage; });
       { const x = chosen(['avpu', 'V']); tap('avpu', 'A'); seen(x, { avpu: 'V' }); other(); out.worse.push(x.triage); }
       { const x = pick(null, 'green'); seen(x, { avpu: 'V' }); tap('avpu', 'A'); out.rechecked = [x.triage, /אדום/.test(x.sweepWarning || '')].join(); }
+      // A red chosen by hand is never lowered by a finding that came and went.
+      { const x = pick(null, 'red'); tap('avpu', 'V'); tap('avpu', 'A'); out.red = [x.triage]; }
+      { const x = pick(null, 'red'); seen(x, { rr: 36 }); other(); seen(x, { rr: 18 }); other(); out.red.push(x.triage); }
+      // Still not breathing after the airway was opened, answered after a colour was chosen: red, and the 2/2 is offered.
+      { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); recordSweepTreatment('airway'); wait(); overrideSweepColor('yellow'); const a = x.triage; setBreathingAfterAirway('no'); out.failedRecheck = [a, x.triage, x.mstart.blackPending].join(); }
+      // An age tapped by mistake and corrected, or breathing again after "not breathing", is not a new finding.
+      { const x = pick({ rr: 35 }); setSweepAgeBand('child'); setSweepAgeBand('adult'); out.same.push(x.triage); }
+      { const x = pick({ rr: 0 }); seen(x, { rr: 36 }); other(); other(); out.same.push(x.triage); }
+      // Vitals from another phone, by the real path: clearing and returning between two taps, and a choice saved by an older build.
+      const remote = (x, v) => { wait(); applyRemoteVitals([{ patient_id: x.id, device_id: 'other-phone', local_timestamp: new Date(Date.now()).toISOString(), payload_json: v }]); };
+      { const x = chosen(['avpu', 'V']); remote(x, { avpu: 'A', rr: 16 }); remote(x, { avpu: 'V', rr: 16 }); other(); out.remote = [x.triage]; }
+      [undefined, ['AVPU V']].forEach((old) => { const x = chosen(['avpu', 'V']); x.mstart.overrideFindings = old; other(); out.remote.push(x.triage); remote(x, { avpu: 'V', rr: 36 }); other(); out.remote.push(x.triage); });
+      { const x = chosen(); delete x.mstart.overrideFindings; remote(x, { avpu: 'A', rr: 36 }); closeSweepMarker(); out.remote.push(x.triage); }
       const undo = (x, colour) => { clearBlackMarks(x, colour, Date.now()); x.triage = colour; x.patientStatus = 'stabilizing'; };
       { const x = normal(); overrideSweepColor('black', true); seen(x, { spo2: 90 }); undo(x, 'yellow'); other(); out.undone = [x.triage]; seen(x, { rr: 36 }); other(); out.undone.push(x.triage); }
       { const x = chosen(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); out.neverBlackAlone = [x.triage, x.mstart.blackPending].join(); }
@@ -129,7 +142,7 @@ const ID = 'tour-r1';
       elsewhere: Array(4).fill('red,red'), cardThenRed: Array(4).fill('red'), cardThenFinding: Array(3).fill('red'), loweredOnPurpose: 'yellow',
       realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'red',
       overOverride: ['yellow', 'red', 'yellow'], oldRedAnswer: 'red,true', oldRecord: 'yellow', heldSays: true, cancelledThenNormal: 'red',
-      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], same: Array(5).fill('yellow'), worse: Array(4).fill('red'), rechecked: 'green,false', undone: ['yellow', 'red'], neverBlackAlone: 'red,true',
+      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], red: ['red', 'red'], failedRecheck: 'yellow,red,true', remote: ['red', 'yellow', 'red', 'yellow', 'red', 'red'], same: Array(7).fill('yellow'), worse: Array(4).fill('red'), rechecked: 'green,false', undone: ['yellow', 'red'], neverBlackAlone: 'red,true',
     });
 
     // 2. The vitals sheet: a full normal check.
