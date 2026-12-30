@@ -159,6 +159,7 @@ async function otherPhone(browser) {
     // The trip lands after the "sent" banner is drawn: the open lines say where to, in place (same
     // banner, no new buzz, same closing time). n3's trip did not come and n4 is already back at the site.
     patients.splice(0, patients.length); patients.push(rec('n1'), rec('n2'), rec('n3'), rec('n4'));
+    patients.forEach((p) => { p.evacSentAt = Date.now() - 60000; }); // just left: no overdue alert, which has its own banner
     const line = () => ['n1', 'n2', 'n3', 'n4'].map((id) => document.querySelector(`#evac-point-banner [data-evac-text="${id}"]`)?.textContent);
     patients.forEach((p) => noteEvacPointNews(p, 'sent', Date.now()));
     await new Promise((r) => setTimeout(r, 400)); out.lateBefore = line();
@@ -166,7 +167,7 @@ async function otherPhone(browser) {
     __p('n4').patientStatus = 'stabilizing';
     applyPatientTransit([{ id: 'n1', destination: 'evac_point', sent_at: ago(1) }, { id: 'n2', destination: 'ambulance', sent_at: ago(1) }, { id: 'n4', destination: 'evac_point', sent_at: ago(1) }], 'SITE_A');
     out.lateAfter = line(); await new Promise((r) => setTimeout(r, 400));
-    out.lateSame = document.getElementById('evac-point-banner') === el && _evacPointBannerTimer === timer && buzzes === 0; haptic = buzz;
+    out.lateSame = [document.getElementById('evac-point-banner') === el, _evacPointBannerTimer === timer, buzzes].join(); haptic = buzz;
     // The trip says it already arrived: the line never turns into "on the way"; the arrival has its own banner.
     closeEvacPointBanner(); patients.splice(0, patients.length); patients.push(rec('n5'));
     noteEvacPointNews(__p('n5'), 'sent', Date.now()); await new Promise((r) => setTimeout(r, 400));
@@ -198,7 +199,7 @@ async function otherPhone(browser) {
   assert(s.sender === 'נשלח ע״י מ״מ bבדיקה/b · מ״מ חילוץ', `sender shown as text (got ${s.sender})`);
   assert(s.banner.includes('בלי חובש') && s.banner.includes('לאמבולנס') && !s.again, `one banner per problem, not on every check (${JSON.stringify([s.banner, s.again])})`);
   assert(s.lateBefore.join() === Array(4).fill('יצא לפינוי').join(), `before the trip is pulled no destination is claimed (${s.lateBefore})`);
-  assert(s.lateAfter.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי,יצא לפינוי' && s.lateSame, `the open banner says where to once the trip comes, in place (${JSON.stringify([s.lateAfter, s.lateSame])})`);
+  assert(s.lateAfter.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי,יצא לפינוי' && s.lateSame === 'true,true,0', `the open banner says where to once the trip comes, in place (${JSON.stringify([s.lateAfter, s.lateSame])})`);
   assert(s.arrivedLine === 'יצא לפינוי' && s.arrivedBanner.includes('הגיע לנאפ״ל'), `a casualty who already arrived is never shown on the way (${JSON.stringify([s.arrivedLine, s.arrivedBanner])})`);
   assert(s.noData.includes('אין מידע על הגעה'), `missing trip data is said, not hidden (got ${s.noData})`);
   assert(s.unknownMedic === null && s.stillUnknown === 'no_medic' && s.medicThere === null, `arrival before the trip row (${JSON.stringify([s.unknownMedic, s.stillUnknown, s.medicThere])})`);
