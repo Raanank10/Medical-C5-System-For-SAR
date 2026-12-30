@@ -226,6 +226,17 @@ async function checkPanel(browser, viewport) {
   assert(live.panel.includes('PHONE-LIVE-1') && live.panel.includes('PHONE-QUIET-2'), `${tag}: server presence rows missing: ${live.panel}`);
   assert(!live.panel.includes('PHONE-OTHER-3'), `${tag}: a device of an incident opened earlier is not listed here: ${live.panel}`);
   assert(live.silent[0] === 'PHONE-QUIET-2', `${tag}: the silent device must be listed first and marked: ${live.silent}`);
+  // No device of this incident reported: only this computer is listed, whether another incident's rows are held or none.
+  const noDevices = await page.evaluate(() => {
+    const kept = patients, rows = _remoteDevicePresence;
+    patients = [{ ...patients[0], lastTouchedBy: '(remote)', medic: '(remote)', lastModifiedAt: new Date().toISOString() }];
+    const ids = () => commandDeviceRows(patients).map((d) => d.id).join();
+    _remoteDevicePresence = rows.filter((d) => d.incident_id === 'another-incident'); const other = ids();
+    _remoteDevicePresence = []; const none = ids();
+    patients = kept; _remoteDevicePresence = rows;
+    return { other, none, me: getDeviceId() };
+  });
+  assert(noDevices.other === noDevices.me && noDevices.none === noDevices.me, `${tag}: no device is made up when none reported: ${JSON.stringify(noDevices)}`);
   await page.evaluate(() => { currentUser = null; activeIncident = null; _remoteDevicePresence = []; });
 
   // V2.99.127: the strip's colours plus "טרם מוין" add up to every casualty (B-04 is not sorted), and the
