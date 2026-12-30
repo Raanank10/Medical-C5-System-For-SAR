@@ -1011,6 +1011,33 @@ assert.deepEqual(rules.RESCUE_PRIORITIES, ["urgent", "pending", "not_urgent"]);
   for (const st of ["identified", "handed_over", "evacuated", undefined]) assert.equal(rules.blackReversalAllowed({ triage: "black", patientStatus: st }, "physician").reason, "not_black");
 }
 
+// How a vital moved (patient screen, owner 2026-12-28).
+{
+  const m = 60000;
+  const h = (...rows) => rows.map(([t, pulse]) => ({ t: t * m, pulse }));
+  const tr = (rows, shown = rows[rows.length - 1][1]) => {
+    const r = rules.vitalTrend(h(...rows), "pulse", shown);
+    return r && [r.from, r.delta, r.minutes];
+  };
+  assert.deepEqual(tr([[0, 104], [10, 114], [20, 122]]), [104, 18, 20], "a slow climb adds up");
+  assert.deepEqual(tr([[0, 140], [10, 90], [20, 115]]), [90, 25, 10], "an old fall never hides the rise after it");
+  assert.deepEqual(tr([[0, 80], [10, 80], [20, 80], [30, 95]]), [80, 15, 10], "a rise is timed from the last flat reading");
+  assert.deepEqual(tr([[0, 80], [10, 95], [20, 95]]), [80, 15, 20], "a flat last reading keeps the change before it");
+  assert.deepEqual(tr([[0, 80], [10, 80]]), [80, 0, 10], "no change");
+  assert.deepEqual(tr([[0, 100], [10, null], [20, 110]]), [100, 10, 20], "a check that skipped the pulse is not a reading");
+  assert.deepEqual(tr([[20, 110], [0, 100]], 110), [100, 10, 20], "readings are ordered by time");
+  assert.deepEqual(tr([[0, 104], [10, 114], [15, 113], [21, 122]]), [104, 18, 21], "a wobble of one beat does not reset the climb");
+  assert.deepEqual(tr([[0, 100], [10, 124], [20, 122]]), [100, 22, 20], "nor does it hide a rise that just ended");
+  assert.deepEqual(tr([[0, 140], [10, 119], [20, 122]]), [140, -18, 20], "nor a fall");
+  assert.deepEqual(tr([[0, 100], [10, 124], [20, 119]]), [124, -5, 10], "a step back of more than one beat is a new direction");
+  const rr = rules.vitalTrend([[0, 16], [1, 22], [2, 20], [3, 26]].map(([t, v]) => ({ t: t * m, rr: v })), "rr", 26);
+  assert.deepEqual([rr.from, rr.delta], [16, 10], "one missed breath is 2/min");
+  assert.deepEqual([rules.pulseLimits({}), rules.pulseLimits({ patientAge: 7 }), rules.pulseLimits({ patientAge: 8 })], [{ low: 60, high: 100 }, { low: 70, high: 140 }, { low: 60, high: 100 }]);
+  assert.equal(tr([[0, 100]]), null, "one reading is not a trend");
+  assert.equal(tr([[0, 100], [10, 110]], 90), null, "never a trend beside a value that is not its last reading");
+  assert.equal(rules.vitalTrend(undefined, "pulse", null), null);
+}
+
 // The medic list's vitals clock (V2.99.124): lateness beyond the interval, never counted from 1970.
 {
   const min = 60 * 1000;

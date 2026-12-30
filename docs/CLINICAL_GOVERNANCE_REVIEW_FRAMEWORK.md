@@ -93,6 +93,18 @@ Owner numbers of 2026-12-25, "could be changed later"; no published source. Ever
 
 **Questions for the reviewer**: should red patients alert sooner than yellow and green? An arrival marked at 19 minutes gives the first wait alert 49 minutes after the send; is that acceptable?
 
+## 9. Vital-Sign Words and Trend on the Patient Screen (V2.99.127)
+
+Display only: none of these change triage or raise an alert.
+
+| Parameter | Value | Status |
+|---|---|---|
+| Pulse word and color (`pulseLimits`) | Adults: low below 60, high above 100. Children under 8: low below 70, high above 140 | Clinically verified by the owner, 2026-12-28 |
+| SpO2 word and color | Low below 94, borderline 94-96 | Existing color limits; the words were approved with the screen design, 2026-12-28 |
+| Trend (`vitalTrend`) | From the start of the current rise or fall; a step back of up to pulse 4, breathing 2, SpO2 1 is counting noise | The noise steps come from how each vital is counted; not separately reviewed |
+
+**Questions for the reviewer**: Should a slow climb alert (104 to 122 in 20 minutes raises nothing, because the pulse flag needs a change of 25 between two checks)? AVPU "V" and "P" are yellow here, while MSTART sorts both as red: should they be red?
+
 ## What the System Already Does to Support Human Override
 
 Not everything above is a rigid, unoverridable rule — cataloging what already exists matters for the reviewer's assessment of overall risk:
