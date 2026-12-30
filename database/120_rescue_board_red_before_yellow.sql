@@ -7,8 +7,7 @@
 -- Only the order changes: columns, priority (urgent / pending / not_urgent), access check, owner,
 -- grants, SECURITY DEFINER and search_path stay (create or replace).
 -- Written against the live text (read-only 2026-12-30, md5 97d2c1c66aeca79ff1653d57342eff96 = database/104).
--- NOT APPLIED YET: waits for the owner's approval. Without it the phones of medical command already use
--- the new order while the rescue chain's board keeps the old one.
+-- Approved by the owner and applied live 2026-12-30.
 -- Rollback: run database/104 again.
 -- No begin/commit: apply_migration runs it in its own transaction.
 
