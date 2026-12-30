@@ -1124,7 +1124,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99130</div>
+      <div class="demo-kicker">Demo V2.99132</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1222,7 +1222,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99130</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99132</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1232,7 +1232,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99130</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99132</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -4190,7 +4190,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.130';
+const APP_VERSION = '2.99.132';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const WORK_STORAGE_KEY = 'c5-sentinel-sar-work-v1'; // signed in: the open incident's state, never read by demo mode
 const stateStorageKey = () => currentUser ? WORK_STORAGE_KEY : DEMO_STORAGE_KEY;
@@ -8889,13 +8889,11 @@ function showRoleDrilldown(key){
 }
 // Evacuation-priority ranking: a hard physiological deadline (tourniquet nearing its 120-minute
 // window) can outrank triage color, because for medevac sequencing that clock matters more than
-// the overall triage bucket. Extracted unchanged from the original companyEvacuationPriorityRows
-// so its existing behavior (and the CC "תעדוף פינוי פלוגתי" panel that already ships it) is
-// untouched - only pulled out so PC/CC full patient-list sorting can reuse the same ranking.
+// the overall triage bucket. Shared by the CC "תעדוף פינוי פלוגתי" panel and the PC/CC
+// full patient-list sorting.
 // Deceased (status deceased, or black) always last in the evacuation order, below everyone still
 // in care and below not-yet-sorted, whatever else is recorded (owner, 2026-10-23). The server's
-// get_rescue_patient_board() applies the same rule (database/074; the child band since 103), except
-// an adult at 8-9 breaths until database/104 is applied (WP-48).
+// get_rescue_patient_board() applies the same rule (database/074; the child band since 103).
 // A rescue phone with a board row goes by the server's mark alone, never by a triage left on the phone.
 function isDeceasedForEvac(p={}){ if(isRccViewer() && RESCUE_PRIORITY_LABELS[p.rescuePriority]) return rescueMarkedDead(p); return p.patientStatus==='deceased' || triageKey(p.triage)==='black' || rescueMarkedDead(p); }
 // Breathing at risk for the evacuation order: adults below 10 or above 30 (below 8 until 2026-12-11), children under 8 below 15
@@ -8908,15 +8906,18 @@ function rrAtRiskForEvac(p){
   // adults below 10 like MSTART's red (owner 2026-12-11; it was below 8, so 8-9 was red but not at risk)
   return C5Rules.isPediatricPatient(p) ? (rr<15 || rr>45) : (rr<10 || rr>30);
 }
+// Every red comes before a stabilized yellow (owner 2026-12-30): a red with AVPU A, normal breathing and
+// no tourniquet or airway care was ranked below it. The server's board does the same once database/120 is applied.
 function evacuationPriorityRank(p){
-  if(isDeceasedForEvac(p)) return {rank:5, reason:'נפטר — אחרון בסדר הפינוי', tqMin:null, tqRemaining:null};
+  if(isDeceasedForEvac(p)) return {rank:6, reason:'נפטר — אחרון בסדר הפינוי', tqMin:null, tqRemaining:null};
   const tqMin=p.tourniquet?.appliedAt ? Math.floor((Date.now()-p.tourniquet.appliedAt)/60000) : null;
   const tqRemaining=tqMin!==null ? Math.max(0,120-tqMin) : null;
-  let rank=4, reason='מעקב רגיל';
+  let rank=5, reason='מעקב רגיל';
   if(tqMin!==null && tqRemaining<45){ rank=0; reason=`חסם פעיל · נותרו ${tqRemaining} דק׳ לחלון 120`; }
   else if(tqMin!==null){ rank=1; reason=`חסם פעיל · ${tqMin} דק׳ מתוך 120`; }
   else if(p.triage==='red' && (['P','U'].includes(p.vitals?.avpu) || (p.txHistory||[]).some(tx=>String(tx.text||'').includes('נתיב אוויר')) || rrAtRiskForEvac(p))){ rank=2; reason='אדום · הכרה/נשימה/נתיב אוויר בסיכון'; }
-  else if(p.triage==='yellow' && ['observing','stabilizing'].includes(p.patientStatus)){ rank=3; reason='צהוב מיוצב'; }
+  else if(p.triage==='red'){ rank=3; reason='אדום'; }
+  else if(p.triage==='yellow' && ['observing','stabilizing'].includes(p.patientStatus)){ rank=4; reason='צהוב מיוצב'; }
   return {rank, reason, tqMin, tqRemaining};
 }
 // Evacuation-to-hospital list. Patients at the site's evacuation point or on the way to it
@@ -8927,13 +8928,13 @@ function companyEvacuationPriorityRows(pts=patients){
   const rows=pts.map(p=>{
     const {rank,reason,tqMin,tqRemaining}=evacuationPriorityRank(p);
     return {...p, evacRank:rank, evacReason:reason, tqMin, tqRemaining};
-  }).filter(p=>p.patientStatus==='evacuating' || (p.evacRank<4 && !['evacuated','handed_over','deceased'].includes(p.patientStatus)));
+  }).filter(p=>p.patientStatus==='evacuating' || (p.evacRank<5 && !['evacuated','handed_over','deceased'].includes(p.patientStatus)));
   rows.sort((a,b)=>a.evacRank-b.evacRank || ((b.tqMin||0)-(a.tqMin||0)));
   const shown=rows.slice(0,8).map(p=>{
     const atPoint=p.patientStatus==='evacuating';
     const where=atPoint?patientStatusLabel(p):'באתר החילוץ';
-    const label=p.evacRank===0?'עדיפות עליונה — חסם פחות מ־45 דק׳ לחלון':p.evacRank===1?'עדיפות 1 — חסם פעיל':p.evacRank===2?'עדיפות 2 — אדום הכרה / נשימה':p.evacRank===3?'עדיפות 3 — צהוב מיוצב':'ממתין לפינוי מד״א';
-    const reason=p.evacRank===4?'':`${p.evacReason} · `;
+    const label=p.evacRank===0?'עדיפות עליונה — חסם פחות מ־45 דק׳ לחלון':p.evacRank===1?'עדיפות 1 — חסם פעיל':p.evacRank===2?'עדיפות 2 — אדום הכרה / נשימה':p.evacRank===3?'עדיפות 3 — אדום':p.evacRank===4?'עדיפות 4 — צהוב מיוצב':'ממתין לפינוי מד״א';
+    const reason=p.evacRank===5?'':`${p.evacReason} · `;
     // Owner, 2026-10-24: trapped patients are treated before extraction; a free patient is carried
     // to the evacuation point by the rescuers, and is usually held back by too few civilian ambulances.
     const action=atPoint?(isAtEvacPoint(p)?'בנאפ״ל · ממתין לפינוי מד״א':'בדרך לנאפ״ל · ממתין לפינוי מד״א')
@@ -8946,22 +8947,22 @@ function companyEvacuationPriorityRows(pts=patients){
 }
 // Full-list evac-priority sort for PC/CC patient tile grids (as opposed to
 // companyEvacuationPriorityRows' top-8 highlight list): same ranking, extended to a total order.
-// Patients outside the four ranked tiers ("routine") are sub-ordered by triage color so the tail
+// Patients outside the ranked tiers ("routine") are sub-ordered by triage color so the tail
 // of the list still reads sensibly.
 const EVAC_COLOR_ORDER = {red:0, yellow:1, green:2, black:3, pending:4, unknown:4};
 function evacuationSortScore(p){
   const {rank, tqMin} = evacuationPriorityRank(p);
-  if(rank===5) return 9000;
-  if(rank<4) return rank*1000 - (tqMin||0);
+  if(rank===6) return 9000;
+  if(rank<5) return rank*1000 - (tqMin||0);
   const color = EVAC_COLOR_ORDER[triageKey(p.triage)] ?? 4;
-  return 4000 + color;
+  return 5000 + color;
 }
 function sortedPatientsByEvacPriority(list=patients){
   return [...list].sort((a,b)=>evacuationSortScore(a)-evacuationSortScore(b) || String(a.id).localeCompare(String(b.id)));
 }
 // rpc/rcc evacuation-order panel: same order PC/CC use (signed in, computed by the server in
 // get_rescue_patient_board(); otherwise sortedPatientsByEvacPriority), so rescue-chain and medical
-// command never disagree about who is evacuated first. No reason text: it would name the
+// command agree about who is evacuated first (once database/120 is applied: every red before a stabilized yellow). No reason text: it would name the
 // tourniquet, the colour or the vitals behind the order (database/074). Only the priority shows.
 // "חולץ" (owner, 2026-11-19): the RPC / RCC mark a trapped (or "אין גישה") casualty extracted.
 // The casualty goes to the evacuation point to meet a medic for the MIST handover: no longer
