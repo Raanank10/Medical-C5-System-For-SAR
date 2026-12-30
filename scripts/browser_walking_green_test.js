@@ -100,6 +100,19 @@ const ID = 'tour-r1';
       { const x = chosen(); late(36); tap('trapped', 'not_trapped'); out.newFinding.push([x.triage, !!x.sweepWarning].join()); }
       { const x = chosen(); late(36); closeSweepMarker(); out.newFinding.push([x.triage, !!x.sweepWarning].join()); }
       { const x = chosen(['avpu', 'V']); tap('trapped', 'not_trapped'); setSweepAgeBand('adult'); out.knownFinding = [x.triage]; tap('avpu', 'A'); out.knownFinding.push(x.triage); closeSweepMarker(); out.knownFinding.push(x.triage); }
+      // The same finding with another number, a repeated tap or the age is not a new one; a worse step or a return is.
+      const seen = (x, v) => { wait(); x.vitals = { ...x.vitals, ...v }; x.vitalsObserved = { ...x.vitalsObserved, ...observedFrom(v, Date.now(), 'remote') }; };
+      const pick = (v, colour = 'yellow') => { const x = normal(); if (v) seen(x, v); wait(); overrideSweepColor(colour); return x; };
+      const other = () => tap('trapped', 'not_trapped');
+      out.same = [[{ rr: 36 }, { rr: 34 }], [{ spo2: 90 }, { spo2: 92 }]].map(([a, b]) => { const x = pick(a); seen(x, b); other(); return x.triage; });
+      { const x = pick({ rr: 50 }); setSweepAgeBand('child'); out.same.push(x.triage); }
+      { const x = chosen(['avpu', 'V']); tap('avpu', 'V'); out.same.push(x.triage); }
+      { const x = chosen(['perfusion', 'carotid_only']); tap('perfusion', 'radial_weak'); out.same.push(x.triage); }
+      out.worse = [[{ avpu: 'V' }, { avpu: 'P' }], [{ bp_estimate: 'radial_weak' }, { bp_estimate: 'absent' }], [{ rr: 36 }, { rr: 0 }]].map(([a, b]) => { const x = pick(a); seen(x, b); other(); return x.triage; });
+      { const x = chosen(['avpu', 'V']); tap('avpu', 'A'); seen(x, { avpu: 'V' }); other(); out.worse.push(x.triage); }
+      { const x = pick(null, 'green'); seen(x, { avpu: 'V' }); tap('avpu', 'A'); out.rechecked = [x.triage, /אדום/.test(x.sweepWarning || '')].join(); }
+      const undo = (x, colour) => { clearBlackMarks(x, colour, Date.now()); x.triage = colour; x.patientStatus = 'stabilizing'; };
+      { const x = normal(); overrideSweepColor('black', true); seen(x, { spo2: 90 }); undo(x, 'yellow'); other(); out.undone = [x.triage]; seen(x, { rr: 36 }); other(); out.undone.push(x.triage); }
       { const x = chosen(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); out.neverBlackAlone = [x.triage, x.mstart.blackPending].join(); }
       // A black from another phone, or a refused undo: no sweep answer changes it.
       out.realBlack = Object.values(taps).map((t) => { const x = normal(); outside(x, 'black'); x.patientStatus = 'deceased'; t(); return [x.triage, x.patientStatus, x.mstart.blackPending].join(); });
@@ -116,7 +129,7 @@ const ID = 'tour-r1';
       elsewhere: Array(4).fill('red,red'), cardThenRed: Array(4).fill('red'), cardThenFinding: Array(3).fill('red'), loweredOnPurpose: 'yellow',
       realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'red',
       overOverride: ['yellow', 'red', 'yellow'], oldRedAnswer: 'red,true', oldRecord: 'yellow', heldSays: true, cancelledThenNormal: 'red',
-      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], neverBlackAlone: 'red,true',
+      breathesAfterAirway: 'red,red', newFinding: Array(6).fill('red,true'), knownFinding: ['yellow', 'yellow', 'yellow'], same: Array(5).fill('yellow'), worse: Array(4).fill('red'), rechecked: 'green,false', undone: ['yellow', 'red'], neverBlackAlone: 'red,true',
     });
 
     // 2. The vitals sheet: a full normal check.

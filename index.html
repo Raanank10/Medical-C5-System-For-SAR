@@ -8921,7 +8921,7 @@ function rrAtRiskForEvac(p){
   return C5Rules.isPediatricPatient(p) ? (rr<15 || rr>45) : (rr<10 || rr>30);
 }
 // Every red comes before a stabilized yellow (owner 2026-12-30): a red with AVPU A, normal breathing and
-// no tourniquet or airway care was ranked below it. The server's board does the same once database/120 is applied.
+// no tourniquet or airway care was ranked below it. The server's board does the same (database/120).
 function evacuationPriorityRank(p){
   if(isDeceasedForEvac(p)) return {rank:6, reason:'נפטר — אחרון בסדר הפינוי', tqMin:null, tqRemaining:null};
   const tqMin=p.tourniquet?.appliedAt ? Math.floor((Date.now()-p.tourniquet.appliedAt)/60000) : null;
@@ -8976,7 +8976,7 @@ function sortedPatientsByEvacPriority(list=patients){
 }
 // rpc/rcc evacuation-order panel: same order PC/CC use (signed in, computed by the server in
 // get_rescue_patient_board(); otherwise sortedPatientsByEvacPriority), so rescue-chain and medical
-// command agree about who is evacuated first (once database/120 is applied: every red before a stabilized yellow). No reason text: it would name the
+// command agree about who is evacuated first (every red before a stabilized yellow, database/120). No reason text: it would name the
 // tourniquet, the colour or the vitals behind the order (database/074). Only the priority shows.
 // "חולץ" (owner, 2026-11-19): the RPC / RCC mark a trapped (or "אין גישה") casualty extracted.
 // The casualty goes to the evacuation point to meet a medic for the MIST handover: no longer
@@ -12029,19 +12029,28 @@ function forgetWalking(p){
   p.mstartAuto=[];
 }
 // Why MSTART is red by what was really found (sweep answers, the vitals sheet, another phone).
-function redReasons(p){
+function observedForTriage(p){
   const obs=legacyObserved(p), v={};
   ['rr','spo2','avpu','bp_estimate'].forEach(k=>{ v[k]=obs[k] ? p.vitals?.[k] ?? null : null; });
   if(v.rr==null && p.vitals?.rr_range) v.rr=RR_RANGE_FOR_TRIAGE[p.vitals.rr_range]??null;
-  const s=C5Rules.suggestMstartTriage({vitals:v, patient:p});
-  return s.triage==='red' ? (s.reasons?.length ? s.reasons : [s.reason]) : [];
+  return v;
 }
-function redFinding(p){ return redReasons(p).join(' · '); }
-// A red finding that was not there when the medic chose the colour in the sweep.
-function findingSinceOverride(p){
-  const known=p.mstart?.overrideFindings;
-  return p.mstart?.overrideReason && Array.isArray(known) ? redReasons(p).filter(r=>!known.includes(r)).join(' · ') : '';
+function redFinding(p){
+  const s=C5Rules.suggestMstartTriage({vitals:observedForTriage(p), patient:p});
+  return s.triage==='red' ? s.reason : '';
 }
+// Which red findings there are, and how bad: 0 = not red. A changed number of the same finding (rate 36 to 34)
+// is not a new one; a worse step (AVPU V to P, weak to no pulse, a rate to no breathing) is.
+function redFindings(p){
+  const v=observedForTriage(p), red=(k)=>v[k]!=null && computeMstartTriage({[k]:v[k]}, p)==='red', rr=red('rr');
+  return {
+    apnoea:v.rr===0?1:0, slow:rr && v.rr>0 && v.rr<15?1:0, fast:rr && v.rr>=15?1:0, spo2:red('spo2')?1:0,
+    avpu:Math.max(0, ['A','V','P','U'].indexOf(v.avpu)),
+    pulse:red('bp_estimate') ? ({radial_weak:1, carotid_weak:2, absent:3})[v.bp_estimate]||1 : 0,
+    airway:p.mstart?.airwayOpened===true?1:0,
+  };
+}
+function newRedFinding(p, known){ const now=redFindings(p); return !!known && Object.keys(now).some(k=>now[k]>(known[k]||0)); }
 function clearWalkingBecause(p, message){
   if(p.mstart?.walking==='yes'){
     forgetWalking(p);
@@ -12064,16 +12073,11 @@ function syncPatientFromSweep(p, key=null){
   // After an undone black the chosen colour holds, unless the new answers themselves say red (or black,
   // which again needs the 2/2): then MSTART decides as usual.
   if(p.mstart.blackUndone && ['red','black'].includes(suggestedSweepColor({...p.mstart, overrideReason:''}))) Object.assign(p.mstart, {overrideReason:'', blackUndone:false});
-  // A red finding newer than the colour the medic chose in the sweep wins over it (owner 2026-12-30). The
-  // findings the medic already saw when choosing do not.
-  const newRed=before!=='black' && p.patientStatus!=='deceased' && !!p.mstart.overrideReason && p.mstart.color!=='red'
-    && (!!findingSinceOverride(p) || key==='airway' || (key==='breathing' && p.mstart.breathing==='no')
-      || (['perfusion','avpu'].includes(key) && suggestedSweepColor({[key]:p.mstart[key]})==='red'));
-  if(newRed) Object.assign(p.mstart, {overrideReason:'', blackUndone:false, heldColor:null});
-  const suggested=suggestedSweepColor(p.mstart);
+  const known=p.mstart.overrideReason ? p.mstart.overrideFindings || redFindings(p) : null; // before this answer
+  let suggested=suggestedSweepColor(p.mstart);
   // A cancelled suspicion used to leave blackConfirmed behind: it counts only while the casualty is black.
   if(p.mstart.blackConfirmed && p.triage!=='black' && p.patientStatus!=='deceased') p.mstart.blackConfirmed=false;
-  const blackDecided=p.patientStatus==='deceased' || p.mstart.blackConfirmed===true || !!p.mstart.overrideReason;
+  let blackDecided=p.patientStatus==='deceased' || p.mstart.blackConfirmed===true || !!p.mstart.overrideReason;
   p.mstartAt=p.mstartAt||{};
   if(key) p.mstartAt[key]=Date.now();
   const at=p.mstartAt, inferred=[...(p.mstartAuto||[]), ...(p.mstartInferred||[])];
@@ -12096,13 +12100,23 @@ function syncPatientFromSweep(p, key=null){
   fromSweep('avpu', 'avpu', p.mstart.avpu||null, !!p.mstart.avpu);
   fromSweep('bp_estimate', 'perfusion', {radial_strong:'radial_strong',radial_weak:'radial_weak',carotid_only:'carotid_weak',absent:'absent'}[p.mstart.perfusion]||null, !!p.mstart.perfusion);
   p.vitalsObserved=obs;
+  // A red finding newer than the colour the medic chose wins over it (owner 2026-12-30); those already known
+  // when choosing do not. One that cleared is forgotten, so it counts again if it comes back.
+  const newRed=!!p.mstart.overrideReason && before!=='black' && p.patientStatus!=='deceased' && newRedFinding(p, known);
+  if(newRed){
+    Object.assign(p.mstart, {overrideReason:'', blackUndone:false, heldColor:null});
+    suggested=suggestedSweepColor(p.mstart); blackDecided=p.mstart.blackConfirmed===true;
+  }else if(p.mstart.overrideReason){
+    const now=redFindings(p);
+    p.mstart.overrideFindings=Object.fromEntries(Object.keys(now).map(k=>[k, Math.min(now[k], known[k]||0)]));
+  }
   p.mstart.blackPending=suggested==='black' && !blackDecided;
   p.mstart.color=p.mstart.blackPending ? 'red' : suggested;
   // The colour follows what was found and is shown, also when the sweep did not ask it (owner 2026-12-30):
   // a red finding is never green or yellow, unless the medic chose the colour.
   const finding=blackDecided || !['green','yellow'].includes(suggested) ? '' : redFinding(p);
   if(finding){ p.mstart.color='red'; if(!p.sweepWarning) p.sweepWarning=`אדום לפי ממצא: ${finding}`; }
-  if(newRed && !p.sweepWarning) p.sweepWarning='אדום לפי ממצא חדש, שנרשם אחרי שהצבע נבחר ידנית.';
+  if(newRed && p.mstart.color==='red' && !p.sweepWarning) p.sweepWarning='אדום לפי ממצא חדש, שנרשם אחרי שהצבע נבחר ידנית.';
   // A colour set elsewhere is never lowered by a sweep answer; a more urgent one still counts, and says why.
   if(rank[p.mstart.heldColor]>(rank[p.mstart.color]||0)){
     p.mstart.color=p.mstart.heldColor;
@@ -12355,7 +12369,7 @@ function overrideSweepColor(color, confirmed=false){
   const algorithmColor=suggestedSweepColor({...p.mstart, overrideReason:''});
   p.mstart.color=p.mstart.sweepColor=color; p.mstart.heldColor=null;
   p.mstart.overrideReason=reason;
-  p.mstart.overrideFindings=redReasons(p);
+  p.mstart.overrideFindings=redFindings(p);
   p.mstart.blackUndone=false; // a new manual colour stands by itself
   p.triage=color; settlePrioritySuggestion(p);
   p.alert=['red','black'].includes(color);
@@ -12955,7 +12969,7 @@ function closeTourniquetLimbModal(e){ if(e.target.id==='tourniquet-limb-modal') 
 function closeSweepMarker(){
   // Vitals that arrived from another phone after the last tap count before the card closes.
   const p=activeSweepPatient();
-  if(p?.mstart && ['green','yellow'].includes(p.triage) && p.patientStatus!=='deceased' && (p.mstart.overrideReason ? findingSinceOverride(p) : redFinding(p))){
+  if(p?.mstart && ['green','yellow'].includes(p.triage) && p.patientStatus!=='deceased' && (p.mstart.overrideReason ? newRedFinding(p, p.mstart.overrideFindings) : redFinding(p))){
     syncPatientFromSweep(p, 'close');
     toast(`${p.visualId||p.id}: ${p.sweepWarning}`);
   }
@@ -15288,6 +15302,7 @@ function clearBlackMarks(p, triage, atMs, label='הסימון השחור בוט�
     p.sweepWarning='סימון חשד לנפטר בוטל — בדוק נשימה מחדש והמשך הערכה.';
   }
   if(p.vitals?.rr===0) p.vitals.rr=null; // "not breathing" from the black is no longer a current finding
+  if(p.mstart) p.mstart.overrideFindings=redFindings(p); // known when the colour was chosen
   p.blackUndoneAt=Number.isFinite(atMs)?atMs:Date.now();
   p.needsFullAssessment=needsAssessmentAfterUndo(p);
 }
