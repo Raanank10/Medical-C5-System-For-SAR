@@ -23,6 +23,7 @@ Checked by `scripts/browser_mobile_layout_test.js` at 375x812 and 412x915, RTL, 
 - Signed in, the nav shows the role and the email. "לא מקוון" (saved offline profile) comes first and is never cut short; only the email is.
 - No floating control above a screen's bottom bar (owner, 2026-12-24: the sweep's floating "+ פצוע | אותו אזור" covered "פצוע הבא" and the finish button, and was removed). The screen reserves room for its bottom bar so no content ends up under it.
 - One control per action on a screen (owner, 2026-10-23; sweep redone 2026-12-24): the MSTART sweep shows one red "add / next" control at a time. With a casualty card open it is "שמור ועבור לפצוע הבא באזור", which closes the card and opens the next casualty in the same zone in one tap (it stays pinned while scrolling, also in the box after black). With no card open (start of the sweep, or back to it) it is the in-page "סמן פצוע באזור" above the list. For whoever runs the sweep (a חוג״ד can too).
+- A red finding beats "הולך" (owner, 2026-12-30): the button is not selected, nothing is filled in, and the screen names the finding and asks to check it again. A sweep card that is red because of a finding the sweep did not ask (for example SpO₂ from another phone) says "אדום לפי ממצא".
 - One finish button for the sweep (owner, 2026-12-24): "סיימתי סריקת MSTART באזור הזה" in the bottom bar, dark so the red button stays the main action, and nowhere else (not on the card, the zone bar, after black or on the medic's home screen). After the last casualty the medic presses it rather than the red button. It asks first, because it sends the zone's summary to the חוג״ד and leaves the screen: the counts ("לא נמצאו פצועים באזור" for an empty zone), and a warning naming an open card with no colour or nothing marked; "חזור לסריקה" sends nothing.
 - Inside a casualty card nothing is positioned out of flow and nothing is wider than the card. Below 480px the ID takes its own line and the triage banner stacks its text above its source pill. Mixed Hebrew/Latin labels ("אדום / RED") are isolated per direction.
 - One red frame per card: the triage banner inside a card has no border of its own, and an unacknowledged alert pulses as a ring on the card's outline, without a blur around it.
@@ -172,7 +173,7 @@ The timer must stay visible in:
 - commander row
 - AAR / incident summary
 
-The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (once `database/120` is applied) (breathing at risk: adult below 10 or above 30, child below 15 or above 45, the same on both since `database/103` / `104`, WP-48).
+The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (breathing at risk: adult below 10 or above 30, child below 15 or above 45, the same on both since `database/103` / `104`, WP-48).
 
 The timer is not passive history. It is an active risk clock.
 
