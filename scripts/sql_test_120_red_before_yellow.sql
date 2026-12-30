@@ -1,8 +1,8 @@
--- Local test for database/119 (every red before a stabilized yellow, owner 2026-12-30), old order beside new.
+-- Local test for database/120 (every red before a stabilized yellow, owner 2026-12-30), old order beside new.
 -- Runs on a THROWAWAY Postgres (14+), never on the live project: it DROPS the public and app schemas.
 -- The guard stops it on any database that has the real schema. Synthetic data only.
---   psql -d <throwaway db> -v ON_ERROR_STOP=1 -f scripts/sql_test_119_red_before_yellow.sql
--- Expected: "119 test passed".
+--   psql -d <throwaway db> -v ON_ERROR_STOP=1 -f scripts/sql_test_120_red_before_yellow.sql
+-- Expected: "120 test passed".
 \set ON_ERROR_STOP 1
 do $guard$ begin
   if to_regclass('public.profiles') is not null or to_regclass('public.incidents') is not null then
@@ -30,8 +30,14 @@ insert into tourniquets select incident_id, id, now() - make_interval(mins => sp
 
 \ir ../database/104_rescue_board_adult_rr_below_10.sql
 select md5(pg_get_functiondef('public.get_rescue_patient_board(uuid)'::regprocedure)) as md5_104_live_was_97d2c1c66aeca79ff1653d57342eff96;
+create table fn_104 as select prosecdef, provolatile, proconfig, proowner, proacl::text acl, md5(pg_get_functiondef(oid)) m from pg_proc where oid = 'public.get_rescue_patient_board(uuid)'::regprocedure;
+do $$ begin assert (select m from fn_104) = '97d2c1c66aeca79ff1653d57342eff96', '104 here is not the live text'; end $$;
 create table old_board as select * from get_rescue_patient_board('00000000-0000-4000-8000-00000000000a');
-\ir ../database/119_rescue_board_red_before_yellow.sql
+\ir ../database/120_rescue_board_red_before_yellow.sql
+do $$ begin
+  assert (select (p.prosecdef, p.provolatile, p.proconfig, p.proowner, p.proacl::text) is not distinct from (f.prosecdef, f.provolatile, f.proconfig, f.proowner, f.acl)
+          from pg_proc p, fn_104 f where p.oid = 'public.get_rescue_patient_board(uuid)'::regprocedure), '120 changed the owner, grants, SECURITY DEFINER or search_path';
+end $$;
 create table new_board as select * from get_rescue_patient_board('00000000-0000-4000-8000-00000000000a');
 create view both_boards as
   select o.visual_id, p.current_triage t, p.current_status s, split_part(o.visual_id,'/',5) tq, o.evac_order o, n.evac_order n,
@@ -43,7 +49,7 @@ do $check$
 declare n int;
 begin
   if (select count(*) from new_board) <> 900 then raise exception 'rows'; end if;
-  -- every red alive is before every yellow without a tourniquet; it was not before 119
+  -- every red alive is before every yellow without a tourniquet; it was not before 120
   select count(*) into n from both_boards r, both_boards y where r.t='red' and not r.dead and y.t='yellow' and not y.dead and y.tq='none' and r.n > y.n;
   if n <> 0 then raise exception 'red after yellow: %', n; end if;
   select count(*) into n from both_boards r, both_boards y where r.t='red' and not r.dead and y.t='yellow' and not y.dead and y.tq='none' and r.o > y.o;
@@ -63,4 +69,4 @@ begin
   begin perform * from get_rescue_patient_board('00000000-0000-4000-8000-00000000000a'); raise exception 'a medic read the rescue board';
   exception when insufficient_privilege then null; end;
 end $check$;
-select '119 test passed' as result;
+select '120 test passed' as result;

@@ -173,7 +173,7 @@ The timer must stay visible in:
 - commander row
 - AAR / incident summary
 
-The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (breathing at risk: adult below 10 or above 30, child below 15 or above 45, the same on both since `database/103` / `104`, WP-48).
+The rescue chain (מ״מ, מ״פ חילוץ) does not see it (owner, 2026-10-23, `database/074`): tourniquet status is clinical. A patient with an active tourniquet still shows to them as **urgent** and comes first in their evacuation order, from the same ranking medical command uses (once `database/120` is applied) (breathing at risk: adult below 10 or above 30, child below 15 or above 45, the same on both since `database/103` / `104`, WP-48).
 
 The timer is not passive history. It is an active risk clock.
 

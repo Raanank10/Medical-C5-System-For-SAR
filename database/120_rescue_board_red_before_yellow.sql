@@ -62,7 +62,7 @@ begin
              when p.current_triage::text = 'red' and (vit.avpu in ('P','U')
                   or (case when p.is_pediatric then (vit.rr > 45 or vit.rr < 15) else (vit.rr > 30 or vit.rr < 10) end)
                   or airway.patient_id is not null) then 2
-             when p.current_triage::text = 'red' then 3 -- 119: every red before a stabilized yellow
+             when p.current_triage::text = 'red' then 3 -- 120: every red before a stabilized yellow
              when p.current_triage::text = 'yellow' and p.current_status::text in ('observing','stabilizing') then 4
              else 5
            end as rank_tier

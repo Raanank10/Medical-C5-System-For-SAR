@@ -8899,13 +8899,11 @@ function showRoleDrilldown(key){
 }
 // Evacuation-priority ranking: a hard physiological deadline (tourniquet nearing its 120-minute
 // window) can outrank triage color, because for medevac sequencing that clock matters more than
-// the overall triage bucket. Extracted unchanged from the original companyEvacuationPriorityRows
-// so its existing behavior (and the CC "תעדוף פינוי פלוגתי" panel that already ships it) is
-// untouched - only pulled out so PC/CC full patient-list sorting can reuse the same ranking.
+// the overall triage bucket. Shared by the CC "תעדוף פינוי פלוגתי" panel and the PC/CC
+// full patient-list sorting.
 // Deceased (status deceased, or black) always last in the evacuation order, below everyone still
 // in care and below not-yet-sorted, whatever else is recorded (owner, 2026-10-23). The server's
-// get_rescue_patient_board() applies the same rule (database/074; the child band since 103), except
-// an adult at 8-9 breaths until database/104 is applied (WP-48).
+// get_rescue_patient_board() applies the same rule (database/074; the child band since 103).
 // A rescue phone with a board row goes by the server's mark alone, never by a triage left on the phone.
 function isDeceasedForEvac(p={}){ if(isRccViewer() && RESCUE_PRIORITY_LABELS[p.rescuePriority]) return rescueMarkedDead(p); return p.patientStatus==='deceased' || triageKey(p.triage)==='black' || rescueMarkedDead(p); }
 // Breathing at risk for the evacuation order: adults below 10 or above 30 (below 8 until 2026-12-11), children under 8 below 15
@@ -8919,7 +8917,7 @@ function rrAtRiskForEvac(p){
   return C5Rules.isPediatricPatient(p) ? (rr<15 || rr>45) : (rr<10 || rr>30);
 }
 // Every red comes before a stabilized yellow (owner 2026-12-30): a red with AVPU A, normal breathing and
-// no tourniquet or airway care was ranked below it. The server's board follows database/119.
+// no tourniquet or airway care was ranked below it. The server's board does the same once database/120 is applied.
 function evacuationPriorityRank(p){
   if(isDeceasedForEvac(p)) return {rank:6, reason:'נפטר — אחרון בסדר הפינוי', tqMin:null, tqRemaining:null};
   const tqMin=p.tourniquet?.appliedAt ? Math.floor((Date.now()-p.tourniquet.appliedAt)/60000) : null;
@@ -8974,7 +8972,7 @@ function sortedPatientsByEvacPriority(list=patients){
 }
 // rpc/rcc evacuation-order panel: same order PC/CC use (signed in, computed by the server in
 // get_rescue_patient_board(); otherwise sortedPatientsByEvacPriority), so rescue-chain and medical
-// command never disagree about who is evacuated first. No reason text: it would name the
+// command agree about who is evacuated first (once database/120 is applied: every red before a stabilized yellow). No reason text: it would name the
 // tourniquet, the colour or the vitals behind the order (database/074). Only the priority shows.
 // "חולץ" (owner, 2026-11-19): the RPC / RCC mark a trapped (or "אין גישה") casualty extracted.
 // The casualty goes to the evacuation point to meet a medic for the MIST handover: no longer
