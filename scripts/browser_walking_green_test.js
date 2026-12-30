@@ -81,6 +81,15 @@ const ID = 'tour-r1';
       out.cardThenRed = Object.values(taps).map((t) => { const x = normal(); card(x, 'yellow'); outside(x, 'red'); t(); return x.triage; });
       out.cardThenFinding = [['breathing', 'no'], ['perfusion', 'absent'], ['avpu', 'P']].map(([k, v]) => { const x = normal(); card(x, 'green'); tap(k, v); return x.triage; });
       { const x = normal(); outside(x, 'red'); tap('avpu', 'A'); overrideSweepColor('yellow'); tap('trapped', 'not_trapped'); out.loweredOnPurpose = x.triage; }
+      // The newest decision wins over an older override of the sweep; a corrected old record is not stuck.
+      { const x = normal(); overrideSweepColor('red'); card(x, 'yellow'); tap('trapped', 'not_trapped'); out.overOverride = [x.triage]; }
+      { const x = normal(); overrideSweepColor('yellow'); card(x, 'green'); tap('avpu', 'P'); out.overOverride.push(x.triage); }
+      { const x = normal(); clearBlackMarks(x, 'red', Date.now()); x.triage = 'red'; card(x, 'yellow'); tap('breathing', 'yes'); tap('avpu', 'A'); out.overOverride.push(x.triage); }
+      { const x = normal(); tap('avpu', 'V'); card(x, 'yellow'); tap('trapped', 'not_trapped'); out.oldRedAnswer = [x.triage, /אדום לפי תשובות/.test(x.sweepWarning)].join(); }
+      { const x = normal(); tap('avpu', 'V'); delete x.mstart.sweepColor; delete x.mstart.heldColor; tap('avpu', 'A'); out.oldRecord = x.triage; }
+      { const x = normal(); outside(x, 'red'); tap('avpu', 'A'); out.heldSays = /מחוץ לסריקה/.test(x.sweepWarning); }
+      { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); confirmSuspectedNotSalvageable(true); tap('breathing', 'yes');
+        cancelSuspectedNotSalvageable(); tap('breathing', 'yes'); tap('perfusion', 'radial_strong'); tap('avpu', 'A'); out.cancelledThenNormal = x.triage; }
       // A black from another phone, or a refused undo: no sweep answer changes it.
       out.realBlack = Object.values(taps).map((t) => { const x = normal(); outside(x, 'black'); x.patientStatus = 'deceased'; t(); return [x.triage, x.patientStatus, x.mstart.blackPending].join(); });
       { startSweepCasualtyMarker(); const x = p(); tap('breathing', 'no'); x.mstart.airwayOpened = true; setBreathingAfterAirway('no'); confirmSuspectedNotSalvageable(true); tap('breathing', 'yes'); out.realBlack.push([x.triage, x.patientStatus, x.mstart.blackPending].join()); }
@@ -95,6 +104,7 @@ const ID = 'tour-r1';
       airway: 'yellow,', child: 'red', adult: 'yellow', lateRate: 'red,', byHand: 'red',
       elsewhere: Array(4).fill('red,red'), cardThenRed: Array(4).fill('red'), cardThenFinding: Array(3).fill('red'), loweredOnPurpose: 'yellow',
       realBlack: Array(5).fill('black,deceased,false'), airwayAfter: 'yellow',
+      overOverride: ['yellow', 'red', 'yellow'], oldRedAnswer: 'red,true', oldRecord: 'yellow', heldSays: true, cancelledThenNormal: 'yellow',
     });
 
     // 2. The vitals sheet: a full normal check.
@@ -139,9 +149,9 @@ const ID = 'tour-r1';
         return [state.triage, state.rapidWalking, /אדום/.test(document.getElementById('triage-suggestion-text').innerText)].join(); };
       const W = ['walking', 'הולך'];
       return { found: [{ bleeding: true }, { breathing: false }, { conscious: false }, { actions: { airway: true } }].map((im) => run(im, [W])), trapped: run({ trapStatus: 'trapped' }, [W]),
-        answered: run({ conscious: false }, [['avpu', 'AVPU = A'], W]), stopped: run({ bleeding: true }, [['bleeding', 'לא'], W]) };
+        answered: run({ conscious: false }, [['avpu', 'AVPU = A'], W]), implied: run({ breathing: false }, [['avpu', 'AVPU = A'], W]), breathes: run({ breathing: false }, [['breathing', 'נושם'], W]), stopped: run({ bleeding: true }, [['bleeding', 'לא'], W]) };
     });
-    assert.deepEqual(both, { found: Array(4).fill('red,,true'), trapped: 'yellow,,false', answered: 'green,true,false', stopped: 'green,true,false' });
+    assert.deepEqual(both, { found: Array(4).fill('red,,true'), trapped: 'yellow,,false', answered: 'green,true,false', implied: 'red,,true', breathes: 'green,true,false', stopped: 'green,true,false' });
 
     // 4. The immediate screen.
     const immediate = await page.evaluate(() => {
@@ -153,6 +163,9 @@ const ID = 'tour-r1';
     });
     assert.deepEqual(immediate, { walks: 'green,true,true', before: 'red,,false', after: 'red,false,false', apnoea: 'red,,', bleeding: 'red,,', trapped: 'red,,', rechecked: 'green,true,true' });
 
+    // A long message is readable on a phone: inside the screen, on several lines.
+    const box = await page.evaluate(() => { toast('נרשם ממצא אדום (הכרה לא תקינה) — ״הולך״ לא מסווג ירוק. בדוק שוב את הממצא.'); const r = document.body.lastElementChild.getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth]; });
+    assert.deepEqual(box, [true, true]);
     assert.deepEqual(errors, []);
     console.log('Walking / green test passed.');
   } finally { await browser.close(); }

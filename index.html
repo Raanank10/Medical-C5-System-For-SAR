@@ -5987,7 +5987,7 @@ function timeAgoLabel(ms){
 }
 function toast(text){
   const msg=document.createElement('div');
-  msg.style.cssText='position:fixed;top:80px;left:50%;transform:translateX(-50%);background:var(--accent);color:white;padding:12px 18px;border-radius:12px;font-size:14px;font-weight:800;z-index:500;white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,0.35)';
+  msg.style.cssText='position:fixed;top:80px;left:50%;transform:translateX(-50%);background:var(--accent);color:white;padding:12px 18px;border-radius:12px;font-size:14px;font-weight:800;z-index:500;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,0.35)';
   msg.textContent=text;
   document.body.appendChild(msg);
   setTimeout(()=>msg.remove(),2200);
@@ -12044,7 +12044,12 @@ function clearWalkingBecause(p, message){
 // key: the answer just given; p.mstartAt keeps when each one was. The newest finding wins: a tap on
 // something else never replaces what the vitals sheet or another phone found after the sweep answer.
 function syncPatientFromSweep(p, key=null){
-  const before=p.triage;
+  const before=p.triage, rank={green:1,yellow:2,red:3};
+  // Set elsewhere (the card, an accepted suggestion, another phone) since the last sweep answer: newer than
+  // an override made in the sweep before it.
+  const outside=before!==(p.mstart.sweepColor ?? p.mstart.color ?? null) && !!rank[before];
+  if(outside) Object.assign(p.mstart, {heldColor:before, overrideReason:'', blackUndone:false});
+  if(/^(אדום לפי|הצבע נקבע)/.test(p.sweepWarning||'')) p.sweepWarning='';
   // WP-48 (owner 2026-11-29): MSTART's black ("לא נושם אחרי פתיחת נתיב אוויר") is only a
   // suggestion until "אשר חשד" passes the 2/2; until then the casualty stays red, so nothing black
   // reaches the server or another phone on one tap. A confirmed or overridden black stays black.
@@ -12083,12 +12088,11 @@ function syncPatientFromSweep(p, key=null){
   // a red finding is never green or yellow, unless the medic chose the colour.
   const finding=blackDecided || !['green','yellow'].includes(suggested) ? '' : redFinding(p);
   if(finding){ p.mstart.color='red'; if(!p.sweepWarning) p.sweepWarning=`אדום לפי ממצא: ${finding}`; }
-  else if(String(p.sweepWarning||'').startsWith('אדום לפי ממצא')) p.sweepWarning='';
-  // A colour set elsewhere since the last sweep answer (the card, an accepted suggestion, another phone) is
-  // never lowered by a sweep answer; a more urgent one still counts. The medic lowers it on purpose.
-  const rank={green:1,yellow:2,red:3};
-  if(before!==(p.mstart.sweepColor||null) && rank[before]) p.mstart.heldColor=before;
-  if(rank[p.mstart.heldColor]>(rank[p.mstart.color]||0)) p.mstart.color=p.mstart.heldColor;
+  // A colour set elsewhere is never lowered by a sweep answer; a more urgent one still counts, and says why.
+  if(rank[p.mstart.heldColor]>(rank[p.mstart.color]||0)){
+    p.mstart.color=p.mstart.heldColor;
+    if(!p.sweepWarning) p.sweepWarning='הצבע נקבע מחוץ לסריקה, ותשובה כאן לא מורידה אותו. להורדה: בחר צבע ידנית.';
+  }else if(outside && p.mstart.color==='red' && before!=='red' && !p.sweepWarning) p.sweepWarning='אדום לפי תשובות הסריקה. אם המצב השתנה — עדכן את התשובה.';
   // A confirmed black is changed only by its own undo (who may, and why), never by a sweep answer.
   if(before==='black' || p.patientStatus==='deceased'){
     p.mstart.color=before; p.mstart.blackPending=false;
@@ -12314,7 +12318,7 @@ function cancelSuspectedNotSalvageable(){
   p.triage='red'; settlePrioritySuggestion(p);
   p.mstart.color='red';
   // Still "not breathing" (red) until breathing is checked again; black needs a new recheck and the 2/2.
-  Object.assign(p.mstart, {blackContinuationOpen:false, blackConfirmed:false, blackPending:false, breathingAfterAirway:null});
+  Object.assign(p.mstart, {blackContinuationOpen:false, blackConfirmed:false, blackPending:false, breathingAfterAirway:null, sweepColor:'red', heldColor:null});
   if(p.mstart.breathing==='no') p.mstart.airwayPrompt=p.mstart.airwayOpened ? 'check_breathing' : 'needs_airway';
   p.patientStatus='stabilizing';
   p.suspectedNotSalvageable=false;
@@ -12334,7 +12338,7 @@ function overrideSweepColor(color, confirmed=false){
   p.mstart=p.mstart||{};
   // What MSTART itself suggests from the answers, before this override replaces it.
   const algorithmColor=suggestedSweepColor({...p.mstart, overrideReason:''});
-  p.mstart.color=color;
+  p.mstart.color=p.mstart.sweepColor=color; p.mstart.heldColor=null;
   p.mstart.overrideReason=reason;
   p.mstart.blackUndone=false; // a new manual colour stands by itself
   p.triage=color; settlePrioritySuggestion(p);
@@ -15262,7 +15266,7 @@ function clearBlackMarks(p, triage, atMs, label='הסימון השחור בוט�
   p.physicianDeathConfirmedAt=null; p.physicianDeathConfirmedBy=null;
   p.suspectedNotSalvageable=false;
   if(p.mstart){
-    Object.assign(p.mstart, {color:triage, overrideReason:label, blackUndone:true, blackConfirmed:false, blackPending:false, blackContinuationOpen:false,
+    Object.assign(p.mstart, {color:triage, sweepColor:triage, heldColor:null, overrideReason:label, blackUndone:true, blackConfirmed:false, blackPending:false, blackContinuationOpen:false,
       walking:null, breathing:null, perfusion:null, avpu:null, airwayOpened:false, breathingAfterAirway:null, airwayPrompt:null});
     p.mstartAuto=[]; p.mstartInferred=[];
     p.sweepWarning='סימון חשד לנפטר בוטל — בדוק נשימה מחדש והמשך הערכה.';
@@ -15680,7 +15684,7 @@ function clearRapidAutoSelections(){
 // here by a tap (what "walking" filled in is no answer).
 function immediateRedFinding(){
   const im=state.immediate||{}, auto=state.autoVitals||[];
-  if(im.breathing===false && !(flowVitals.rr>0) && !(state.rapidBreathing==='yes' && !auto.includes('breathing'))) return 'לא נושם';
+  if(im.breathing===false && !(flowVitals.rr>0) && !(state.rapidBreathing==='yes' && state.rapidBreathingTapped)) return 'לא נושם';
   if(im.conscious===false && !(flowVitals.avpu && !auto.includes('avpu'))) return 'הכרה לא תקינה';
   if(im.bleeding===true && state.rapidMajorBleeding!==false) return 'דימום מסיבי';
   return Object.values(im.actions||{}).some(Boolean) ? 'בוצעה פעולה מצילת חיים' : '';
@@ -15753,6 +15757,7 @@ function selectRapidBreathing(btn, isBreathing, auto=false){
   counts.rr30 = isBreathing ? 8 : 0;
   flowVitals.rr = isBreathing ? null : 0;
   state.rapidBreathing = isBreathing ? 'yes' : 'no';
+  state.rapidBreathingTapped = !auto; // not implied by "walking" or by an AVPU answer
   markAutoVital('breathing', auto);
   if(auto) saveLocalEvent({type:'RAPID_WALKING_AUTO_FILLED_VITALS',detail:'Walking patient auto-set breathing yes',warn:false,payload_json:{assumption:'walking_implies_breathing'}});
   if(!auto) checkRapidWalking();
