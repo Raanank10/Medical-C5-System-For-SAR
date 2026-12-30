@@ -4095,6 +4095,8 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 const APP_VERSION = '2.99.126';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
+const WORK_STORAGE_KEY = 'c5-sentinel-sar-work-v1'; // signed in: the open incident's state, never read by demo mode
+const stateStorageKey = () => currentUser ? WORK_STORAGE_KEY : DEMO_STORAGE_KEY;
 const RECOMMENDATION_ACK_KEY = 'c5_sentinel_recommendation_ack_v1';
 const OBSERVER_NOTES_KEY = 'c5-sentinel-sar-observer-notes-v1';
 const CONFLICT_LOG_KEY = 'c5-sentinel-sar-conflict-log-v1';
@@ -5016,7 +5018,7 @@ async function hydrateSecureCaches(){
 function resetLocalPinAndWipe(){
   if(!confirm('פעולה זו תמחק את כל הנתונים המקומיים במכשיר זה (כולל פצועים שטרם סונכרנו לשרת) ותאפס את קוד הגישה. נתונים שכבר סונכרנו לשרת אינם בסכנה ויטענו מחדש בכניסה הבאה. פעולה זו בלתי הפיכה. להמשיך?')) return;
   DEMO_KEYS_TO_PURGE.forEach(k=>{ try{ localStorage.removeItem(k); }catch(e){} });
-  try{ localStorage.removeItem(PIN_VERIFIER_KEY); }catch(e){}
+  try{ localStorage.removeItem(WORK_STORAGE_KEY); localStorage.removeItem(PIN_VERIFIER_KEY); }catch(e){}
   location.reload();
 }
 
@@ -5203,6 +5205,7 @@ async function signOut(){
   if(client){ try{ await client.auth.signOut(); }catch(e){} }
   try{ localStorage.removeItem(LAST_PROFILE_KEY); }catch(e){}
   currentUser=null;
+  runSerialized(DEMO_STORAGE_KEY, async ()=>localStorage.removeItem(WORK_STORAGE_KEY)); // after any save already running
   _realCompanies=null; _realPlatoons=[]; _realPlatoonMembers=[]; _realMembersLoaded=false; _myCompanyId=null; _myPlatoonId=null; _myDisplayName='';
   deactivateIncidentContext();
   renderAuthStatus();
@@ -6973,7 +6976,6 @@ function emptySiteData(){
 function clearDemoScenario({confirmReset=true}={}){
   if(blockDemoDataWhileLoggedIn()) return false;
   if(!safeScopedDemoReset({confirmReset})) return false;
-  _savedWorkRead=true;
   patients=[];
   reinforcementRequests=[]; pcReviews=[];
   pcTruckStock={...PC_TRUCK_BASELINE};
@@ -7008,7 +7010,6 @@ function clearDemoScenario({confirmReset=true}={}){
 function clearDemoPatientsOnly({confirmReset=true}={}){
   if(blockDemoDataWhileLoggedIn()) return false;
   if(confirmReset && !confirm('פעולה זו תנקה את נתוני הפצועים בדמו בלבד. להמשיך?')) return false;
-  _savedWorkRead=true;
   patients=[];
   reinforcementRequests=reinforcementRequests.filter(r=>r.type!=='death_certification_request' && r.type!=='medical_reinforcement' && r.type!=='resupply');
   pcReviews=[];
@@ -7032,21 +7033,23 @@ function saveDemoState(){
   markEverTrapped(patients);
   return runSerialized(DEMO_STORAGE_KEY, async ()=>{
     try{
-      // Between a reload and re-entering the incident, memory is empty and the saved casualties are the
-      // only copy on the phone: nothing may write over them (e.g. the app sent to the background).
-      if(_savedWork && !_workingIncidentId) return;
-      const raw=await secureGetItem(DEMO_STORAGE_KEY);
+      const key=stateStorageKey(), userId=currentUser?.id;
+      const raw=await secureGetItem(key);
       if(raw){
         const current=JSON.parse(raw);
-        if(current.owner && !_savedWorkRead && !patients.length) return;
+        // Signed in, before the save was read back: it is the only copy, nothing may write over it.
+        if(userId && !_savedWorkRead && current.owner?.userId===userId && current.patients?.length && !patients.length) return;
         if(current.revision && current.revision > demoRevision){
           conflictLog().push({timestamp:new Date().toISOString(),device_id:getDeviceId(),local_revision:demoRevision,stored_revision:current.revision,reason:'last_write_conflict_detected'});
           await persistConflictLog();
         }
       }
       if(_demoSandbox) return; // queued before a sandbox opened: it would store the sample data (WP-43)
+      if((currentUser?.id)!==userId) return; // signed in or out while reading: the next save has the right key
       demoRevision += 1;
-      await secureSetItem(DEMO_STORAGE_KEY, JSON.stringify({schemaVersion:6,appVersion:APP_VERSION,owner:currentUser?{userId:currentUser.id, incidentId:_workingIncidentId}:null,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,rescueDead:rescueDeadToSave(),pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt}));
+      const live={schemaVersion:6,appVersion:APP_VERSION,owner:currentUser?{userId:currentUser.id, incidentId:_workingIncidentId}:null,revision:demoRevision,savedAt:new Date().toISOString(),experimentStartedAt,experimentPhase,siteData,patients,reinforcementRequests,pcReviews,rescueDead:rescueDeadToSave(),pcTruckStock,companyStock,handledPatientIds,medicIncidentAssignments,demoSyncMode,lastSyncAt,lastServerContactAt};
+      // Between the read-back and entering an incident memory is empty: the casualties saved stay as they are.
+      await secureSetItem(key, JSON.stringify(_savedWork && !_workingIncidentId ? {..._savedWork, revision:live.revision, rescueDead:live.rescueDead} : live));
     }catch(e){}
   });
 }
@@ -7061,7 +7064,7 @@ function readSavedWork(){
   return runSerialized(DEMO_STORAGE_KEY, async ()=>{
     if(_savedWorkRead) return;
     let saved=null;
-    try{ saved=JSON.parse(await secureGetItem(DEMO_STORAGE_KEY)||'null'); }catch(e){}
+    try{ saved=JSON.parse(await secureGetItem(WORK_STORAGE_KEY)||'null'); }catch(e){}
     if(currentUser?.id!==userId) return;
     _savedWorkRead=true;
     if(!saved) return;
@@ -7073,7 +7076,10 @@ function readSavedWork(){
 }
 function restoreSavedWork(saved){
   const obj=x=>(x && typeof x==='object' && !Array.isArray(x))?x:{};
-  patients=saved.patients;
+  // The first server answer is applied even at the version already seen: a change the server refused
+  // raises no version, and a casualty wrongly kept as handed over would have no tourniquet alert.
+  patients=saved.patients.map(p=>({...p, _recheckServer:true}));
+  if(!lastServerContactAt && Number(saved.lastServerContactAt)>0) lastServerContactAt=saved.lastServerContactAt; // how old the picture is
   siteData={...emptySiteData(), ...obj(saved.siteData)};
   reinforcementRequests=Array.isArray(saved.reinforcementRequests)?saved.reinforcementRequests:[];
   pcReviews=(Array.isArray(saved.pcReviews)?saved.pcReviews:[]).filter(r=>r && typeof r==='object' && r.id);
@@ -7084,9 +7090,9 @@ function restoreSavedWork(saved){
   // D1: a level crossed while the app was closed alerts on open.
   setTimeout(()=>{ checkTourniquetTimeAlerts(); checkPcReviewAlerts(); }, 0);
 }
+// Leaves the phone: the server's list says the incident is closed, or no longer this user's.
 function dropSavedWork(){ if(_savedWork){ _savedWork=null; saveDemoState(); } }
 function loadStoredDemoState(){
-  _savedWorkRead=true;
   return runSerialized(DEMO_STORAGE_KEY, async ()=>{
     try{
       const raw=await secureGetItem(DEMO_STORAGE_KEY);
@@ -16755,7 +16761,7 @@ async function saveModalVitals(){
   const p=patients.find(x=>x.id===modalPid); if(!p) return;
   const medicName=getDeviceId();
   try{
-    const saved=JSON.parse(await secureGetItem(DEMO_STORAGE_KEY)||'{}');
+    const saved=JSON.parse(await secureGetItem(stateStorageKey())||'{}');
     const savedPatient=(saved.patients||[]).find(x=>x.id===modalPid);
     if(savedPatient?.lastModifiedAt && modalOpenedLastModified && savedPatient.lastModifiedAt!==modalOpenedLastModified){
       conflictLog().push({timestamp:new Date().toISOString(),patient_id:modalPid,device_id:medicName,opened_at:modalOpenedLastModified,stored_at:savedPatient.lastModifiedAt,reason:'simultaneous_patient_edit'});
@@ -18538,7 +18544,6 @@ function enterCcAllIncidentsView(){ enterAllIncidentsView('cc'); }
 // CC and RCC start from every open incident (no incident open on the phone); a row opens one.
 function enterAllIncidentsView(role){
   if(!currentUser) return;
-  dropSavedWork();
   if(activeIncident){
     activeIncident=null;
     _workingIncidentId=null;
@@ -19363,6 +19368,7 @@ async function refreshOpenIncidents(){
   _incidentListError='';
   _openIncidents=Array.isArray(result.data)?result.data:[];
   _openIncidentsAt=Date.now();
+  if(_savedWork && !_openIncidents.some(i=>i.id===_savedWork.owner.incidentId)) dropSavedWork();
   // A refresh already in flight when a guided tour opened lands with currentUser=null (the tour's
   // sandbox): keep the list, skip the per-role pulls; the tour's exit refreshes again (WP-44 review).
   if(!currentUser || inDemoSandbox()) return true;
@@ -19520,7 +19526,7 @@ async function enterIncidentContextAfterLogin(){
     // blocking the field device on a list it cannot load (offline-first).
     if(!listed){ await activateIncident(stored); return; }
   }
-  dropSavedWork(); // the incident is closed, or no longer this user's
+  if(listed) dropSavedWork();
   openIncidentPicker();
   // A medic the PC already assigned goes straight into that incident (pullIncidentAssignmentState).
   pullIncidentAssignmentState();
@@ -20984,7 +20990,8 @@ function applyProjectedPatientState(rows){
       }
       const undo=blackUndoOutcome(existing, row);
       if(undo==='wait') continue;
-      if(!undo && existing._serverVersion!=null && row.version!=null && row.version<=existing._serverVersion) continue;
+      if(!undo && !existing._recheckServer && existing._serverVersion!=null && row.version!=null && row.version<=existing._serverVersion) continue;
+      delete existing._recheckServer;
       // Another phone's patient: the age group the server projected from its create event
       // (database/093), which may land after this phone first saw the patient.
       if(existing.sourcedFromRemote && row.is_pediatric!=null){
