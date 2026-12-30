@@ -177,6 +177,26 @@ async function otherPhone(browser) {
     applyPatientTransit([{ id: 'n5', destination: 'evac_point', sent_at: ago(4), arrived_at: ago(1), arrived_role: 'medic', medic_at: ago(1) }], 'SITE_A');
     out.arrivedLine = document.querySelector('#evac-point-banner [data-evac-text="n5"]')?.textContent;
     await new Promise((r) => setTimeout(r, 400)); out.arrivedBanner = document.getElementById('evac-point-banner')?.innerText || ''; closeEvacPointBanner();
+    // The same before the banner is drawn: an ambulance arrival has no banner of its own to correct it.
+    patients.splice(0, patients.length); patients.push(rec('n7')); noteEvacPointNews(__p('n7'), 'sent', Date.now());
+    applyPatientTransit([{ id: 'n7', destination: 'ambulance', sent_at: ago(4), arrived_at: ago(1), arrived_role: 'medic', medic_at: ago(1) }], 'SITE_A');
+    await new Promise((r) => setTimeout(r, 400)); out.arrivedFirst = document.querySelector('#evac-point-banner [data-evac-text="n7"]')?.textContent; closeEvacPointBanner();
+    // The trip answers before the status: the status pull asks for it again, once, not 45 seconds later.
+    // While a trip pull is still running (the usual order) there is no second call.
+    const client = getSupabaseClient, inc = SITE_TO_INCIDENT_ID.SITE_A; let calls = 0, hold = null;
+    const row = (id) => ({ id, incident_id: inc, visual_id: id, version: 1, current_triage: 'red', current_status: 'evacuating', status_recorded_at: ago(1), access_status: 'free' });
+    const run = async (id, tripFirst) => {
+      patients.splice(0, patients.length); calls = 0; hold = null;
+      const q = { select: () => q, eq: () => q, then: (ok) => Promise.resolve({ error: null, data: q.t === 'patients' ? [row(id)] : [] }).then(ok) };
+      getSupabaseClient = () => ({ from: (t) => { q.t = t; return q; }, rpc: async (name) => {
+        if (name !== 'get_patient_transit') return { error: { message: 'no function' } };
+        calls++; if (!tripFirst) await new Promise((r) => { hold = r; });
+        return { error: null, data: [{ id, destination: 'ambulance', sent_at: ago(1) }] }; } });
+      const trip = pullPatientTransit(inc); if (tripFirst) await trip;
+      await pullProjectedPatientState(inc); if (hold) hold(); await trip; await new Promise((r) => setTimeout(r, 400));
+      const text = document.querySelector(`#evac-point-banner [data-evac-text="${id}"]`)?.textContent; closeEvacPointBanner(); return [calls, text].join();
+    };
+    out.tripFirst = await run('n8', true); out.tripLast = await run('n9', false); getSupabaseClient = client;
     // The trip data never comes: after two minutes the phone says so instead of staying silent.
     patients.splice(0, patients.length); patients.push(rec('o3'));
     __p('o3').tripPendingSince -= 3 * 60000; out.noData = transitIssue(__p('o3'))?.title || '';
@@ -204,6 +224,8 @@ async function otherPhone(browser) {
   assert(s.lateBefore.join() === Array(5).fill('יצא לפינוי').join(), `before the trip is pulled no destination is claimed (${s.lateBefore})`);
   assert(s.lateAfter.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי,יצא לפינוי,יצא לפינוי' && s.lateSame === 'true,true,0', `the open banner says where to once the trip comes, in place (${JSON.stringify([s.lateAfter, s.lateSame])})`);
   assert(s.arrivedLine === 'יצא לפינוי' && s.arrivedBanner.includes('הגיע לנאפ״ל'), `a casualty who already arrived is never shown on the way (${JSON.stringify([s.arrivedLine, s.arrivedBanner])})`);
+  assert(s.arrivedFirst === 'יצא לפינוי', `... nor when the arrival is known before the banner opens (${s.arrivedFirst})`);
+  assert(s.tripFirst === '2,בדרך לאמבולנס' && s.tripLast === '1,בדרך לאמבולנס', `the destination is shown in either order, asked again only when missing (${JSON.stringify([s.tripFirst, s.tripLast])})`);
   assert(s.noData.includes('אין מידע על הגעה'), `missing trip data is said, not hidden (got ${s.noData})`);
   assert(s.unknownMedic === null && s.stillUnknown === 'no_medic' && s.medicThere === null, `arrival before the trip row (${JSON.stringify([s.unknownMedic, s.stillUnknown, s.medicThere])})`);
   assert(s.known[0] === 'evacuating' && s.known[1] === true && s.known[2] === null, `a known patient that was sent waits for the arrival data (${JSON.stringify(s.known)})`);

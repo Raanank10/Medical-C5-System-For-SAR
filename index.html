@@ -18675,7 +18675,7 @@ const EVAC_POINT_TRIAGE_NAMES={red:'אדום', yellow:'צהוב', green:'ירו�
 let _evacPointNews=[], _evacPointNewsTimer=null, _evacPointBannerTimer=null;
 function evacNewsText(n){
   if(n.kind==='arrived') return medicPresenceWaiting(n.p)?'הגיע ליעד הפינוי':'הגיע לנאפ״ל';
-  if(n.kind==='sent') return n.p.tripPending?'יצא לפינוי':`בדרך ל${TRANSIT_PLACE[transitDestinationOf(n.p)]}`;
+  if(n.kind==='sent') return n.p.tripPending || Number.isFinite(n.p.evacPointArrivedAt)?'יצא לפינוי':`בדרך ל${TRANSIT_PLACE[transitDestinationOf(n.p)]}`;
   return transitIssue(n.p)?.title||'עדכון פינוי';
 }
 function noteEvacPointNews(p, kind, atMs){
@@ -21077,6 +21077,7 @@ async function pullProjectedPatientState(incidentId){
   catch(e){ return; } // offline/network failure — next interval retries
   if(result.error || !result.data) return;
   applyProjectedPatientState(result.data, read);
+  pullMissingTrips(incidentId);
   let tqResult;
   const readAt=Date.now();
   try{ tqResult=await client.from('tourniquets').select(SERVER_TOURNIQUET_COLUMNS).eq('incident_id', incidentId).eq('is_active', true); }
@@ -22218,7 +22219,19 @@ async function pullTripAndArrivals(incidentId){
   await pullEvacPointArrivals(incidentId);
   if(currentUser && currentUser.role!=='logistics_officer') await pullEvacPointMedic(incidentId);
 }
+// The status and the trip are pulled side by side. When the trip answered first, a casualty this status
+// pull just found on the way would wait 45 seconds for where to: ask again now, once.
+function pullMissingTrips(incidentId){
+  const siteId=siteIdForIncident(incidentId);
+  if(!siteId || _tripPullsRunning.has(incidentId) || currentUser?.role==='logistics_officer') return;
+  if(patients.some(p=>(p.siteId||'SITE_A')===siteId && p.tripPending && p.patientStatus==='evacuating')) pullPatientTransit(incidentId);
+}
+const _tripPullsRunning=new Set();
 async function pullPatientTransit(incidentId){
+  _tripPullsRunning.add(incidentId);
+  try{ await readPatientTransit(incidentId); }finally{ _tripPullsRunning.delete(incidentId); }
+}
+async function readPatientTransit(incidentId){
   if(!currentUser) return;
   const client=getSupabaseClient();
   if(!client) return;
