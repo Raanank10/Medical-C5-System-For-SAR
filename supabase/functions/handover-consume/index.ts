@@ -22,186 +22,163 @@
 //   section - patient_handover_tokens has zero grants to anon/authenticated by design), so a
 //   service-role client is the only way this function can do its job, matching the same
 //   narrow, single-purpose use already established for sync-log's own service-role client.
+// - The page the receiving crew sees is handover.html, served next to the app. This function cannot
+//   serve it: without a custom domain Supabase rewrites text/html GET responses to text/plain.
+// - Opening the link never consumes it: a messaging app's link preview opens it too. GET only
+//   redirects to the page (links made by phones before V2.99.125 point here); the crew taps a button
+//   there, which sends the POST that consumes.
+// - The token is consumed by ONE conditional update whose returned row decides. Two crews that tap
+//   together: one gets the casualty, the other "already consumed". The casualty is read before the
+//   update, so a failed read never burns the link.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const PAGE_URL = "https://raanank10.github.io/Medical-C5-System-For-SAR/handover.html";
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "GET, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
 };
 
-function html(body: string, status = 200): Response {
-  return new Response(body, {
+const MIST_FIELDS = ["injury_time", "injury_time_source", "injury_time_estimated", "mechanism", "injuries", "signs", "treatment"];
+
+function json(body: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "text/html; charset=utf-8" },
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
-
-function page(title: string, bodyHtml: string, tone: "ok" | "error" | "pending"): string {
-  const accent = tone === "ok" ? "#34c759" : tone === "pending" ? "#ffcc00" : "#ff3b30";
-  return `<!doctype html>
-<html lang="he" dir="rtl"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1.0">
-<title>${escapeHtml(title)}</title>
-<style>
-body{font-family:'IBM Plex Sans Hebrew','Noto Sans Hebrew',Arial,sans-serif;background:#0a0a0f;color:#e8e8f0;margin:0;padding:24px 16px;direction:rtl}
-.card{max-width:480px;margin:0 auto;background:#13131a;border:2px solid ${accent};border-radius:16px;padding:20px}
-.h{font-size:18px;font-weight:800;color:${accent};margin-bottom:10px}
-.row{margin:10px 0;font-size:14px;line-height:1.6}
-.label{font-size:11px;color:#b4b4c8;text-transform:uppercase;letter-spacing:1px}
-</style></head>
-<body><div class="card"><div class="h">${escapeHtml(title)}</div>${bodyHtml}</div></body></html>`;
-}
-
-// Constant-time compare - the hash equality check below is between two server-computed hex
-// strings (recomputed hash vs. the row looked up BY that same hash), so a timing side-channel
-// here specifically would only leak information already implied by which row was found; kept
-// for defense-in-depth rather than because a realistic attack was identified.
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 // Structured logging (docs/OBSERVABILITY_REVIEW.md): outcome + non-sensitive ids only. Never
-// log the secret (s), the token_hash, patient visual_id, or MIST clinical text - only the
+// log the secret (s), the token_hash (so error codes, not messages: those can quote the request), patient visual_id, or MIST clinical text - only the
 // patient_id uuid (already used as a bare key throughout sync_ingestion_errors/watchdog_alerts/
 // conflict_log in this schema, not treated as sensitive on its own in this system's model).
 function logEvent(event: string, fields: Record<string, unknown>) {
   console.log(JSON.stringify({ event, fn: "handover-consume", ...fields }));
 }
 
+// null: not base64 at all.
+async function sha256OfSecret(secret: string): Promise<string | null> {
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(secret.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  } catch (_e) {
+    return null;
+  }
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function consume(h: string, s: string): Promise<Response> {
+  // Proof of possession of the secret, not just knowledge of its (non-sensitive) hash.
+  if (await sha256OfSecret(s) !== h) {
+    logEvent("verification_failed", {});
+    return json({ status: "invalid" }, 403);
+  }
+
+  const serviceClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
+  const token = await serviceClient
+    .from("patient_handover_tokens")
+    .select("id, patient_id, incident_id, source_event_id, destination_facility, receiving_unit_transport, expires_at, consumed_at")
+    .eq("token_hash", h)
+    .maybeSingle();
+  if (token.error) {
+    logEvent("token_lookup_failed", { code: token.error.code });
+    return json({ status: "error" }, 500);
+  }
+  const row = token.data;
+  if (!row) {
+    // Honest offline-first failure mode: the sending device may simply not have synced yet.
+    logEvent("token_not_found", {});
+    return json({ status: "not_found" }, 404);
+  }
+  const ids = { token_id: row.id, patient_id: row.patient_id };
+  if (row.consumed_at) {
+    logEvent("already_consumed", ids);
+    return json({ status: "already_consumed", consumed_at: row.consumed_at }, 410);
+  }
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    logEvent("expired", ids);
+    return json({ status: "expired" }, 410);
+  }
+
+  const [patient, sourceEvent] = await Promise.all([
+    serviceClient.from("patients").select("visual_id, current_triage").eq("id", row.patient_id).maybeSingle(),
+    row.source_event_id
+      ? serviceClient.from("events").select("payload_json").eq("id", row.source_event_id).maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  if (patient.error || sourceEvent.error) {
+    logEvent("patient_read_failed", { ...ids, code: (patient.error ?? sourceEvent.error)?.code });
+    return json({ status: "error" }, 500);
+  }
+
+  // The decision. Postgres runs this as one statement: of two requests only one gets a row back.
+  const now = new Date().toISOString();
+  const won = await serviceClient
+    .from("patient_handover_tokens")
+    .update({ consumed_at: now })
+    .eq("id", row.id)
+    .is("consumed_at", null)
+    .gt("expires_at", now)
+    .select("id")
+    .maybeSingle();
+  if (won.error) {
+    logEvent("consume_failed", { ...ids, code: won.error.code });
+    return json({ status: "error" }, 500);
+  }
+  if (!won.data) {
+    logEvent("already_consumed", { ...ids, race: true });
+    return json({ status: "already_consumed" }, 410);
+  }
+
+  const sent = (sourceEvent.data?.payload_json as Record<string, unknown> | undefined)?.mist_summary as
+    | Record<string, unknown>
+    | undefined;
+  logEvent("consumed", { ...ids, incident_id: row.incident_id });
+  return json({
+    status: "consumed",
+    consumed_at: now,
+    visual_id: patient.data?.visual_id ?? null,
+    triage: patient.data?.current_triage ?? null,
+    destination_facility: row.destination_facility,
+    receiving_unit_transport: row.receiving_unit_transport,
+    mist: sent ? Object.fromEntries(MIST_FIELDS.map((k) => [k, sent[k] ?? null])) : null,
+  });
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: CORS_HEADERS });
   }
-  if (req.method !== "GET") {
-    return html(page("שגיאה", `<div class="row">Method not allowed.</div>`, "error"), 405);
+  if (req.method === "GET" || req.method === "HEAD") {
+    // The secret goes in the fragment, which browsers never send to the page's server.
+    const params = new URL(req.url).searchParams;
+    const hash = new URLSearchParams({ h: params.get("h") ?? "", s: params.get("s") ?? "" });
+    return new Response(null, {
+      status: 303,
+      headers: { ...CORS_HEADERS, "Location": `${PAGE_URL}#${hash}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
+    });
   }
-
-  const url = new URL(req.url);
-  const h = url.searchParams.get("h");
-  const s = url.searchParams.get("s");
-  if (!h || !s) {
-    logEvent("missing_params", {});
-    return html(page("קישור לא תקין", `<div class="row">חסרים פרמטרים בקישור.</div>`, "error"), 400);
+  if (req.method !== "POST") {
+    return json({ status: "error" }, 405);
   }
-
-  const serviceClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
-
   // deno-lint-ignore no-explicit-any
-  let tokenRow: any, tokenErr: any;
+  let body: any = null;
   try {
-    ({ data: tokenRow, error: tokenErr } = await serviceClient
-      .from("patient_handover_tokens")
-      .select("id, patient_id, incident_id, source_event_id, destination_facility, receiving_unit_transport, token_hash, expires_at, consumed_at")
-      .eq("token_hash", h)
-      .maybeSingle());
+    body = await req.json();
+  } catch (_e) { /* answered below */ }
+  if (typeof body?.h !== "string" || typeof body?.s !== "string" || !body.h || !body.s) {
+    logEvent("missing_params", {});
+    return json({ status: "invalid" }, 400);
+  }
+  try {
+    return await consume(body.h, body.s);
   } catch (e) {
-    logEvent("unhandled_exception", { message: e instanceof Error ? e.message : String(e) });
-    return html(page("שגיאת מערכת", `<div class="row">אירעה שגיאה בלתי צפויה.</div>`, "error"), 500);
+    logEvent("unhandled_exception", { name: e instanceof Error ? e.name : typeof e });
+    return json({ status: "error" }, 500);
   }
-
-  if (tokenErr) {
-    logEvent("token_lookup_failed", { message: tokenErr.message });
-    return html(page("שגיאת מערכת", `<div class="row">${escapeHtml(tokenErr.message)}</div>`, "error"), 500);
-  }
-  if (!tokenRow) {
-    // Honest offline-first failure mode: the sending device may simply not have synced yet.
-    logEvent("token_not_found", {});
-    return html(
-      page(
-        "הקישור טרם פעיל",
-        `<div class="row">קישור זה עדיין לא נקלט במערכת. ייתכן שהמכשיר השולח טרם התסנכרן. נסה שוב בעוד מספר דקות, או פנה לצוות השולח.</div>`,
-        "pending",
-      ),
-      404,
-    );
-  }
-
-  // Recompute the secret's hash and compare to the value the row was looked up by - proof of
-  // possession of the secret, not just knowledge of its (non-sensitive) hash.
-  const secretBytes = Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-  const hashBuf = await crypto.subtle.digest("SHA-256", secretBytes);
-  const recomputedHash = Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (!timingSafeEqual(recomputedHash, tokenRow.token_hash)) {
-    logEvent("verification_failed", { token_id: tokenRow.id, patient_id: tokenRow.patient_id });
-    return html(page("קישור לא תקין", `<div class="row">אימות נכשל.</div>`, "error"), 403);
-  }
-
-  if (tokenRow.consumed_at) {
-    logEvent("already_consumed", { token_id: tokenRow.id, patient_id: tokenRow.patient_id });
-    return html(
-      page(
-        "כבר נמסר",
-        `<div class="row">מסירה זו כבר אושרה בתאריך ${escapeHtml(new Date(tokenRow.consumed_at).toLocaleString("he-IL"))}.</div>`,
-        "pending",
-      ),
-      410,
-    );
-  }
-  if (new Date(tokenRow.expires_at).getTime() < Date.now()) {
-    logEvent("expired", { token_id: tokenRow.id, patient_id: tokenRow.patient_id });
-    return html(
-      page("הקישור פג תוקף", `<div class="row">בקש מהצוות השולח קישור חדש.</div>`, "error"),
-      410,
-    );
-  }
-
-  const [{ data: patient }, { data: sourceEvent }] = await Promise.all([
-    serviceClient.from("patients").select("visual_id, current_triage").eq("id", tokenRow.patient_id).maybeSingle(),
-    tokenRow.source_event_id
-      ? serviceClient.from("events").select("payload_json").eq("id", tokenRow.source_event_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-  ]);
-
-  await serviceClient
-    .from("patient_handover_tokens")
-    .update({ consumed_at: new Date().toISOString() })
-    .eq("id", tokenRow.id)
-    .is("consumed_at", null);
-
-  const mist = (sourceEvent?.payload_json as Record<string, unknown> | undefined)?.mist_summary as
-    | Record<string, string>
-    | undefined; // injury_time_estimated (WP-23) arrives as a JSON boolean: read it with String()
-
-  const bodyHtml = `
-    <div class="row"><span class="label">פצוע</span><br>${escapeHtml(patient?.visual_id ?? tokenRow.patient_id)} · ${escapeHtml(patient?.current_triage ?? "—")}</div>
-    <div class="row"><span class="label">יעד</span><br>${escapeHtml(tokenRow.destination_facility ?? "לא צוין")} · ${escapeHtml(tokenRow.receiving_unit_transport ?? "לא צוין")}</div>
-    ${
-    mist
-      ? `<div class="row"><span class="label">MIST</span><br>
-         ${mist.injury_time ? `שעת פציעה: ${
-           // injury_time_source (owner 2026-11-29, phones from PR #164 on): 'event_time' is the registration
-           // only, a lower limit, so the page says the injury time is unknown. Older phones send no
-           // source and keep the "(משוערת)" mark.
-           // 'site_open' (owner 2026-12-11, V2.99.102): no incident time, the site's opening (a medic's
-           // first arrival) is the lower limit; the page says so instead of presenting it as an estimate.
-           mist.injury_time_source === "event_time"
-             ? `לא ידועה (נרשם ${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))})`
-             : mist.injury_time_source === "site_open"
-             ? `לא ידועה (המוקד נפתח ${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))}, לפחות מאז)`
-             : `${escapeHtml(new Date(mist.injury_time).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }))}${String(mist.injury_time_estimated) === "true" ? " (משוערת)" : ""}`
-         }<br>` : ""}
-         מנגנון: ${escapeHtml(mist.mechanism ?? "—")}<br>
-         פציעות: ${escapeHtml(mist.injuries ?? "—")}<br>
-         סימנים: ${escapeHtml(mist.signs ?? "—")}<br>
-         טיפול: ${escapeHtml(mist.treatment ?? "—")}</div>`
-      : `<div class="row">אין סיכום MIST זמין.</div>`
-  }
-    <div class="row" style="color:#34c759;font-weight:800">✓ נמסר בהצלחה · ${new Date().toLocaleString("he-IL")}</div>
-  `;
-
-  logEvent("consumed", { token_id: tokenRow.id, patient_id: tokenRow.patient_id, incident_id: tokenRow.incident_id });
-
-  return html(page("מסירת פצוע אושרה", bodyHtml, "ok"));
 });
