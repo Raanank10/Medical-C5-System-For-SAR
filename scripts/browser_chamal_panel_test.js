@@ -239,7 +239,7 @@ async function checkPanel(browser, viewport) {
   assert(noDevices.other === noDevices.me && noDevices.none === noDevices.me, `${tag}: no device is made up when none reported: ${JSON.stringify(noDevices)}`);
   await page.evaluate(() => { currentUser = null; activeIncident = null; _remoteDevicePresence = []; });
 
-  // V2.99.135: the strip's colours plus "טרם מוין" add up to every casualty (B-04 is not sorted), and the
+  // V2.99.140: the strip's colours plus "טרם מוין" add up to every casualty (B-04 is not sorted), and the
   // full screen marks the role it was opened for.
   const fixes = await page.evaluate(() => {
     startRoleDashboard('chamal');
@@ -593,7 +593,7 @@ async function checkGoldenHourClock(browser) {
   console.log('  golden-hour clock: ok');
 }
 
-// All-incidents view (V2.99.135): signed in, the חמ״ל רפואי starts with no incident open and sees every
+// All-incidents view (V2.99.140): signed in, the חמ״ל רפואי starts with no incident open and sees every
 // open incident from server rows. Reads that failed are named, never shown as 0.
 async function checkAllIncidents(browser, viewport) {
   const tag = `all incidents ${viewport.width}x${viewport.height}`;
