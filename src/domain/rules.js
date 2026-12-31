@@ -92,6 +92,14 @@
     return true;
   }
 
+  // Nobody counts the breathing of a casualty who is black, or who did not breathe after the airway was
+  // opened and waits for the 2/2 (owner 2026-12-31): "black", "suspected" or null (count as usual).
+  function noBreathingCount(patient) {
+    const p = patient || {};
+    if (p.triage === "black" || p.patientStatus === "deceased") return "black";
+    return p.triage === "red" && p.mstart?.blackPending === true ? "suspected" : null;
+  }
+
   function isPediatricPatient(patient = {}) {
     if (patient.patientAge == null || patient.patientAge === "") return patient.patientAgeGroup === "pediatric";
     const age = Number(patient.patientAge);
@@ -1174,6 +1182,7 @@
     mdaClassificationDiffersFromTriage,
     minutesToStockout,
     needsVitals,
+    noBreathingCount,
     normalizePreEvacuationGroups,
     PEDIATRIC_AGE_CUTOFF,
     PEDIATRIC_HIGH_RISK_DOSE_LIMITS,
