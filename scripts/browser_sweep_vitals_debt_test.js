@@ -50,11 +50,11 @@ async function firstCheckAfterSweep(browser) {
   const r = await page.evaluate(async () => {
     activeRoleDashboard = 'medic';
     const out = {};
-    const run = async (sweep, tap, again) => {
+    const run = async (sweep, tap, again, remote) => {
       goTo('sweep'); startSweepCasualtyMarker();
       const p = patients[0], sent = [];
       Object.entries(sweep).forEach(([k, v]) => updateSweepField(k, v));
-      const age = (min) => { Object.values(p.vitalsObserved).forEach((o) => { o.at -= min * 60000; }); if (p.lastVitalsAt) p.lastVitalsAt -= min * 60000; sent.forEach((x) => { x.local_timestamp = new Date(Date.parse(x.local_timestamp) - min * 60000).toISOString(); }); };
+      const age = (min) => { Object.values(p.vitalsObserved).forEach((o) => { o.at -= min * 60000; }); ['lastVitalsAt', 'vitalsValuesAt'].forEach((k) => { if (p[k]) p[k] -= min * 60000; }); sent.forEach((x) => { x.local_timestamp = new Date(Date.parse(x.local_timestamp) - min * 60000).toISOString(); }); };
       const save = async (buttons) => {
         openQuickVitals(p.id);
         counts.mpulse15 = 25; markCounted('mpulse15');
@@ -75,8 +75,10 @@ async function firstCheckAfterSweep(browser) {
       age(10); await save(tap);
       const first = { payload: sent[0].payload_json, pc: seen('pc'), chamal: seen('chamal') };
       if (again) { age(3); goTo('sweep'); activeSweepPatientId = p.id; Object.entries(again).forEach(([k, v]) => updateSweepField(k, v)); }
+      // Another phone, which never got the sweep's answer, carries the older AVPU on.
+      if (remote) { age(2); const row = { patient_id: p.id, device_id: 'M2', actor_role: 'medic', local_timestamp: new Date(Date.now() - 60000).toISOString(), payload_json: { pulse: 100, ...remote } }; applyRemoteVitals([row]); sent.push(row); }
       age(5); await save([]); // only the pulse was counted
-      return { triage: p.triage, first, later: { payload: sent[1].payload_json, pc: seen('pc'), chamal: seen('chamal') } };
+      return { triage: p.triage, first, later: { payload: sent[sent.length - 1].payload_json, pc: seen('pc'), chamal: seen('chamal') } };
     };
     // Two phones, really relayed: M1 finds AVPU P, M2 receives it and counts only a pulse. And a sweep answered
     // again between two checks. Events 1..n go to the PC; M2 is this page as another device on its own copy.
@@ -98,6 +100,7 @@ async function firstCheckAfterSweep(browser) {
     out.pulse = await run({ walking: 'no', breathing: 'yes', avpu: 'P', perfusion: 'radial_strong' }, ['#modal-bp-grid .bp-btn[data-bp="carotid_weak"]']);
     out.avpu = await run({ walking: 'no', breathing: 'yes', avpu: 'V', perfusion: 'radial_strong' }, ['#mavpu-U']);
     out.reswept = await run({ walking: 'no', breathing: 'yes', avpu: 'A', perfusion: 'radial_strong' }, ['#mavpu-A'], { avpu: 'P' });
+    out.erased = await run({ walking: 'no', breathing: 'yes', avpu: 'A', perfusion: 'radial_strong' }, ['#mavpu-A'], { avpu: 'P' }, { avpu: 'A', avpu_age_min: 14 });
     out.same = await run({ walking: 'no', breathing: 'yes', avpu: 'P', perfusion: 'radial_strong' }, []);
     return out;
   });
@@ -110,6 +113,7 @@ async function firstCheckAfterSweep(browser) {
     assert(r.same.first[role] === null && r.same.later[role] === null, `${role}: nothing worse, no alert: ${show}`);
   }
   assert(r.reswept.first.pc === null && r.reswept.later.pc?.includes('AVPU A→P'), `worse in a sweep answered again, then carried on: ${show}`);
+  assert(r.erased.later.payload.unsent_before?.avpu?.value === 'P' && r.erased.later.pc?.includes('AVPU A→P'), `another phone's older AVPU does not erase what the sweep found: ${show}`);
   assert(r.relay.age === 15 && r.relay.text?.includes('AVPU A→P') && r.relay.text.includes('לפני 15'), `a second phone passes the AVPU on with its real age: ${show}`);
   assert(/AVPU A→V · נמדד לפני 1 דק׳ · .*98→90% · נמדד לפני 110 דק׳/.test(r.relay.times), `each finding says its own time: ${show}`);
   assert(!r.pulse.later.payload.unsent_before && r.pulse.later.payload.bp_estimate_age_min >= 5 && r.avpu.later.payload.avpu_age_min >= 5, `sent once; a carried value has its age: ${show}`);

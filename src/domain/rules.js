@@ -697,7 +697,7 @@
         if (!(older && older.value === f.value && f.at <= prev.at + 45000)) kept.push(f);
         return;
       }
-      prev.lastAt = f.at; // found again, the same: for the 30 minutes only
+      prev.lastAt = f.at; prev.lastR = f.r; // found again, the same: for the 30 minutes only
       if (prev.told && f.i < prev.i) { prev.i = f.i; prev.r = f.r; } // the same finding told again: the first telling counts
     });
     return kept;
@@ -742,16 +742,20 @@
     if (!items.length && !suggestsRed) return null;
     return { at: suggestsRed ? newest.at : Math.max(...items.map((x) => x.at)), flags: items.map((x) => x.flag), suggestsRed, items };
   }
-  // The checks worth keeping of a long list (newest first): the newest 20, and for each vital the last
-  // three that measured it and the check before the newest of them, so its alert never leaves with age.
+  // The checks worth keeping of a long list: the newest 20, and for each vital the ones that first told its
+  // last findings and the check before the newest of them, so an open alert never leaves with age and a
+  // handled one never comes back. Newest first, in and out.
   function keepReadings(readings) {
-    const keep = new Set(readings.slice(0, 20));
+    const list = readings.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+    const keep = new Set(list.slice(-20));
     READING_VITALS.forEach((k) => {
-      const took = readings.filter((r) => r.vitals[k] != null && !((k === "bp_estimate" ? r.bpAgeMin : k === "avpu" ? r.avpuAgeMin : 0) > 0));
-      took.slice(0, 3).forEach((r) => keep.add(r));
-      if (took.length) { const next = readings[readings.indexOf(took[0]) + 1]; if (next) keep.add(next); }
+      const found = vitalFindings(list, k).slice(-5);
+      found.forEach((f) => { keep.add(f.r); if (f.lastR) keep.add(f.lastR); });
+      const hit = found[found.length - 1];
+      const before = hit && list.filter((r) => r.at < hit.at).pop();
+      if (before) keep.add(before);
     });
-    return readings.filter((r) => keep.has(r));
+    return list.filter((r) => keep.has(r)).reverse();
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;

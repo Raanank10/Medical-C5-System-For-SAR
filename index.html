@@ -3614,7 +3614,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
         if (!(older && older.value === f.value && f.at <= prev.at + 45000)) kept.push(f);
         return;
       }
-      prev.lastAt = f.at; // found again, the same: for the 30 minutes only
+      prev.lastAt = f.at; prev.lastR = f.r; // found again, the same: for the 30 minutes only
       if (prev.told && f.i < prev.i) { prev.i = f.i; prev.r = f.r; } // the same finding told again: the first telling counts
     });
     return kept;
@@ -3659,16 +3659,20 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     if (!items.length && !suggestsRed) return null;
     return { at: suggestsRed ? newest.at : Math.max(...items.map((x) => x.at)), flags: items.map((x) => x.flag), suggestsRed, items };
   }
-  // The checks worth keeping of a long list (newest first): the newest 20, and for each vital the last
-  // three that measured it and the check before the newest of them, so its alert never leaves with age.
+  // The checks worth keeping of a long list: the newest 20, and for each vital the ones that first told its
+  // last findings and the check before the newest of them, so an open alert never leaves with age and a
+  // handled one never comes back. Newest first, in and out.
   function keepReadings(readings) {
-    const keep = new Set(readings.slice(0, 20));
+    const list = readings.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+    const keep = new Set(list.slice(-20));
     READING_VITALS.forEach((k) => {
-      const took = readings.filter((r) => r.vitals[k] != null && !((k === "bp_estimate" ? r.bpAgeMin : k === "avpu" ? r.avpuAgeMin : 0) > 0));
-      took.slice(0, 3).forEach((r) => keep.add(r));
-      if (took.length) { const next = readings[readings.indexOf(took[0]) + 1]; if (next) keep.add(next); }
+      const found = vitalFindings(list, k).slice(-5);
+      found.forEach((f) => { keep.add(f.r); if (f.lastR) keep.add(f.lastR); });
+      const hit = found[found.length - 1];
+      const before = hit && list.filter((r) => r.at < hit.at).pop();
+      if (before) keep.add(before);
     });
-    return readings.filter((r) => keep.has(r));
+    return list.filter((r) => keep.has(r)).reverse();
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
@@ -17617,9 +17621,10 @@ async function saveModalVitals(){
   ['avpu','bp_estimate'].forEach(k=>{
     if(next[k]!=null && !measuredNow.includes(k)){ if(obs[k]?.at) payload[k+'_age_min']=ageMin(obs[k].at); } // not taken now: say how old it is
     // Found in the sweep or a quick registration, which send no vitals (a full one repeats what it sent): the others need it to see the change.
-    else if(measuredNow.includes(k) && prev[k]!=null && known[k]?.at && ['mstart','flow'].includes(known[k].src))
-      (payload.unsent_before=payload.unsent_before||{})[k]={value:prev[k], age_min:ageMin(known[k].at)};
+    const was=measuredNow.includes(k) && prev[k]!=null && known[k]?.at && ['mstart','flow'].includes(known[k].src) ? {value:prev[k], at:known[k].at} : p.unsentFound?.[k];
+    if(was) (payload.unsent_before=payload.unsent_before||{})[k]={value:was.value, age_min:ageMin(was.at)};
   });
+  delete p.unsentFound;
   saveLocalEvent({type:'VITALS_RECORDED', detail, warn:flags.length>0, patient_id:p.id, payload_json:payload});
   keepOwnVitalsReading(p, payload);
   const treatmentText=modalTreatmentText();
@@ -22792,6 +22797,9 @@ function applyRemoteVitals(rows){
     if(v.bp_estimate && newestFelt && newestFelt.at>bpAt){ v.bp_estimate=newestFelt.value; bpAt=newestFelt.at; if(newestFelt===had) bpSrc=own.src; }
     if(v.pulse==null && v.spo2==null && v.rr==null && v.bp_estimate==null && v.avpu==null) return;
     settleOverrideFindings(p);
+    // Found here in the sweep and never sent: kept for the next check to tell, whatever replaces it on screen.
+    ['avpu','bp_estimate'].forEach(k=>{ const o=legacyObserved(p)[k];
+      if(p.vitals?.[k]!=null && o?.at && ['mstart','flow'].includes(o.src)) (p.unsentFound=p.unsentFound||{})[k]={value:p.vitals[k], at:o.at}; });
     p.vitals=v;
     p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, Math.min(hit.at, Date.now()), 'remote')}; // a fast clock never dates it after this phone's next finding
     if(v.bp_estimate) p.vitalsObserved.bp_estimate={at:bpAt, src:bpSrc};

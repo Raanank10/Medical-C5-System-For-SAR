@@ -429,6 +429,14 @@ assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 
   assert.equal(run([felt(0, "carotid_weak")], red), null);                                        // registration time not known
   assert.equal(run([{ ...felt(0, "carotid_weak"), registration: true }], reg), null);             // found while registering: no change
   assert.equal(run([felt(10, "carotid_weak", 10)], reg), null);                                   // carried on from the sweep
+  // The same when the findings were only ever carried on; and one handled at its first telling stays handled.
+  const carriedOn = [only(0, { avpu: "A" }), ...Array.from({ length: 60 }, (_, i) => only(10 + i * 10, { avpu: "P" }, { avpuAgeMin: 5 + i * 10 }))].reverse();
+  const untold = [...Array.from({ length: 30 }, (_, i) => only(10 + i * 10, { avpu: "A" }, { avpuAgeMin: 10 + i * 10 })), ...Array.from({ length: 30 }, (_, i) => only(310 + i * 10, { avpu: "U" }, { avpuAgeMin: 5 + i * 10 }))].reverse();
+  for (const l of [carriedOn, untold]) {
+    assert.equal(run(l, red).flags.length, 1);
+    assert.deepEqual(run(rules.keepReadings(l), red), run(l, red));
+  }
+  assert.equal(rules.deteriorationFromReadings(rules.keepReadings(carriedOn), red, (r) => r.at <= at(15)), null);
   // A long list never loses an open alert: a drop, then 60 checks without that vital.
   const long = [only(0, { spo2: 98 }), only(4, { pulse: 100 }), only(5, { spo2: 90, pulse: 79 }), ...Array.from({ length: 60 }, (_, i) => only(6 + i, { rr: 16 }))].reverse();
   const short = rules.keepReadings(long);
