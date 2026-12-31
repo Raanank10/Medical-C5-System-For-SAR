@@ -1125,7 +1125,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99135</div>
+      <div class="demo-kicker">Demo V2.99140</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1223,7 +1223,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99135</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99140</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1233,7 +1233,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99135</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99140</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -4245,7 +4245,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.135';
+const APP_VERSION = '2.99.140';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const WORK_STORAGE_KEY = 'c5-sentinel-sar-work-v1'; // signed in: the open incident's state, never read by demo mode
 const stateStorageKey = () => currentUser ? WORK_STORAGE_KEY : DEMO_STORAGE_KEY;
@@ -7803,7 +7803,7 @@ function updateDemoStatus(){
   const stripConn=document.getElementById('role-strip-conn');
   if(stripConn){ stripConn.textContent=serverContactLabel(contact); stripConn.className='cmd-conn '+contact.level; }
   const openAlerts=patients.filter(p=>p.alert || (isVitalsOverdue(p))).length;
-  const handed=patients.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  const handed=patients.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const openRequests=reinforcementRequests.filter(isRequestOpen).length;
   const line=`${patients.length} פצועים · ${openAlerts} התראות · ${openRequests} תגבור · ${handed} הועברו`;
   ['demo-status-line','cmd-demo-line'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent=line;});
@@ -9944,7 +9944,7 @@ function openCommandBlockedEvents(role){
   setTimeout(()=>document.getElementById('cmd-panel-quarantine')?.scrollIntoView({block:'start'}), 50);
 }
 // Triage totals of a command strip. Casualties not yet sorted have their own cell, so the colours
-// always add up to every casualty (before V2.99.135 they were silently missing); trapped is a
+// always add up to every casualty (before V2.99.140 they were silently missing); trapped is a
 // separate count, across colours. null: nothing received yet, shown as "—", never as 0.
 function commandTriageStripHtml(pts){
   const c={...emptyTriageCounts(), trapped:0};
@@ -10085,7 +10085,7 @@ function chamalDevicesHtml(pts){
   const list=rows.map(d=>`<div class="device-row ${d.silent?'offline':''}" data-chamal-device="${escAttr(d.id)}"><div><div class="device-name"${d.id==='UNKNOWN'?' style="font-family:inherit;letter-spacing:0"':''}>${escAttr(commandDeviceLabel(d.id))}</div><div class="device-meta">${d.patients} פצועים · ${d.unsynced} ממתינים לשליחה</div></div><div class="sync-pill ${d.silent?'offline':''}">${d.silent?'שקט':(d.last?timeAgoLabel(d.last):'אין נתון')}</div></div>`).join('');
   return roleSection(`מכשירים · ${silent} שקטים מתוך ${rows.length}`, list);
 }
-// ── חמ״ל רפואי all-incidents view (V2.99.135) ──
+// ── חמ״ל רפואי all-incidents view (V2.99.140) ──
 // Signed in, the control room starts with no incident open and sees every open incident, like the
 // CC: the strip has the totals and one alert line per incident (the alerts routed to chamal, the
 // same checks as inside an incident), then one card per incident. Server rows only and read only.
@@ -17593,7 +17593,7 @@ function canSeeCommandSite(siteId){
 }
 function defaultCommandSite(){ return commandRole==='pc' ? pcPlatoonSite() : 'ALL'; }
 function ensureCommandSiteVisible(){ if(!canSeeCommandSite(cmdActiveSite)) cmdActiveSite=defaultCommandSite(); }
-// The role buttons follow commandRole however the screen was opened (V2.99.135: opened from the
+// The role buttons follow commandRole however the screen was opened (V2.99.140: opened from the
 // חמ״ל רפואי or CC panel, the חוג"ד button stayed marked).
 function syncCommandRoleSlicer(){
   document.querySelectorAll('#command-role-slicer [data-command-role]').forEach(b=>b.classList.toggle('active', b.dataset.commandRole===commandRole));
@@ -19167,7 +19167,7 @@ function renderCmdContent(){
   }
   document.getElementById('cmd-alerts').innerHTML=ah;
   renderCmdPatients();
-  const total=pts.length,evac=pts.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  const total=pts.length,evac=pts.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const inTx=pts.filter(p=>['stabilizing','in_treatment'].includes(p.patientStatus)).length,mon=pts.filter(p=>['observing','monitoring'].includes(p.patientStatus)).length;
   const pct=total?Math.round(evac/total*100):0;
   document.getElementById('cmd-evac-summary').innerHTML=`<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px">
@@ -19624,8 +19624,11 @@ function firstTourniquetMinutes(){
 }
 function renderAar(){
   const total=patients.length;
-  const red=patients.filter(p=>p.triage==='red').length;
-  const handed=patients.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  // A red counts until a vehicle takes him (WP-33, owner 2026-12-28), also on the way to the נאפ״ל and
+  // waiting there; the server's active_red_patients counts the same way since database/118.
+  // "הועברו" follows the server's handed_over_patients; 'evacuated' is a status only the phone has.
+  const red=patients.filter(p=>p.triage==='red' && p.patientStatus!=='deceased' && !LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus)).length;
+  const handed=patients.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const openAlerts=patients.filter(p=>p.alert || (isVitalsOverdue(p))).length;
   const tqDue=patients.filter(p=>p.tourniquet && Date.now()-p.tourniquet.appliedAt>=40*60*1000).length;
   const activeTqTotal=totalActiveTourniquets(patients);
@@ -20262,7 +20265,7 @@ async function enterIncidentContextAfterLogin(){
   if(currentUser.role==='cc'){ enterCcAllIncidentsView(); return; }
   // RCC and RPC too (owner, 2026-11-19): their incidents table first. Offline with an incident from
   // before the reload, they keep working in it, as every field role does (offline-first).
-  // The חמ״ל רפואי too (V2.99.135), under the same offline rule.
+  // The חמ״ל רפואי too (V2.99.140), under the same offline rule.
   if(['rcc','rpc','chamal'].includes(currentUser.role)){
     if(stored && !listed){ await activateIncident(stored); return; }
     enterAllIncidentsView(currentUser.role); return;

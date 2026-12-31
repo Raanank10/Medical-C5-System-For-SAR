@@ -68,6 +68,31 @@ function assert(ok, message) { if (!ok) throw new Error(message); }
     assert(s.timeline[0].includes('99999999…') && s.timeline[0].includes('מטלפון אחר') && !s.timeline[0].includes('99999999-1111'), `the newest row is the other phone's, with a short id (got ${s.timeline[0]})`);
     assert(s.timeline.some((t) => t.includes('P-01') && t.includes('חסם ראשון')), `this phone's event is listed by the casualty's number (got ${JSON.stringify(s.timeline)})`);
 
+    // 2b. A red counts until a vehicle takes him (WP-33, owner 2026-12-28), so one on the way to the
+    // evacuation point or waiting there is still an active red; "transferred" follows database/037. The handover goes through the app's own function, so the
+    // status it writes is the one the screen has to know.
+    const counts = async () => { await page.evaluate(() => goTo('aar')); const r = await read(); return [r.cards['אדומים פעילים'], r.cards['הועברו'], r.insights['פינוי'].split(' ')[0]].join(' '); };
+    await page.evaluate(() => handoverPatient('aar-2', { destination: 'יעד בדיקה' }));
+    const status = await page.evaluate(() => patients.find((p) => p.id === 'aar-2').patientStatus);
+    let c = await counts();
+    assert(status === 'handed_over' && c === '1 2 2/4', `a red casualty handed over is transferred, not an active red (status ${status}; active red / transferred / note: ${c})`);
+    const lines = () => page.evaluate(() => ['demo-status-line', 'cmd-demo-line'].map((id) => document.getElementById(id).textContent));
+    assert((await lines()).every((l) => l.endsWith(' 2 הועברו')), `the status line on the medic's board and the command screen counts the handover too (got ${JSON.stringify(await lines())})`);
+    const box = await page.evaluate(() => { goTo('commander'); return document.getElementById('cmd-evac-summary').textContent.replace(/\s+/g, ' '); });
+    assert(box.includes('מחולץ: 2') && box.includes('50%'), `the command screen's evacuation box agrees with its status line (got ${box})`);
+    for (const [st, want2b] of [['evacuating', '1 3 3/4'], ['evacuated', '0 3 3/4'], ['handed_over', '0 3 3/4'], ['closed', '0 2 2/4'], ['self_evacuated', '0 2 2/4'], ['deceased', '0 2 2/4'], ['stabilizing', '1 2 2/4'], ['observing', '1 2 2/4']]) {
+      await page.evaluate((v) => { patients.find((p) => p.id === 'aar-1').patientStatus = v; }, st);
+      c = await counts();
+      assert(c === want2b, `a red casualty with status ${st}: active red / transferred / note must be ${want2b} (got ${c})`);
+    }
+    // Waiting at the evacuation point, or in an ambulance before the MIST handover: still counted, as in the WP-33 alert.
+    for (const dest of ['evac_point', 'ambulance']) {
+      await page.evaluate((d) => Object.assign(patients.find((p) => p.id === 'aar-1'), { patientStatus: 'evacuating', transitDestination: d, evacPointArrivedAt: Date.now() }), dest);
+      c = await counts();
+      assert(c === '1 3 3/4', `a red who arrived (${dest}) and was not handed over is still an active red (got ${c})`);
+    }
+    await page.evaluate(() => Object.assign(patients.find((p) => p.id === 'aar-1'), { patientStatus: 'observing', transitDestination: null, evacPointArrivedAt: null }));
+
     // 3. Never more than ten rows, newest first.
     await page.evaluate(() => { const now = Date.now(); for (let i = 0; i < 14; i++) _pulledEvents.push({ type: 'NOTE_ADDED', patient_id: null, payload_json: { detail: `שורה ${i}` }, server_timestamp: new Date(now + 60000 + i * 1000).toISOString() }); renderAar(); });
     s = await read();
