@@ -26,9 +26,10 @@ declare
     'patient_rows', jsonb_build_array(jsonb_build_object('visual_id', 'T105-1', 'triage', 'red', 'tourniquets', 1)),
     'tourniquets', jsonb_build_object('total', 1), 'alerts_by_type', jsonb_build_object('TOURNIQUET_TIME_WARNING', 1),
     'mda_vs_field', '[]'::jsonb, 'golden_hour', jsonb_build_object('handed_over_within_60', 1),
+    'timeline', jsonb_build_object('rows', jsonb_build_array(jsonb_build_object('visual_id', 'P-01', 'first_vitals_min', 3))),
     'supply_consumed', jsonb_build_object('tourniquets', 1), 'supply_requests_by_status', jsonb_build_object('requested', 1),
     'medical_requests', '{}'::jsonb, 'external_reports', jsonb_build_object('total', 0));
-  forbidden text[] := array['patients','patient_rows','tourniquets','alerts_by_type','mda_vs_field','golden_hour',
+  forbidden text[] := array['patients','patient_rows','tourniquets','alerts_by_type','mda_vs_field','golden_hour','timeline',
                             'supply_consumed','supply_requests_by_status','medical_requests','external_reports'];
 begin
   if PC is null or CC is null or RCC is null or RPC is null then
