@@ -125,7 +125,7 @@ Deployed as a Supabase Edge Function at `/functions/v1/sync-log`, routed by HTTP
 }
 ```
 
-`VITALS_RECORDED` from the prototype may carry `bp_estimate_age_min`: the pulse felt by hand was not checked this time, and the value sent was felt that many minutes earlier. The server stores it with the payload and does not read it; other phones use it to date the finding. An older build carries the value on without the key, so it reads as felt at that check.
+`VITALS_RECORDED` from the prototype may carry `bp_estimate_age_min`: the pulse felt by hand was not checked this time, and the value sent was felt that many minutes earlier. The server stores it with the payload and does not read it; other phones use it to date the finding. An older build carries the value on without the key, so it reads as felt at that check. `avpu_age_min` says the same for an AVPU that was not checked this time, and `unsent_before` (`{avpu|bp_estimate: {value, age_min}}`) is what the sweep or a quick registration on that phone found and never sent, before this check replaced it (V2.99.136). The server stores both and does not read them; the PC and the medical Chamal use them for the synced clinical alert.
 
 `entry_method` is `stepper` for manual count controls, or `clinical_override` for explicit no-breathing respiratory-rate decisions.
 

@@ -840,7 +840,7 @@ const vitalsEvent = (v) => saveLocalEvent({ type: 'VITALS_RECORDED', patient_id:
   assert(rt['33333333-3333-4333-8333-333333333333']?.includes('EVAC_TRANSIT_LONG'), `${tag}: an evacuation delay: ${j(rt)}`);
   assert(!rt.a2 && !rt.a3, `${tag}: no false alert for a 4 year old at 34/min, none for the dead: ${j(rt)}`);
   assert(r.pulse.carried === '' && r.pulse.felt.includes('החמרה במישוש הדופק'), `${tag}: carried pulse is not a new drop: ${j(r.pulse)}`);
-  assert(r.selected.includes('bp_estimate_age_min'), `${tag}: the overview reads how old a carried pulse is`);
+  for (const c of ['bp_estimate_age_min', 'avpu_age_min', 'unsent_before', 'capture_mode']) assert(r.selected.includes(c), `${tag}: the overview reads ${c}`);
   assert(r.routedSnap.alerts.length === 2 && r.routedSnap.issues === '', `${tag}: shown on the incident lines: ${j(r.routedSnap.alerts)}`);
   assert(!r.acked.a1 && r.acked.b1, `${tag}: an acknowledged clinical alert is not listed: ${j(r.acked)}`);
   assert(r.worseAfterAck.a1?.includes('CRITICAL_CLINICAL_ACTION'), `${tag}: a worse reading after "בטיפול" is listed again: ${j(r.worseAfterAck)}`);
