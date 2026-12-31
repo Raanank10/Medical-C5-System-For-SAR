@@ -263,14 +263,26 @@ async function noCountWhenNotBreathing(browser) {
   await page.evaluate(() => confirmPanicAction());
   r.twoTaps = await page.evaluate(() => state.triage);
 
-  // another colour after the 2/2: alive again, nothing invented, and coming back to the screen asks nothing
+  // once black, always black (owner 2026-12-31): no colour, answer or treatment in the form changes it
   r.backWhileBlack = await step5();
   await page.evaluate(() => document.querySelector('#triage-grid .triage-red').click());
-  r.undone = await page.evaluate(() => [state.triage, state.patientStatus]);
+  r.otherColour = await page.evaluate(() => [state.triage, state.patientStatus, document.querySelector('#triage-grid .tap-btn.selected').classList.contains('triage-black'), document.body.innerText.includes('לא ניתן לבחור צבע אחר')]);
+  await page.evaluate(() => document.querySelector('#triage-grid .triage-black').click());
+  r.blackAgainAsks = await page.locator('#panic-confirm-modal').isVisible();
+  await page.evaluate(() => { goTo('step1'); setImmediateAirwayRecheck('breathing'); markImmediateLifeSavingAction(null, 'tourniquet'); goTo('step4'); });
+  r.confirmedNote = await page.evaluate(() => document.getElementById('flow-rr-off').innerText);
+  await page.evaluate(() => setVitalRR(null, 16));
+  r.afterFirstScreen = await step5();
+  await page.evaluate(() => savePatient());
+  r.savedBlack = await page.evaluate(() => { const p = patients[patients.length - 1]; return [p.triage, p.patientStatus, p.vitals.rr, p.vitals.rr_range ?? null].join(); });
+  // the same from the first screen's own save button
+  await form('extended'); await step5();
+  await page.evaluate(() => { document.querySelector('#black-skip-wrap button').click(); confirmPanicAction(); confirmPanicAction(); goTo('step1'); setImmediateAirwayRecheck('breathing'); markImmediateLifeSavingAction(null, 'pressure_bandage'); window.countBefore = patients.length; siteData.name = siteData.name || 'אתר בדיקה'; saveImmediateCasualtyAndContinue(); });
+  r.savedFirstScreen = await page.evaluate(() => { const p = patients.find(x => x.events?.some(e => e.type === 'QUICK_PATIENT_CREATED') && x.triage === 'black' && x.injury?.includes('חבישת לחץ')); return [patients.length - countBefore, p?.triage, p?.patientStatus, p?.vitals.rr].join(); });
   await page.evaluate(() => { startNewPatient('extended'); goTo('step4'); setVitalRR(null, 16); goTo('step5'); selectTriage(document.querySelector('#triage-grid .triage-black'), 'black'); confirmPanicAction(); confirmPanicAction(); confirmTrapStatus('not_trapped'); });
   r.countedThenBlack = await page.evaluate(() => [state.patientStatus, flowVitals.rr, flowVitals.rr_range ?? null].join());
   await page.evaluate(() => { goTo('step5'); document.querySelector('#triage-grid .triage-red').click(); savePatient(); });
-  r.countedThenRed = await page.evaluate(() => { const p = patients[patients.length - 1]; return [p.triage, p.patientStatus === 'deceased', p.vitals.rr, p.vitals.rr_range].join(); });
+  r.countedStaysBlack = await page.evaluate(() => { const p = patients[patients.length - 1]; return [p.triage, p.patientStatus === 'deceased', p.vitals.rr, p.vitals.rr_range].join(); });
 
   // saved from a form at red, without the 2/2: still waiting for it
   r.saved = {};
@@ -306,9 +318,14 @@ async function noCountWhenNotBreathing(browser) {
   assert(r.quickStep5.text.includes('שחור') && r.quickStep5.triage === 'red' && !r.quickStep5.modal, `the quick form offers black (got ${JSON.stringify(r.quickStep5)})`);
   assert(r.quickBreathing.text.includes('אדום') && r.quickBreathing.triage === 'red', `quick form, "נושם" tapped: red (got ${JSON.stringify(r.quickBreathing)})`);
   assert(!r.backWhileBlack.modal && r.backWhileBlack.triage === 'black', `coming back while black asks nothing (got ${JSON.stringify(r.backWhileBlack)})`);
-  assert(r.undone[0] === 'red' && r.undone[1] !== 'deceased', `another colour after black: alive (got ${r.undone})`);
+  eq(r.otherColour, ['black', 'deceased', true, true], 'another colour after the 2/2 is refused, and says why');
+  assert(r.confirmedNote.includes('סומן שחור') && !r.confirmedNote.includes('נושם״'), `the note does not offer "נושם" once confirmed (got ${r.confirmedNote})`);
+  assert(!r.blackAgainAsks, 'tapping black again does not ask again');
+  assert(r.afterFirstScreen.triage === 'black' && !r.afterFirstScreen.modal, `breathing or a tourniquet on the first screen keeps black (got ${JSON.stringify(r.afterFirstScreen)})`);
+  eq(r.savedBlack, 'black,deceased,0,', 'saved black, not breathing');
+  eq(r.savedFirstScreen, '1,black,deceased,0', 'saved from the first screen: black too');
   eq(r.countedThenBlack, 'deceased,0,', 'black records not breathing');
-  eq(r.countedThenRed, 'red,false,,10-30', 'and another colour brings back what was recorded before');
+  eq(r.countedStaysBlack, 'black,true,0,', 'a rate counted before does not bring another colour back');
   for (const m of ['extended', 'quick']) eq(r.saved[m], ['red,0', false, true, 'U'], `${m} form saved at red still waits for the 2/2`);
   assert(r.newest.text.includes('שחור'), `the newer answer wins (got ${JSON.stringify(r.newest)})`);
   assert(r.whoCan.includes('פראמדיק'), `the sheet names who can undo black (got ${r.whoCan})`);
