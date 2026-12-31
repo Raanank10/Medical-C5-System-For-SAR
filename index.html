@@ -7773,7 +7773,7 @@ function updateDemoStatus(){
   const stripConn=document.getElementById('role-strip-conn');
   if(stripConn){ stripConn.textContent=serverContactLabel(contact); stripConn.className='cmd-conn '+contact.level; }
   const openAlerts=patients.filter(p=>p.alert || (isVitalsOverdue(p))).length;
-  const handed=patients.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  const handed=patients.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const openRequests=reinforcementRequests.filter(isRequestOpen).length;
   const line=`${patients.length} פצועים · ${openAlerts} התראות · ${openRequests} תגבור · ${handed} הועברו`;
   ['demo-status-line','cmd-demo-line'].forEach(id=>{const el=document.getElementById(id); if(el) el.textContent=line;});
@@ -19041,7 +19041,7 @@ function renderCmdContent(){
   }
   document.getElementById('cmd-alerts').innerHTML=ah;
   renderCmdPatients();
-  const total=pts.length,evac=pts.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  const total=pts.length,evac=pts.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const inTx=pts.filter(p=>['stabilizing','in_treatment'].includes(p.patientStatus)).length,mon=pts.filter(p=>['observing','monitoring'].includes(p.patientStatus)).length;
   const pct=total?Math.round(evac/total*100):0;
   document.getElementById('cmd-evac-summary').innerHTML=`<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:8px">
@@ -19498,8 +19498,11 @@ function firstTourniquetMinutes(){
 }
 function renderAar(){
   const total=patients.length;
-  const red=patients.filter(p=>p.triage==='red').length;
-  const handed=patients.filter(p=>['evacuating','evacuated'].includes(p.patientStatus)).length;
+  // A red counts until a vehicle takes him (WP-33, owner 2026-12-28), also on the way to the נאפ״ל and
+  // waiting there; the server's active_red_patients counts the same way since database/118.
+  // "הועברו" follows the server's handed_over_patients; 'evacuated' is a status only the phone has.
+  const red=patients.filter(p=>p.triage==='red' && p.patientStatus!=='deceased' && !LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus)).length;
+  const handed=patients.filter(p=>['evacuating','evacuated','handed_over'].includes(p.patientStatus)).length;
   const openAlerts=patients.filter(p=>p.alert || (isVitalsOverdue(p))).length;
   const tqDue=patients.filter(p=>p.tourniquet && Date.now()-p.tourniquet.appliedAt>=40*60*1000).length;
   const activeTqTotal=totalActiveTourniquets(patients);
