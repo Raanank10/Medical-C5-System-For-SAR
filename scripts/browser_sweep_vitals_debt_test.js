@@ -12,6 +12,7 @@
 //    that may not write clinical events (cc) gets no correction controls.
 // 5. The platoon roster panel is offered on the cc, chamal and admin dashboards, not the pc's; the
 //    admin dashboard offers user management.
+// 6. The first check after a sweep brings what the sweep found, for the PC / חמ״ל alert.
 // No backend: currentUser is set in the page, as in scripts/browser_mobile_layout_test.js.
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
@@ -40,6 +41,84 @@ async function freshPage(browser) {
   await page.click('#pin-gate-setup-btn');
   await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'screen-login', { timeout: 5000 });
   return { context, page, errors };
+}
+
+// The sweep sends no vitals, so the first check brings what the sweep found (owner 2026-12-31): the PC and
+// the חמ״ל רפואי see a red casualty get worse, and a later check that skipped it does not hide that.
+async function firstCheckAfterSweep(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(async () => {
+    activeRoleDashboard = 'medic';
+    const out = {};
+    const run = async (sweep, tap, again, remote) => {
+      goTo('sweep'); startSweepCasualtyMarker();
+      const p = patients[0], sent = [];
+      Object.entries(sweep).forEach(([k, v]) => updateSweepField(k, v));
+      const age = (min) => { Object.values(p.vitalsObserved).forEach((o) => { o.at -= min * 60000; }); ['lastVitalsAt', 'vitalsValuesAt'].forEach((k) => { if (p[k]) p[k] -= min * 60000; }); sent.forEach((x) => { x.local_timestamp = new Date(Date.parse(x.local_timestamp) - min * 60000).toISOString(); }); };
+      const save = async (buttons) => {
+        openQuickVitals(p.id);
+        counts.mpulse15 = 25; markCounted('mpulse15');
+        buttons.forEach((sel) => document.querySelector(sel).click());
+        modalTreatmentNeeded = false; await saveModalVitals();
+        const e = state.localEvents.filter((x) => x.type === 'VITALS_RECORDED' && x.patient_id === p.id).pop();
+        sent.push({ patient_id: p.id, device_id: 'MEDIC', local_timestamp: e.local_timestamp, payload_json: JSON.parse(JSON.stringify(e.payload_json)) });
+      };
+      const seen = (role) => {
+        const was = [currentUser, patients];
+        currentUser = { id: 'x', role };
+        patients = [remotePatientRecord({ id: p.id, incident_id: 'i', visual_id: 'P1', current_triage: 'red', current_status: 'stabilizing' })];
+        setVitalsReadings(sent);
+        const text = syncedClinicalAlert(patients[0])?.text || null;
+        [currentUser, patients] = was;
+        return text;
+      };
+      age(10); await save(tap);
+      const first = { payload: sent[0].payload_json, pc: seen('pc'), chamal: seen('chamal') };
+      if (again) { age(3); goTo('sweep'); activeSweepPatientId = p.id; Object.entries(again).forEach(([k, v]) => updateSweepField(k, v)); }
+      // Another phone, which never got the sweep's answer, carries the older AVPU on.
+      if (remote) { age(2); const row = { patient_id: p.id, device_id: 'M2', actor_role: 'medic', local_timestamp: new Date(Date.now() - 60000).toISOString(), payload_json: { pulse: 100, ...remote } }; applyRemoteVitals([row]); sent.push(row); }
+      age(5); await save([]); // only the pulse was counted
+      return { triage: p.triage, first, later: { payload: sent[sent.length - 1].payload_json, pc: seen('pc'), chamal: seen('chamal') } };
+    };
+    // Two phones, really relayed: M1 finds AVPU P, M2 receives it and counts only a pulse. And a sweep answered
+    // again between two checks. Events 1..n go to the PC; M2 is this page as another device on its own copy.
+    out.relay = await (async () => {
+      const id = 'relay-1', n = Date.now(), at = (m) => new Date(n - m * 60000).toISOString();
+      const rows = [[20, { avpu: 'A' }], [15, { avpu: 'P' }], [5, { avpu: 'P', avpu_age_min: 10 }]].map(([m, v]) => ({ patient_id: id, device_id: 'M1', actor_role: 'medic', local_timestamp: at(m), payload_json: { pulse: 100, ...v } }));
+      const row = { id, incident_id: 'i', visual_id: 'P9', current_triage: 'red', current_status: 'stabilizing' };
+      patients = [remotePatientRecord(row)]; applyRemoteVitals(rows);
+      openQuickVitals(id); counts.mpulse15 = 25; markCounted('mpulse15'); modalTreatmentNeeded = false; await saveModalVitals();
+      const e = state.localEvents.filter((x) => x.type === 'VITALS_RECORDED' && x.patient_id === id).pop();
+      rows.push({ patient_id: id, device_id: 'M2', local_timestamp: e.local_timestamp, payload_json: e.payload_json });
+      currentUser = { id: 'x', role: 'pc' }; patients = [remotePatientRecord(row)]; setVitalsReadings(rows);
+      const res = { age: e.payload_json.avpu_age_min, text: syncedClinicalAlert(patients[0])?.text || null };
+      // Findings of different age each say their own time.
+      setVitalsReadings([[120, { spo2: 98, avpu: 'A' }], [110, { spo2: 90 }], [1, { avpu: 'V' }]].map(([m, v]) => ({ patient_id: id, device_id: 'M1', local_timestamp: at(m), payload_json: v })));
+      res.times = syncedClinicalAlert(patients[0]).text; currentUser = null; patients = [];
+      return res;
+    })();
+    out.pulse = await run({ walking: 'no', breathing: 'yes', avpu: 'P', perfusion: 'radial_strong' }, ['#modal-bp-grid .bp-btn[data-bp="carotid_weak"]']);
+    out.avpu = await run({ walking: 'no', breathing: 'yes', avpu: 'V', perfusion: 'radial_strong' }, ['#mavpu-U']);
+    out.reswept = await run({ walking: 'no', breathing: 'yes', avpu: 'A', perfusion: 'radial_strong' }, ['#mavpu-A'], { avpu: 'P' });
+    out.erased = await run({ walking: 'no', breathing: 'yes', avpu: 'A', perfusion: 'radial_strong' }, ['#mavpu-A'], { avpu: 'P' }, { avpu: 'A', avpu_age_min: 14 });
+    out.same = await run({ walking: 'no', breathing: 'yes', avpu: 'P', perfusion: 'radial_strong' }, []);
+    return out;
+  });
+  const show = JSON.stringify(r);
+  assert(r.pulse.triage === 'red' && r.pulse.first.payload.unsent_before?.bp_estimate?.value === 'radial_strong', `the sweep's pulse goes with the first check: ${show}`);
+  for (const role of ['pc', 'chamal']) {
+    assert(r.pulse.first[role]?.includes('החמרה במישוש'), `${role}: worse pulse than in the sweep: ${show}`);
+    assert(r.pulse.later[role]?.includes('החמרה במישוש'), `${role}: still listed after a check that did not feel it: ${show}`);
+    assert(r.avpu.first[role]?.includes('AVPU V→U') && r.avpu.later[role]?.includes('AVPU V→U'), `${role}: worse consciousness than in the sweep: ${show}`);
+    assert(r.same.first[role] === null && r.same.later[role] === null, `${role}: nothing worse, no alert: ${show}`);
+  }
+  assert(r.reswept.first.pc === null && r.reswept.later.pc?.includes('AVPU A→P'), `worse in a sweep answered again, then carried on: ${show}`);
+  assert(r.erased.later.payload.unsent_before?.avpu?.value === 'P' && r.erased.later.pc?.includes('AVPU A→P'), `another phone's older AVPU does not erase what the sweep found: ${show}`);
+  assert(r.relay.age === 15 && r.relay.text?.includes('AVPU A→P') && r.relay.text.includes('לפני 15'), `a second phone passes the AVPU on with its real age: ${show}`);
+  assert(/AVPU A→V · נמדד לפני 1 דק׳ · .*98→90% · נמדד לפני 110 דק׳/.test(r.relay.times), `each finding says its own time: ${show}`);
+  assert(!r.pulse.later.payload.unsent_before && r.pulse.later.payload.bp_estimate_age_min >= 5 && r.avpu.later.payload.avpu_age_min >= 5, `sent once; a carried value has its age: ${show}`);
+  assert(errors.length === 0, errors.join(' | '));
+  await context.close();
 }
 
 async function vitalsKey(browser) {
@@ -217,6 +296,7 @@ async function rosterPanels(browser) {
   const preinstalled = '/opt/pw-browsers/chromium';
   const browser = await chromium.launch(fs.existsSync(preinstalled) ? { executablePath: preinstalled } : {});
   try {
+    await firstCheckAfterSweep(browser);
     await vitalsKey(browser);
     await chipsAndLabels(browser);
     await oneAddButton(browser);

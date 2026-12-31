@@ -1179,7 +1179,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99140</div>
+      <div class="demo-kicker">Demo V2.99141</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1277,7 +1277,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99140</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99141</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1287,7 +1287,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99140</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99141</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -3633,42 +3633,100 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   }
 
   // The same deterioration checks for a screen that only reads other phones' vitals (חמ״ל רפואי, owner
-  // 2026-12-29): `readings` are [{at, vitals, bpAgeMin}] of one casualty. The newest is compared with
-  // the last known value of each vital before it. suggestsRed: the values now known read red by MSTART
-  // while the casualty is not red. Null when nothing is wrong, or the casualty is black / dead.
-  // Two sharp falls are flagged as on the phone that measured, for checks at most 30 minutes apart: a
-  // pulse down 20% or more (one not counted this time is not a drop to zero, WP-26), and a pulse felt
-  // by hand that is worse (perfusionWorsened) than the last one felt within 30 minutes. bpAgeMin: that
-  // check did not feel the pulse and carries on one felt that many minutes earlier.
-  const READING_VITALS = ["rr", "pulse", "spo2", "avpu", "bp_estimate"];
+  // 2026-12-29). `readings` of one casualty: [{at, vitals, bpAgeMin, avpuAgeMin, before, registration}].
+  // bpAgeMin / avpuAgeMin: that check did not take it and carries on one found that many minutes earlier.
+  // before: {avpu|bp_estimate: {value, ageMin}}, found earlier by that phone and first told with this check.
+  // registration: taken while registering, so with nothing before it, it is no change.
+  // Each vital's newest finding is judged against the finding before it and against the last one the
+  // earlier checks had told: what a sweep found unsent must neither hide a change nor pass unjudged. On a
+  // casualty already red a check that skipped a vital never takes its alert away (owner 2026-12-31); on
+  // any other colour only what the newest check told is judged.
+  // Two sharp falls are flagged as on the phone that measured: a pulse down 20% or more between checks at
+  // most 30 minutes apart (one not counted this time is not a drop to zero, WP-26), and a pulse felt by
+  // hand that is worse (perfusionWorsened) than the last one felt within 30 minutes. With none, no radial
+  // pulse is flagged up to 30 minutes after the check before it or, for a first check, the registration
+  // (patient.createdAt) - after a sweep the measuring phone itself stays silent there.
+  // suggestsRed: the values now known read red by MSTART while the casualty is not red. covered(reading):
+  // already handled, not raised again. items: each flag with when it was found and the check that told it.
+  const READING_VITALS = ["spo2", "avpu", "pulse", "rr", "bp_estimate"];
   const SHARP_DROP_WINDOW_MS = 30 * 60000;
-  function deteriorationFromReadings(readings, patient) {
+  function vitalFindings(list, k) {
+    const all = [];
+    list.forEach((r, i) => {
+      const b = r.before && r.before[k];
+      if (b && b.value != null) all.push({ r, i, value: b.value, at: r.at - b.ageMin * 60000, told: true });
+      const age = Math.max(0, (k === "bp_estimate" ? r.bpAgeMin : k === "avpu" ? r.avpuAgeMin : 0) || 0);
+      if (r.vitals[k] != null) all.push({ r, i, value: r.vitals[k], at: r.at - age * 60000, told: age > 0 });
+    });
+    const kept = [];
+    all.sort((x, y) => x.at - y.at || x.i - y.i).forEach((f) => {
+      const prev = kept[kept.length - 1];
+      if (!prev || !f.told) { kept.push(f); return; }
+      if (f.value !== prev.value) {
+        // Ages are whole minutes: the finding before prev, told on, may seem up to half a minute too new.
+        const older = kept[kept.length - 2];
+        if (!(older && older.value === f.value && f.at <= prev.at + 45000)) kept.push(f);
+        return;
+      }
+      prev.lastAt = f.at; prev.lastR = f.r; // found again, the same: for the 30 minutes only
+      if (prev.told && f.i < prev.i) { prev.i = f.i; prev.r = f.r; } // the same finding told again: the first telling counts
+    });
+    return kept;
+  }
+  function deteriorationFromReadings(readings, patient, covered = () => false) {
     if (!patient || patient.triage === "black" || patient.patientStatus === "deceased") return null;
     const list = (readings || []).filter((r) => r && r.vitals && Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
     if (!list.length) return null;
-    const last = list[list.length - 1];
-    const next = last.vitals;
-    const prev = {};
-    list.slice(0, -1).forEach((r) => READING_VITALS.forEach((k) => { if (r.vitals[k] != null) prev[k] = r.vitals[k]; }));
-    const felt = list.filter((r) => r.vitals.bp_estimate != null)
-      .map((r) => ({ value: r.vitals.bp_estimate, at: r.at - (r.bpAgeMin > 0 ? r.bpAgeMin * 60000 : 0), reading: r }))
-      .sort((a, b) => a.at - b.at);
-    const flags = detectDeterioration(prev, next, patient);
-    const before = list.length > 1 ? list[list.length - 2] : null;
-    if (before && last.at > before.at && last.at - before.at <= SHARP_DROP_WINDOW_MS) {
-      const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse) * 100 : 0;
-      if (pulseDrop >= 20 && !flags.some((f) => f.includes("דופק"))) flags.push(`⚡ דופק ${prev.pulse}→${next.pulse}`);
-      if (next.bp_estimate != null && !(last.bpAgeMin > 0)) {
-        const earlier = felt.filter((f) => f.reading !== last && last.at - f.at <= SHARP_DROP_WINDOW_MS).pop();
-        const same = earlier && earlier.value === "carotid" && next.bp_estimate === "carotid_weak"; // the old name of the same answer
-        if (!same && perfusionWorsened(earlier && earlier.value, next.bp_estimate)) flags.push(earlier ? "⬇ החמרה במישוש הדופק" : "⬇ מישוש ראשון: אין דופק רדיאלי");
+    const newest = list[list.length - 1];
+    const items = [];
+    const known = {};
+    READING_VITALS.forEach((k) => {
+      const found = vitalFindings(list, k);
+      const hit = found.pop();
+      if (!hit) return;
+      known[k] = hit.value;
+      if (covered(hit.r) || (patient.triage !== "red" && hit.r !== newest)) return;
+      const pool = found.filter((f) => f.i <= hit.i);
+      const toldBefore = pool.filter((f) => f.i < hit.i);
+      const checkBefore = list.filter((r, i) => i !== hit.i && (r.at < hit.at || (r.at === hit.at && i < hit.i))).pop();
+      const add = (flag) => items.push({ at: hit.at, flag, reading: hit.r });
+      if (k === "bp_estimate") {
+        const recent = (fs) => fs.filter((f) => hit.at - (f.lastAt || f.at) <= SHARP_DROP_WINDOW_MS).pop();
+        const from = [recent(pool), recent(toldBefore)].filter(Boolean);
+        const same = (f) => f.value === "carotid" && hit.value === "carotid_weak"; // the old name of the same answer
+        if (from.some((f) => !same(f) && perfusionWorsened(f.value, hit.value))) { add("⬇ החמרה במישוש הדופק"); return; }
+        const since = checkBefore ? checkBefore.at : from.length || hit.told || hit.r.registration ? NaN : Date.parse(patient.createdAt || "");
+        if (!recent(toldBefore) && hit.at - since <= SHARP_DROP_WINDOW_MS && perfusionWorsened(null, hit.value)) add("⬇ מישוש ראשון: אין דופק רדיאלי");
+        return;
       }
-    }
-    const known = { ...prev };
-    READING_VITALS.forEach((k) => { if (next[k] != null) known[k] = next[k]; });
-    if (felt.length) known.bp_estimate = felt[felt.length - 1].value; // the newest one felt, not the newest carried on
-    const suggestsRed = patient.triage !== "red" && computeMstartTriage(known, patient) === "red";
-    return flags.length || suggestsRed ? { at: last.at, flags, suggestsRed } : null;
+      const judge = (f) => {
+        const last = f ? f.value : null;
+        const flags = detectDeterioration({ [k]: last }, { [k]: hit.value }, patient);
+        if (k === "pulse" && !flags.length && last > 0 && checkBefore && hit.at - checkBefore.at <= SHARP_DROP_WINDOW_MS
+          && ((last - hit.value) / last) * 100 >= 20) flags.push(`⚡ דופק ${last}→${hit.value}`);
+        return flags;
+      };
+      const flags = judge(pool[pool.length - 1]);
+      (flags.length ? flags : judge(toldBefore[toldBefore.length - 1])).forEach(add);
+    });
+    const suggestsRed = patient.triage !== "red" && !covered(newest) && computeMstartTriage(known, patient) === "red";
+    if (!items.length && !suggestsRed) return null;
+    return { at: suggestsRed ? newest.at : Math.max(...items.map((x) => x.at)), flags: items.map((x) => x.flag), suggestsRed, items };
+  }
+  // The checks worth keeping of a long list: the newest 20, and for each vital the ones that first told its
+  // last findings and the check before the newest of them, so an open alert never leaves with age and a
+  // handled one never comes back. Newest first, in and out.
+  function keepReadings(readings) {
+    const list = readings.filter((r) => Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+    const keep = new Set(list.slice(-20));
+    READING_VITALS.forEach((k) => {
+      const found = vitalFindings(list, k).slice(-5);
+      found.forEach((f) => { keep.add(f.r); if (f.lastR) keep.add(f.lastR); });
+      const hit = found[found.length - 1];
+      const before = hit && list.filter((r) => r.at < hit.at).pop();
+      if (before) keep.add(before);
+    });
+    return list.filter((r) => keep.has(r)).reverse();
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
@@ -4154,6 +4212,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
     casualtyWalks,
     detectDeterioration,
     deteriorationFromReadings,
+    keepReadings,
     rrRiseFloor,
     rrOutOfMstartBand,
     elapsedMinutes,
@@ -4299,7 +4358,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.140';
+const APP_VERSION = '2.99.141';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const WORK_STORAGE_KEY = 'c5-sentinel-sar-work-v1'; // signed in: the open incident's state, never read by demo mode
 const stateStorageKey = () => currentUser ? WORK_STORAGE_KEY : DEMO_STORAGE_KEY;
@@ -10027,6 +10086,7 @@ function renderCommandStatusStrip(role, pts, alerts){
       ${more}
     </div>
     ${commandTriageStripHtml(pts)}
+    ${role==='pc'?vitalsReadIssueHtml():''}
     ${reviewLines?`<div class="cmd-strip-reviews">${reviewLines}</div>`:''}
     <div class="cmd-strip-alerts${commandStripExpanded?' expanded':''}">${shown.map(g=>commandAlertLineHtml(g)).join('')}</div>
   </div>`;
@@ -13501,21 +13561,39 @@ function pushAlert(list, alert){
 // Patient-level alerts only, from the patient fields alone, so the CC all-incidents view can run
 // the same checks on another incident's server rows (ccOverviewAlertGroups).
 function outOfFieldCare(p){ return p.patientStatus==='deceased' || LOCATION_BOARD_EVACUATED_STATUSES.has(p.patientStatus); }
+// The clinical alert from vitals taken on any phone: the phone that took them raises its own alert only
+// for itself, so the חמ״ל רפואי (owner 2026-12-29) and the PC (owner 2026-12-30) check the readings they
+// pulled (setVitalsReadings). "בטיפול" pressed on this phone covers only the readings it held then: one
+// measured earlier but received later was never seen here, so it still alerts. An acknowledgment from
+// another phone does not say what was seen there, so it covers what was measured before it.
+function syncedClinicalAlert(p){
+  if(!p.vitalsReadings || outOfFieldCare(p)) return null;
+  const ack=Date.parse(p.alertAcknowledgedAt||'');
+  const seen=!p.alertAckFromServer && p.alertAckSeen && p.alertAckSeen.ackAt===ack ? p.alertAckSeen.keys : null;
+  // A reading held at the tap cannot be later than the tap: its phone's clock runs ahead, and it must
+  // not hide a worse reading that came after it.
+  const list=(seen ? p.vitalsReadings.map(r=>seen.includes(r.key)?{...r, at:Math.min(r.at, ack)}:r) : [...p.vitalsReadings]).sort((a,b)=>a.at-b.at);
+  const d=C5Rules.deteriorationFromReadings(list, p, r=>seen ? seen.includes(r.key) : ack>=r.at);
+  if(!d) return null;
+  // Findings from different checks each say when they were found: an old one never reads as just measured.
+  const byTime=new Map();
+  [...d.items, ...(d.suggestsRed?[{at:list[list.length-1].at, flag:'המדדים מתאימים לאדום', reading:list[list.length-1]}]:[])]
+    .sort((a,b)=>b.at-a.at).forEach(x=>{ const t=`נמדד ${timeAgoLabel(x.at)}`; byTime.set(t, [...(byTime.get(t)||[]), x.flag]); });
+  return {at:d.at, ownDevice:[...d.items.map(x=>x.reading), ...(d.suggestsRed?[list[list.length-1]]:[])].every(r=>r.dev===getDeviceId()),
+    text:[...byTime].map(([t,flags])=>[...flags, t].join(' · ')).join(' · ')};
+}
 function patientAlertObjects(pts){
   const alerts=[];
   pts.forEach(p=>{
     const siteId=p.siteId||'SITE_A';
     const base={patientId:p.id, siteId, createdAt:p.lastModifiedAt||p.createdAt||new Date().toISOString()};
     const redOrYellow=['red','yellow'].includes(p.triage);
+    const synced=syncedClinicalAlert(p);
     if(isCriticalAlert(p)){
       const reason=warningReasons(p).join(' · ')||TRIAGE_LABELS[p.triage]||'שינוי קריטי';
-      pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:reason});
-    }else if(p.vitalsReadings && !outOfFieldCare(p)){
-      // The phone that took the vitals raises the alert above only for itself. The חמ״ל רפואי (owner
-      // 2026-12-29) runs its own checks on the readings it pulled (setVitalsReadings). "בטיפול" covers
-      // only what was measured before it: a later worse reading is listed again.
-      const d=C5Rules.deteriorationFromReadings(p.vitalsReadings, p);
-      if(d && !(Date.parse(p.alertAcknowledgedAt||'')>=d.at)) pushAlert(alerts,{...base,createdAt:new Date(d.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:[...d.flags,...(d.suggestsRed?['המדדים מתאימים לאדום']:[]),`נמדד ${timeAgoLabel(d.at)}`].join(' · ')});
+      pushAlert(alerts,{...base,id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['medic','pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:synced && !synced.ownDevice ? `${reason} · ${synced.text}` : reason});
+    }else if(synced){
+      pushAlert(alerts,{...base,createdAt:new Date(synced.at).toISOString(),id:`clinical-${p.id}`,type:'CRITICAL_CLINICAL_ACTION',severity:'critical',owner:'medic',audience:['pc','chamal'],escalatesTo:'pc',escalateAfterMin:5,actionRequired:'update_vitals',scope:'patient',category:'urgent',title:`${p.visualId||p.id} — הידרדרות / מיון קריטי`,detail:synced.text});
     }
     // Until a vehicle takes the patient (owner, 2026-11-18): at the extraction site and at the
     // evacuation point the red patient is still the platoon's to evacuate; after it, no alert.
@@ -17455,6 +17533,7 @@ async function saveModalVitals(){
     if(next[k]!=null && next[k]===atOpen[k] && !obs[k] && !modalTapped.has(k)) next[k]=null;
   });
   const lastFelt=lastFeltPulse(p, Date.now());
+  const known={...obs};
   const measuredNow=OBSERVABLE_VITALS.filter(k=>next[k]!=null && !(k!=='spo2' && ['avpu','bp_estimate'].includes(k) && next[k]===atOpen[k] && obs[k] && !modalTapped.has(k)));
   // Saving with nothing counted or chosen would only restart the reassessment clock and tell the
   // server vitals were taken (owner, 2026-10-23): refused instead.
@@ -17591,8 +17670,17 @@ async function saveModalVitals(){
   // Previously this only wrote to p.events (local UI timeline) and never reached the outbox at
   // all — vitals recorded through this modal never synced. VITALS_RECORDED is the server's
   // actual recognized type (client-only VITALS_UPDATED above is kept for the in-app timeline).
-  const bpCarried=next.bp_estimate!=null && !measuredNow.includes('bp_estimate') && obs.bp_estimate?.at; // not felt now: say how old it is
-  saveLocalEvent({type:'VITALS_RECORDED', detail, warn:flags.length>0, patient_id:p.id, payload_json:{...next, siteId:p.siteId, ...(bpCarried ? {bp_estimate_age_min:Math.round((savedAt-obs.bp_estimate.at)/60000)} : {})}});
+  const payload={...next, siteId:p.siteId};
+  const ageMin=at=>Math.max(1, Math.round((savedAt-at)/60000));
+  ['avpu','bp_estimate'].forEach(k=>{
+    if(next[k]!=null && !measuredNow.includes(k)){ if(obs[k]?.at) payload[k+'_age_min']=ageMin(obs[k].at); } // not taken now: say how old it is
+    // Found in the sweep or a quick registration, which send no vitals (a full one repeats what it sent): the others need it to see the change.
+    const was=measuredNow.includes(k) && prev[k]!=null && known[k]?.at && ['mstart','flow'].includes(known[k].src) ? {value:prev[k], at:known[k].at} : p.unsentFound?.[k];
+    if(was) (payload.unsent_before=payload.unsent_before||{})[k]={value:was.value, age_min:ageMin(was.at)};
+  });
+  delete p.unsentFound;
+  saveLocalEvent({type:'VITALS_RECORDED', detail, warn:flags.length>0, patient_id:p.id, payload_json:payload});
+  keepOwnVitalsReading(p, payload);
   const treatmentText=modalTreatmentText();
   queueModalTreatmentEvents(p, treatmentText, medicName);
   if(modalTreatmentNeeded===false){
@@ -17668,6 +17756,7 @@ function acknowledgeAlert(id){
   const p=patients.find(x=>x.id===id); if(!p) return;
   p.alertAcknowledgedAt=new Date().toISOString();
   p.alertAcknowledgedBy=getDeviceId();
+  p.alertAckSeen=p.vitalsReadings ? {ackAt:Date.parse(p.alertAcknowledgedAt), keys:p.vitalsReadings.map(r=>r.key)} : null;
   p.alertAcknowledgedByName=null; // this device: shown as "את/ה"
   p.alertAckFromServer=false;
   p.lastTouchedBy=getDeviceId();
@@ -20156,8 +20245,8 @@ async function pullAllIncidentTriage(client){
 // and the vitals readings, ages and alert acknowledgments its clinical alert needs. Each is its own query; one that fails keeps its last rows, and one
 // never received stays undefined so the card says so.
 let _chamalReadIssues=[];
-// Only the five values: this is read for every open incident every 45 seconds.
-const OVERVIEW_VITALS_COLUMNS='incident_id,patient_id,local_timestamp,rr:payload_json->rr,pulse:payload_json->pulse,spo2:payload_json->spo2,avpu:payload_json->>avpu,bp_estimate:payload_json->>bp_estimate,bp_estimate_age_min:payload_json->bp_estimate_age_min';
+// Only the five values and how to date them: this is read for every open incident every 45 seconds.
+const OVERVIEW_VITALS_COLUMNS='incident_id,patient_id,local_timestamp,rr:payload_json->rr,pulse:payload_json->pulse,spo2:payload_json->spo2,avpu:payload_json->>avpu,bp_estimate:payload_json->>bp_estimate,bp_estimate_age_min:payload_json->bp_estimate_age_min,avpu_age_min:payload_json->avpu_age_min,unsent_before:payload_json->unsent_before,capture_mode:payload_json->>capture_mode';
 const VITALS_READ_LIMIT=1000; // a full answer may be cut: said on screen
 let _chamalOverviewData={}; // incidentId -> {devices, blocked, officialT0, cleared, injury, injuryRead, authorityRead, tqTimes, reviews, snoozes, vitals, people}
 async function pullChamalOverviewData(client, ids){
@@ -22840,15 +22929,17 @@ function vitalsValuesTime(p){
   if(!p.sourcedFromRemote) local.push(Date.parse(p.createdAt||'')||0);
   return local.length ? Math.max(...local) : 0;
 }
-// Inside an incident the חמ״ל רפואי's clinical alerts depend on this read, so a missing one is said.
+// Inside an incident the clinical alerts of the חמ״ל רפואי and the PC depend on this read, so a missing
+// one is said.
+const SYNCED_VITALS_ALERT_ROLES=['chamal','pc'];
 let vitalsReadIssue=null;
 function setVitalsReadIssue(issue){
-  if(currentUser?.role!=='chamal' || vitalsReadIssue===issue) return;
+  if(!SYNCED_VITALS_ALERT_ROLES.includes(currentUser?.role) || vitalsReadIssue===issue) return;
   vitalsReadIssue=issue; refreshActiveScreenData();
 }
 function vitalsReadIssueHtml(){
-  if(!vitalsReadIssue || currentUser?.role!=='chamal') return '';
-  return `<div class="role-row-sub" data-chamal-vitals-issue style="padding:6px 2px;color:var(--orange);font-weight:800">⚠ ${vitalsReadIssue==='partial'?'יותר מדי מדידות: הישנות לא התקבלו':'המדדים לא התקבלו בעדכון האחרון'} · ייתכן שחסרות התראות קליניות</div>`;
+  if(!vitalsReadIssue || !SYNCED_VITALS_ALERT_ROLES.includes(currentUser?.role)) return '';
+  return `<div class="role-row-sub" data-vitals-read-issue style="padding:6px 2px;color:var(--orange);font-weight:800">⚠ ${vitalsReadIssue==='partial'?'יותר מדי מדידות: הישנות לא התקבלו':'המדדים לא התקבלו בעדכון האחרון'} · ייתכן שחסרות התראות קליניות</div>`;
 }
 async function pullRemoteVitals(incidentId){
   if(!currentUser) return;
@@ -22862,25 +22953,39 @@ async function pullRemoteVitals(incidentId){
   setVitalsReadings(r.data);
   applyRemoteVitals(r.data);
 }
-// bpAgeMin: this check did not feel the pulse; its value was felt that many minutes earlier (remoteFelt).
-function vitalsReading(time, pl){
-  const age=Number(pl.bp_estimate_age_min), out={at:Date.parse(time), vitals:sanitizeRemoteVitals(pl)};
-  if(Number.isFinite(age) && age>0) out.bpAgeMin=age;
+// bpAgeMin / avpuAgeMin: this check did not take it; its value was found that many minutes earlier (remoteFelt).
+// Only the vitals sent with a registration carry capture_mode.
+function vitalsReading(dev, time, pl){
+  const at=Date.parse(time), out={at, dev, key:`${dev}|${at}`, vitals:sanitizeRemoteVitals(pl)};
+  [['bpAgeMin',pl.bp_estimate_age_min],['avpuAgeMin',pl.avpu_age_min]].forEach(([k,v])=>{ const n=Number(v); if(Number.isFinite(n) && n>0) out[k]=n; });
+  if(pl.capture_mode) out.registration=true;
+  // What its phone had found in the sweep or a registration, before this check replaced it.
+  if(pl.unsent_before && typeof pl.unsent_before==='object') ['avpu','bp_estimate'].forEach(k=>{
+    const ageMin=Number(pl.unsent_before[k]?.age_min), value=sanitizeRemoteVitals({[k]:pl.unsent_before[k]?.value})[k];
+    if(value!=null && ageMin>0) (out.before=out.before||{})[k]={value, ageMin};
+  });
   return out;
 }
-// Every phone's vitals readings of one incident, newest 20 per casualty: patient_id -> [{at, vitals}].
+// Measured here: while offline, the synced-vitals alert must not keep showing the reading before it.
+// Dated by its own event, so it is the same reading when it comes back from the server.
+function keepOwnVitalsReading(p, payload){
+  const e=[...(state.localEvents||[])].reverse().find(x=>x.type==='VITALS_RECORDED' && x.patient_id===p.id);
+  if(p.vitalsReadings && e?.local_timestamp) p.vitalsReadings=C5Rules.keepReadings([vitalsReading(getDeviceId(), e.local_timestamp, payload), ...p.vitalsReadings]);
+}
+// Every phone's vitals readings of one incident, newest first (keepReadings): patient_id -> [vitalsReading].
 function vitalsReadingsByPatient(rows){
   const out={};
   [...rows].filter(r=>r && r.patient_id && Number.isFinite(Date.parse(r.local_timestamp)))
     .sort((a,b)=>Date.parse(b.local_timestamp)-Date.parse(a.local_timestamp)).forEach(row=>{
       const list=out[row.patient_id]||(out[row.patient_id]=[]);
-      if(list.length<20) list.push(vitalsReading(row.local_timestamp, row.payload_json||row));
+      list.push(vitalsReading(row.device_id, row.local_timestamp, row.payload_json||row));
     });
+  Object.keys(out).forEach(id=>{ out[id]=C5Rules.keepReadings(out[id]); });
   return out;
 }
-// Only the חמ״ל רפואי keeps them, for its clinical alert (patientAlertObjects).
+// Only the חמ״ל רפואי and the PC keep them, for their clinical alert (patientAlertObjects).
 function setVitalsReadings(rows){
-  if(currentUser?.role!=='chamal') return;
+  if(!SYNCED_VITALS_ALERT_ROLES.includes(currentUser?.role)) return;
   const by=vitalsReadingsByPatient(rows);
   let changed=false;
   patients.forEach(p=>{
@@ -22924,9 +23029,14 @@ function applyRemoteVitals(rows){
     if(v.bp_estimate && newestFelt && newestFelt.at>bpAt){ v.bp_estimate=newestFelt.value; bpAt=newestFelt.at; if(newestFelt===had) bpSrc=own.src; }
     if(v.pulse==null && v.spo2==null && v.rr==null && v.bp_estimate==null && v.avpu==null) return;
     settleOverrideFindings(p);
+    // Found here in the sweep and never sent: kept for the next check to tell, whatever replaces it on screen.
+    ['avpu','bp_estimate'].forEach(k=>{ const o=legacyObserved(p)[k];
+      if(p.vitals?.[k]!=null && o?.at && ['mstart','flow'].includes(o.src)) (p.unsentFound=p.unsentFound||{})[k]={value:p.vitals[k], at:o.at}; });
     p.vitals=v;
     p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, Math.min(hit.at, Date.now()), 'remote')}; // a fast clock never dates it after this phone's next finding
     if(v.bp_estimate) p.vitalsObserved.bp_estimate={at:bpAt, src:bpSrc};
+    const avpuAge=Number(hit.row.payload_json.avpu_age_min); // carried on there: sent on from here with its real age
+    if(v.avpu && avpuAge>0) p.vitalsObserved.avpu={at:Math.min(hit.at-avpuAge*60000, Date.now()), src:'remote'};
     settleOverrideFindings(p);
     p.vitalsValuesAt=hit.at;
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
