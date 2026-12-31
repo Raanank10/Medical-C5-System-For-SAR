@@ -266,10 +266,11 @@ async function noCountWhenNotBreathing(browser) {
   // once black, always black (owner 2026-12-31): no colour, answer or treatment in the form changes it
   r.backWhileBlack = await step5();
   await page.evaluate(() => document.querySelector('#triage-grid .triage-red').click());
-  r.otherColour = await page.evaluate(() => [state.triage, state.patientStatus, document.querySelector('#triage-grid .tap-btn.selected').classList.contains('triage-black'), document.body.innerText.includes('לא ניתן לבחור צבע אחר')]);
+  r.otherColour = await page.evaluate(() => [state.triage, state.patientStatus, document.querySelector('#triage-grid .tap-btn.selected').classList.contains('triage-black'), document.body.innerText.includes('הסימון לא ישתנה כאן')]);
   await page.evaluate(() => document.querySelector('#triage-grid .triage-black').click());
   r.blackAgainAsks = await page.locator('#panic-confirm-modal').isVisible();
-  await page.evaluate(() => { goTo('step1'); setImmediateAirwayRecheck('breathing'); markImmediateLifeSavingAction(null, 'tourniquet'); goTo('step4'); });
+  await page.evaluate(() => { goTo('step1'); document.body.lastElementChild.remove(); setImmediateAirwayRecheck('breathing'); window.toldLocked = document.body.lastElementChild.textContent.includes('הסימון לא ישתנה כאן'); markImmediateLifeSavingAction(null, 'tourniquet'); goTo('step4'); });
+  r.toldLocked = await page.evaluate(() => toldLocked);
   r.confirmedNote = await page.evaluate(() => document.getElementById('flow-rr-off').innerText);
   await page.evaluate(() => setVitalRR(null, 16));
   r.afterFirstScreen = await step5();
@@ -277,8 +278,8 @@ async function noCountWhenNotBreathing(browser) {
   r.savedBlack = await page.evaluate(() => { const p = patients[patients.length - 1]; return [p.triage, p.patientStatus, p.vitals.rr, p.vitals.rr_range ?? null].join(); });
   // the same from the first screen's own save button
   await form('extended'); await step5();
-  await page.evaluate(() => { document.querySelector('#black-skip-wrap button').click(); confirmPanicAction(); confirmPanicAction(); goTo('step1'); setImmediateAirwayRecheck('breathing'); markImmediateLifeSavingAction(null, 'pressure_bandage'); window.countBefore = patients.length; siteData.name = siteData.name || 'אתר בדיקה'; saveImmediateCasualtyAndContinue(); });
-  r.savedFirstScreen = await page.evaluate(() => { const p = patients.find(x => x.events?.some(e => e.type === 'QUICK_PATIENT_CREATED') && x.triage === 'black' && x.injury?.includes('חבישת לחץ')); return [patients.length - countBefore, p?.triage, p?.patientStatus, p?.vitals.rr].join(); });
+  await page.evaluate(() => { document.querySelector('#black-skip-wrap button').click(); confirmPanicAction(); confirmPanicAction(); state.trapStatus = 'trapped'; goTo('step1'); setImmediateAirwayRecheck('breathing'); state.rapidBreathing = 'yes'; continueAfterIntake(); goTo('step1'); window.countBefore = patients.length; siteData.name = siteData.name || 'אתר בדיקה'; saveImmediateCasualtyAndContinue(); });
+  r.savedFirstScreen = await page.evaluate(() => { const p = patients[patients.length - 1]; return [patients.length - countBefore, p.triage, p.patientStatus, p.vitals.rr, p.trapStatus, p.needsFullAssessment, p.breathingObserved].join(); });
   await page.evaluate(() => { startNewPatient('extended'); goTo('step4'); setVitalRR(null, 16); goTo('step5'); selectTriage(document.querySelector('#triage-grid .triage-black'), 'black'); confirmPanicAction(); confirmPanicAction(); confirmTrapStatus('not_trapped'); });
   r.countedThenBlack = await page.evaluate(() => [state.patientStatus, flowVitals.rr, flowVitals.rr_range ?? null].join());
   await page.evaluate(() => { goTo('step5'); document.querySelector('#triage-grid .triage-red').click(); savePatient(); });
@@ -320,10 +321,12 @@ async function noCountWhenNotBreathing(browser) {
   assert(!r.backWhileBlack.modal && r.backWhileBlack.triage === 'black', `coming back while black asks nothing (got ${JSON.stringify(r.backWhileBlack)})`);
   eq(r.otherColour, ['black', 'deceased', true, true], 'another colour after the 2/2 is refused, and says why');
   assert(r.confirmedNote.includes('סומן שחור') && !r.confirmedNote.includes('נושם״'), `the note does not offer "נושם" once confirmed (got ${r.confirmedNote})`);
+  assert(r.toldLocked, 'an answer on the first screen says black does not change here');
+  assert(r.afterFirstScreen.text.includes('סומן ואושר') && !r.afterFirstScreen.text.includes('לא נושם'), `no finding is invented (got ${r.afterFirstScreen.text})`);
   assert(!r.blackAgainAsks, 'tapping black again does not ask again');
   assert(r.afterFirstScreen.triage === 'black' && !r.afterFirstScreen.modal, `breathing or a tourniquet on the first screen keeps black (got ${JSON.stringify(r.afterFirstScreen)})`);
   eq(r.savedBlack, 'black,deceased,0,', 'saved black, not breathing');
-  eq(r.savedFirstScreen, '1,black,deceased,0', 'saved from the first screen: black too');
+  eq(r.savedFirstScreen, '1,black,deceased,0,trapped,false,no', 'saved from the first screen: black, with what the form recorded');
   eq(r.countedThenBlack, 'deceased,0,', 'black records not breathing');
   eq(r.countedStaysBlack, 'black,true,0,', 'a rate counted before does not bring another colour back');
   for (const m of ['extended', 'quick']) eq(r.saved[m], ['red,0', false, true, 'U'], `${m} form saved at red still waits for the 2/2`);

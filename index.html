@@ -14069,6 +14069,7 @@ function renderImmediateAirwayPrompt(){
     </div>`);
 }
 function setImmediateAirwayRecheck(outcome){
+  blackLockedToast();
   state.immediate=state.immediate||{};
   state.immediate.actions=state.immediate.actions||{};
   state.immediate.actions.airway=true;
@@ -14122,6 +14123,7 @@ function removeInlineTqLimbPrompt(){
   if(state.immediate) delete state.immediate.tqLimb;
 }
 function markImmediateLifeSavingAction(btn, kind){
+  blackLockedToast();
   state.immediate=state.immediate||{};
   state.immediate.actions=state.immediate.actions||{};
   state.immediate.actions[kind]=!state.immediate.actions[kind];
@@ -14144,6 +14146,7 @@ function markImmediateLifeSavingAction(btn, kind){
   saveActiveRecoveryState(activeScreenId());
 }
 function setImmediateField(btn, key, value){
+  blackLockedToast();
   state.immediate=state.immediate||{};
   if(key==='walking' && value===true){
     // A red finding beats "walking" (owner 2026-12-30): nothing is filled in over it.
@@ -14193,7 +14196,8 @@ function immediateTriageFromState(){
 }
 function saveImmediateCasualtyAndContinue(confirmed=false){
   if(!siteData.name || siteData.name.trim()===''){ goTo('enroute'); return; }
-  if(immediateTriageFromState()==='black' && !confirmed && !formBlackConfirmed()){ confirmBlackTwice(()=>saveImmediateCasualtyAndContinue(true)); return; }
+  if(formBlackConfirmed()){ savePatient(); return; } // with everything the form recorded
+  if(immediateTriageFromState()==='black' && !confirmed){ confirmBlackTwice(()=>saveImmediateCasualtyAndContinue(true)); return; }
   const im=state.immediate||{};
   const visualId=nextVisualId();
   const id=newUuid();
@@ -14211,7 +14215,7 @@ function saveImmediateCasualtyAndContinue(confirmed=false){
     injury:actionLabels.length?actionLabels.join(' + '):(im.bleeding?'דימום מסיבי מדווח':mechanism),
     patientStatus:triage==='black'?'deceased':(im.bleeding||actions.length)?'stabilizing':'identified',
     time:t,
-    vitals:{pulse:null,spo2:null,bp_estimate:im.walking?'radial_strong':null,rr:im.breathing===false||triage==='black'?0:(im.conscious!==null&&im.conscious!==undefined?16:null),avpu:im.conscious===false?'P':im.conscious===true?'A':null},
+    vitals:{pulse:null,spo2:null,bp_estimate:im.walking?'radial_strong':null,rr:im.breathing===false?0:(im.conscious!==null&&im.conscious!==undefined?16:null),avpu:im.conscious===false?'P':im.conscious===true?'A':null},
     txHistory:actionLabels.map(text=>({time:t,text,medic:getDeviceId()})),
     alert:['red','black'].includes(triage),
     deterioration:[],
@@ -15941,7 +15945,7 @@ function selectFlowMode(btn, val){
 }
 
 function continueAfterIntake(){
-  state.needsFullAssessment = state.flowMode === 'quick';
+  state.needsFullAssessment = state.flowMode === 'quick' && !formBlackConfirmed();
   goTo(state.flowMode === 'quick' ? 'step4' : 'step3');
 }
 
@@ -16125,6 +16129,7 @@ function selectRapidBleeding(btn, hasBleeding){
   updateRapidVitalsSummary();
 }
 function selectRapidBreathing(btn, isBreathing, auto=false){
+  if(!auto) blackLockedToast();
   document.querySelectorAll('#rapid-breathing-grid .tap-btn').forEach(b=>b.classList.remove('selected'));
   const target=btn || document.querySelector(`#rapid-breathing-grid .tap-btn:nth-child(${isBreathing?1:2})`);
   if(target) target.classList.add('selected');
@@ -16881,7 +16886,7 @@ function toggleLimb(btn, key){
 // Step 7 — Triage
 function selectTriage(btn, val, suggested=false){
   if(formBlackConfirmed()){
-    if(val!=='black') toast('סומן שחור ואושר — לא ניתן לבחור צבע אחר. סומן בטעות? אחרי השמירה רופא, פראמדיק או חוג״ד יכולים לבטל בכרטיס הפצוע.');
+    if(val!=='black') blackLockedToast();
     return;
   }
   document.querySelectorAll('#triage-grid .tap-btn').forEach(b=>b.classList.remove('selected'));
@@ -16897,7 +16902,18 @@ function selectTriage(btn, val, suggested=false){
 // Once black, always black (owner 2026-12-31): after the 2/2 nothing in the form changes it. A mistake is
 // undone on the saved casualty's card, by whoever may (blackReversalAllowed), with a reason.
 function formBlackConfirmed(){ return state.patientStatus==='deceased'; }
+function blackLockedToast(){
+  if(formBlackConfirmed()) toast('סומן שחור ואושר — הסימון לא ישתנה כאן. סומן בטעות? אחרי השמירה רופא, פראמדיק או חוג״ד יכולים לבטל בכרטיס הפצוע.');
+}
 function showMstartSuggestion(){
+  if(formBlackConfirmed()){ // the medic's own decision: shown as such, no suggestion and nothing asked again
+    document.getElementById('triage-suggestion-text').innerHTML='<span style="color:#888">שחור — סומן ואושר</span>';
+    document.getElementById('triage-suggestion').style.display='block';
+    document.querySelectorAll('#triage-grid .tap-btn').forEach(b=>b.classList.toggle('selected', b.classList.contains('triage-black')));
+    document.getElementById('btn-step5').disabled=false;
+    hideBlackSkip();
+    return;
+  }
   checkRapidWalking(); // also a breathing rate or SpO₂ counted after "walking"
   let suggestion=C5Rules.suggestMstartTriage({vitals:triageVitalsFromFlow(),accessibility:state.accessibility,patient:state});
   // Massive bleeding is a red suggestion (MVP spec, as on the immediate screen); one who walks with nothing red found is green.
@@ -16917,11 +16933,8 @@ function showMstartSuggestion(){
   // As in the sweep: red until black passes the 2/2, which never opens by itself.
   const selectedTriage=chosen ? state.triage : apnoea ? 'red' : triage;
   const btn=document.querySelector(`#triage-grid .tap-btn.triage-${selectedTriage}`);
-  if(selectedTriage==='black'){ // already confirmed: shown, not asked again
-    document.querySelectorAll('#triage-grid .tap-btn').forEach(b=>b.classList.toggle('selected', b===btn));
-    document.getElementById('btn-step5').disabled=false;
-  }else if(btn) selectTriage(btn, selectedTriage, !chosen);
-  if(triage==='black' && state.triage!=='black') showBlackSkip(); else hideBlackSkip();
+  if(btn) selectTriage(btn, selectedTriage, !chosen);
+  if(triage==='black') showBlackSkip(); else hideBlackSkip();
 }
 
 // ═══════════════════════════════════════════════
@@ -17273,7 +17286,7 @@ function savePatient(){
   // Not breathing after the airway, saved without the 2/2: recorded as found, and the casualty goes on
   // waiting for it as after the sweep (black still offered, no breathing count; owner 2026-12-31).
   const apnoea=state.triage==='red' && formNotBreathingAfterAirway();
-  if(formBlackConfirmed()){ state.triage='black'; flowVitals.rr=0; counts.rr30=0; delete flowVitals.rr_range; }
+  if(formBlackConfirmed()){ state.triage='black'; state.needsFullAssessment=false; flowVitals.rr=0; counts.rr30=0; delete flowVitals.rr_range; state.rapidBreathing='no'; }
   if(apnoea){ flowVitals.rr=0; counts.rr30=0; delete flowVitals.rr_range; state.rapidBreathing='no'; }
   const newId=nextVisualId();
   const patientUuid=newUuid();
