@@ -339,6 +339,124 @@ assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 0 }), ["⛔ לא נ
 assert.deepEqual(rules.detectDeterioration({ rr: null }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]);
 assert.deepEqual(rules.detectDeterioration({ rr: 0 }, { rr: 0 }), ["⛔ לא נושם — פתח נתיב אוויר ובדוק שוב"]); // still apnoeic: flag again
 assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 is not apnoea (MSTART: red by rate)
+
+// Deterioration from readings pulled from other phones (medical chamal, owner 2026-12-29).
+{
+  const T = 1_800_000_000_000, at = (m) => T + m * 60000;
+  const ok = { rr: 16, pulse: 90, spo2: 98, avpu: "A", bp_estimate: "radial" };
+  const yellow = { triage: "yellow", patientStatus: "stabilizing" }, red = { triage: "red" };
+  const run = (list, p = yellow) => { const r = rules.deteriorationFromReadings(list, p); if (r) delete r.items; return r; };
+  assert.equal(run([]), null);
+  assert.equal(run([{ at: at(0), vitals: ok }]), null);
+  assert.equal(run([{ at: at(0), vitals: ok }, { at: at(10), vitals: ok }]), null);
+  // Any order in; a vital not re-measured keeps its last known value.
+  assert.deepEqual(run([{ at: at(20), vitals: { ...ok, spo2: 95, rr: null } }, { at: at(10), vitals: { ...ok, spo2: null } }, { at: at(0), vitals: { ...ok, spo2: 100 } }]),
+    { at: at(20), flags: ["⬇ SpO₂ 100→95%"], suggestsRed: false });
+  // Only the newest reading counts: worse, then steady, is not flagged again.
+  assert.equal(run([{ at: at(0), vitals: { ...ok, pulse: 130 } }, { at: at(5), vitals: ok }, { at: at(15), vitals: ok }]), null);
+  assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, pulse: 72 } }]).flags, ["⚡ דופק 90→72"]); // 20%, under 25 beats
+  assert.deepEqual(run([{ at: at(0), vitals: ok }, { at: at(5), vitals: { ...ok, bp_estimate: "radial_weak" } }]).flags, ["⬇ החמרה במישוש הדופק"]);
+  // Sharp drop: 20% of the pulse, checks at most 30 minutes apart; not counted is not zero.
+  const pulse = (a, b, m, p) => run([{ at: at(0), vitals: { ...ok, pulse: a } }, { at: at(m), vitals: { ...ok, pulse: b } }], p);
+  assert.deepEqual(pulse(100, 80, 30).flags, ["⚡ דופק 100→80"]);
+  assert.equal(pulse(100, 81, 5), null);
+  assert.equal(pulse(100, 80, 31), null);
+  assert.equal(pulse(100, null, 5), null);
+  // The pulse felt by hand, as on the phone that felt it (owner 2026-12-30). On a red casualty, so the
+  // colour the values suggest does not matter.
+  const felt = (m, bp, age) => ({ at: at(m), vitals: { ...ok, bp_estimate: bp }, ...(age ? { bpAgeMin: age } : {}) });
+  const worse = ["⬇ החמרה במישוש הדופק"], noRadial = ["⬇ מישוש ראשון: אין דופק רדיאלי"];
+  assert.equal(run([felt(0, null), felt(5, "radial_weak")], red), null);                 // a first weak one is no drop
+  assert.deepEqual(run([felt(0, null), felt(5, "carotid_weak")], red).flags, noRadial);   // no radial pulse at all is
+  assert.deepEqual(run([felt(0, "radial_weak"), felt(5, "absent")], red).flags, worse);
+  assert.equal(run([felt(0, "carotid"), felt(5, "carotid_weak")], red), null);            // old name, same answer
+  assert.equal(run([felt(0, "radial_strong"), felt(5, null), felt(10, "radial_strong", 10)], red), null);
+  // Carried on, not felt: never a new drop, and what it hides is compared by when it was felt.
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "radial_weak", 20)], red), null);
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(20, "radial_strong", 20), felt(28, "radial_weak")], red).flags, worse);
+  assert.equal(run([felt(0, "radial_strong"), felt(20, "radial_strong", 20), felt(35, "radial_weak")], red), null); // felt 35 minutes ago
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(30, "radial_weak")], red).flags, worse);
+  assert.equal(run([felt(0, "radial_strong"), felt(31, "radial_weak")], red), null);
+  // A check that did not take a vital never clears its alert; measuring it again does (owner 2026-12-31).
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "radial_strong", 10)], red), { at: at(5), flags: worse, suggestsRed: false });
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, null)], red).flags, worse);
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "absent", 5)], red).flags, worse);
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "absent")], red), null);          // felt again, not worse
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "radial_strong")], red), null);
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "absent"), felt(15, "radial_strong", 5)], red), null); // felt at 10 by a check that never arrived
+  assert.equal(run([felt(0, "radial_strong"), felt(5, "absent"), felt(10, "radial_strong", 10)]).suggestsRed, true);
+  const only = (m, v, more) => ({ at: at(m), vitals: v, ...more });
+  assert.deepEqual(run([only(0, { spo2: 98 }), only(5, { spo2: 90 }), only(10, { pulse: 90 })], red).flags, ["⬇ SpO₂ 98→90%"]);
+  assert.deepEqual(run([only(0, { avpu: "A" }), only(5, { avpu: "P" }), only(10, { avpu: "P" }, { avpuAgeMin: 5 })], red).flags, ["⬇ AVPU A→P"]);
+  assert.equal(run([only(0, { avpu: "A" }), only(5, { avpu: "P" }), only(10, { avpu: "P" })], red), null);
+  assert.equal(run([only(0, { avpu: "A" }), only(5, { avpu: "P" }, { avpuAgeMin: 20 })], red), null);       // carried on is no change
+  assert.deepEqual(run([only(0, { rr: 16 }), only(5, { rr: 0 }), only(10, { pulse: 90 })], red).at, at(5));
+  // Each alert is covered by itself: "בטיפול" on the drop does not hide what a later check found.
+  const drop = [only(0, { spo2: 98, avpu: "A" }), only(5, { spo2: 90 }), only(10, { avpu: "V" })];
+  assert.deepEqual(rules.deteriorationFromReadings(drop, red, (r) => r.at <= at(5)).flags, ["⬇ AVPU A→V"]);
+  assert.equal(rules.deteriorationFromReadings(drop, red, () => true), null);
+  assert.deepEqual(rules.deteriorationFromReadings([only(0, { spo2: 98 }), only(5, { spo2: 90 }), only(9, { avpu: "A" }), only(10, { avpu: "V" })], red).items.map((x) => [x.at, x.flag]),
+    [[at(5), "⬇ SpO₂ 98→90%"], [at(10), "⬇ AVPU A→V"]]);                                           // each with its own time
+  // Not red (outside the owner's decision): only what the newest check told.
+  assert.equal(run([only(0, { ...ok, spo2: 100 }), only(5, { ...ok, spo2: 95 }), only(10, { ...ok, spo2: null })]), null);
+  assert.deepEqual(run([only(0, { ...ok, spo2: 100 }), only(5, { ...ok, spo2: 95 }), only(10, { ...ok, spo2: null })], red).flags, ["⬇ SpO₂ 100→95%"]);
+  // What a sweep found is told with a later check: as the finding before it (before), or carried on with its age.
+  const told = (m, v, k, value, ageMin) => only(m, v, { before: { [k]: { value, ageMin } } }), reg = { ...red, createdAt: new Date(at(0)).toISOString() };
+  assert.deepEqual(run([told(10, { bp_estimate: "radial_weak" }, "bp_estimate", "radial_strong", 10)], red).flags, worse);
+  assert.deepEqual(run([told(50, { avpu: "P" }, "avpu", "A", 50)], red).flags, ["⬇ AVPU A→P"]);
+  assert.equal(run([told(31, { bp_estimate: "radial_weak" }, "bp_estimate", "radial_strong", 31)], reg), null);
+  // Worse in a sweep answered again, then confirmed or carried on: never hidden by the untold finding.
+  assert.deepEqual(run([only(0, { avpu: "A" }), told(10, { avpu: "P" }, "avpu", "P", 5)], red).flags, ["⬇ AVPU A→P"]);
+  assert.deepEqual(run([felt(0, "radial_strong"), told(10, { bp_estimate: "absent" }, "bp_estimate", "absent", 5)], red).flags, worse);
+  assert.deepEqual(run([only(0, { avpu: "A" }), only(10, { avpu: "P" }, { avpuAgeMin: 5 })], red), { at: at(5), flags: ["⬇ AVPU A→P"], suggestsRed: false });
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(10, "absent", 5)], red).flags, worse);
+  assert.equal(run([only(0, { avpu: "A" }), only(10, { avpu: "P" }, { avpuAgeMin: 5 }), only(15, { avpu: "P" })], red), null); // measured again, not worse
+  assert.deepEqual(run([only(0, { avpu: "A" }), only(2, { avpu: "V" }, { avpuAgeMin: 1 })], red).flags, ["⬇ AVPU A→V"]); // a minute after the check
+  assert.deepEqual(run([only(0, { pulse: 90 }), told(5, { bp_estimate: "absent" }, "bp_estimate", "absent", 1)], red).flags, noRadial);
+  assert.equal(run([told(5, { bp_estimate: "absent" }, "bp_estimate", "absent", 5)], reg), null);  // the first check confirms the sweep
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(36, "radial_strong", 1), felt(40, "radial_weak")], red).flags, worse); // strong again at 35
+  // The same finding told on by several phones: still one, and "בטיפול" on its first telling covers it.
+  const relay = [only(0, { avpu: "A" }), only(5, { avpu: "P" }), only(15, { avpu: "P" }, { avpuAgeMin: 10 }), only(20, { avpu: "P" }, { avpuAgeMin: 14 })];
+  assert.deepEqual(run(relay, red).flags, ["⬇ AVPU A→P"]);
+  assert.equal(rules.deteriorationFromReadings(relay, red, (r) => r.at <= at(5)), null);
+  assert.equal(rules.deteriorationFromReadings([relay[0], ...relay.slice(2)], red, (r) => r.at <= at(15)), null);
+  // An older one carried on by a phone that never got the newer one changes nothing.
+  assert.deepEqual(run([only(0, { avpu: "V" }), only(5, { avpu: "U" }), only(10, { avpu: "V" }, { avpuAgeMin: 10 })], red).flags, ["⬇ AVPU V→U"]);
+  // A first check with no radial pulse: up to 30 minutes after the registration.
+  assert.deepEqual(run([felt(30, "carotid_weak")], reg).flags, noRadial);
+  assert.equal(run([felt(31, "carotid_weak")], reg), null);
+  assert.equal(run([felt(10, "radial_weak")], reg), null);
+  assert.equal(run([felt(0, "carotid_weak")], red), null);                                        // registration time not known
+  assert.equal(run([{ ...felt(0, "carotid_weak"), registration: true }], reg), null);             // found while registering: no change
+  assert.equal(run([felt(10, "carotid_weak", 10)], reg), null);                                   // carried on from the sweep
+  // The same when the findings were only ever carried on; and one handled at its first telling stays handled.
+  const carriedOn = [only(0, { avpu: "A" }), ...Array.from({ length: 60 }, (_, i) => only(10 + i * 10, { avpu: "P" }, { avpuAgeMin: 5 + i * 10 }))].reverse();
+  const untold = [...Array.from({ length: 30 }, (_, i) => only(10 + i * 10, { avpu: "A" }, { avpuAgeMin: 10 + i * 10 })), ...Array.from({ length: 30 }, (_, i) => only(310 + i * 10, { avpu: "U" }, { avpuAgeMin: 5 + i * 10 }))].reverse();
+  for (const l of [carriedOn, untold]) {
+    assert.equal(run(l, red).flags.length, 1);
+    assert.deepEqual(run(rules.keepReadings(l), red), run(l, red));
+  }
+  assert.equal(rules.deteriorationFromReadings(rules.keepReadings(carriedOn), red, (r) => r.at <= at(15)), null);
+  // A long list never loses an open alert: a drop, then 60 checks without that vital.
+  const long = [only(0, { spo2: 98 }), only(4, { pulse: 100 }), only(5, { spo2: 90, pulse: 79 }), ...Array.from({ length: 60 }, (_, i) => only(6 + i, { rr: 16 }))].reverse();
+  const short = rules.keepReadings(long);
+  assert.ok(short.length < 40);
+  assert.deepEqual(run(short, red), run(long, red));
+  assert.deepEqual(run(short, red).flags, ["⬇ SpO₂ 98→90%", "⚡ דופק 100→79"]);
+  // Weak radial reads red (owner 2026-12-30), until a strong one is felt; one carried on from before it does not count.
+  assert.equal(run([felt(0, null), felt(5, "radial_weak")]).suggestsRed, true);
+  assert.equal(run([felt(0, "radial_weak"), felt(5, "radial_strong", 10)]).suggestsRed, true);
+  assert.equal(run([felt(0, "radial_weak"), felt(5, "radial_strong")]), null);
+  // Reads red while sorted yellow or not sorted; a casualty already red has its own alert.
+  assert.deepEqual(run([{ at: at(0), vitals: { ...ok, rr: 34 } }]), { at: at(0), flags: [], suggestsRed: true });
+  assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], { triage: null }).suggestsRed, true);
+  assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], red), null);
+  assert.equal(run([{ at: at(0), vitals: { ...ok, rr: 34 } }], { triage: "yellow", patientAgeGroup: "pediatric", patientAge: 4 }), null); // child band
+  // Not breathing: always, also a red one; never for a black or dead casualty.
+  assert.ok(run([{ at: at(0), vitals: { rr: 0 } }], red).flags[0].includes("לא נושם"));
+  assert.equal(run([{ at: at(0), vitals: { rr: 0 } }], { triage: "black" }), null);
+  assert.equal(run([{ at: at(0), vitals: { rr: 0 } }], { triage: null, patientStatus: "deceased" }), null);
+}
 assert.equal(rules.computeMstartTriage({ rr: 1, bp_estimate: "radial", avpu: "A", spo2: 98 }), "red");
 
 // FINAL_PATIENT_STATUSES / canChangePatientStatus: once a patient reaches deceased,
