@@ -140,6 +140,92 @@
     return { cls: "ok", minutes: Math.floor(age / 60000), remainingMinutes };
   }
 
+  // Did the pulse felt by hand get worse (CRITICAL, owner 2026-12-30)? With nothing felt earlier there
+  // is nothing to compare: a first weak radial pulse is not a drop. No radial pulse at all (carotid
+  // only, or none) is dangerous on a first check too.
+  const PERFUSION_RANK = { radial_strong: 0, radial: 0, radial_weak: 1, weak: 1, carotid_strong: 2, carotid: 2, carotid_weak: 3, absent: 4 };
+  function perfusionWorsened(previous, next) {
+    const to = PERFUSION_RANK[next];
+    const from = PERFUSION_RANK[previous];
+    if (to === undefined) return false;
+    return from === undefined ? to >= PERFUSION_RANK.carotid_strong : to > from;
+  }
+
+  // Pulse limits for the word and colour on the patient screen, clinically verified by the owner
+  // 2026-12-28: "low" below the first, "high" above the second. "High" is also where slowPulseClimb
+  // starts. MSTART never uses pulse.
+  function pulseLimits(patient) {
+    return isPediatricPatient(patient) ? { low: 70, high: 140 } : { low: 60, high: 100 };
+  }
+
+  // How one vital moved (patient screen, owner 2026-12-28): from the start of the current rise or
+  // fall to the last counted reading, so a slow climb adds up (104, 114, 122 = +18) and an older
+  // rise never hides a fall that came after it. A step back of one count (one missed beat in 15 s is
+  // 4/min, one missed breath in 30 s is 2/min, 1% SpO2) does not end the run: 104, 114, 113, 122 is
+  // still +18. It has no limit of its own and raises nothing; slowPulseClimb builds on it. Null when fewer than two
+  // readings were counted, or when the last one is not the value on the screen.
+  const TREND_COUNT_STEP = { pulse: 4, rr: 2, spo2: 1 };
+  function vitalTrend(history, key, shownValue) {
+    const points = (Array.isArray(history) ? history : [])
+      .filter((h) => h && Number.isFinite(h.t) && Number.isFinite(h[key]))
+      .map((h) => ({ t: h.t, v: h[key] }))
+      .sort((a, b) => a.t - b.t);
+    const last = points[points.length - 1];
+    if (points.length < 2 || last.v !== shownValue) return null;
+    const step = TREND_COUNT_STEP[key] || 0;
+    let direction = 0;
+    let start = points[0];
+    for (let i = points.length - 2; i >= 0; i -= 1) {
+      const point = points[i];
+      if (!direction) {
+        if (Math.abs(last.v - point.v) <= step) continue;
+        direction = Math.sign(last.v - point.v);
+        start = point;
+      } else if ((point.v - start.v) * direction > step) {
+        break;
+      } else if ((start.v - point.v) * direction > 0) {
+        start = point;
+      }
+    }
+    return { from: start.v, since: start.t, delta: last.v - start.v, minutes: Math.floor((last.t - start.t) / 60000), points };
+  }
+
+  // Slow pulse climb (owner, clinically approved 2026-12-28): the deterioration flag needs a jump of
+  // 25 between two checks, so 104, 114, 122 raised nothing. A yellow "count again, check for bleeding"
+  // prompt when the last two counted checks each rose, by 16 or more since the climb began, counted
+  // within 90 minutes, to above the "high" limit (pulseLimits: 100, children under 8: 140). Once per
+  // climb, and again only after another 16. Never for a casualty who needs no vitals (deceased, black,
+  // handed over). It changes no triage and is not an alert; no prompt never means no bleeding.
+  // Returns null, or the open climb: `at` is the reading that raised it (a tap on "checked" closes
+  // that one only), from / to / minutes are the whole climb up to the last counted pulse.
+  const PULSE_CLIMB_RISE = 16;
+  const PULSE_CLIMB_WINDOW_MS = 90 * 60000;
+  function slowPulseClimb(patient = {}) {
+    if (!needsVitals(patient)) return null;
+    const points = (Array.isArray(patient.vitalsHistory) ? patient.vitalsHistory : [])
+      .filter((h) => h && Number.isFinite(h.t) && h.pulse > 0)
+      .sort((a, b) => a.t - b.t);
+    const high = pulseLimits(patient).high;
+    let raised = null;
+    for (let i = 2; i < points.length; i += 1) {
+      const now = points[i];
+      if (now.pulse <= high || now.pulse <= points[i - 1].pulse || points[i - 1].pulse <= points[i - 2].pulse) continue;
+      const recent = points.slice(0, i + 1).filter((h) => now.t - h.t <= PULSE_CLIMB_WINDOW_MS);
+      const climb = vitalTrend(recent, "pulse", now.pulse);
+      if (!climb || climb.delta < PULSE_CLIMB_RISE) continue;
+      // The same climb is judged on all its readings, not on the 90 minutes: a climb that outlasts the
+      // window is still one climb and needs another 16.
+      const whole = vitalTrend(points.slice(0, i + 1), "pulse", now.pulse);
+      if (raised && raised.t > whole.since && now.pulse < raised.pulse + PULSE_CLIMB_RISE) continue;
+      raised = now;
+    }
+    const last = points[points.length - 1];
+    if (!raised || last.pulse <= high) return null;
+    const whole = vitalTrend(points, "pulse", last.pulse);
+    if (!whole || whole.delta <= 0 || whole.since >= raised.t) return null; // that climb is over
+    return { at: raised.t, from: whole.from, to: last.pulse, minutes: whole.minutes };
+  }
+
   // What the medic's patient list shows for the vitals clock. "measured" = a real vitals reading
   // exists (the caller knows; lastVitalsAt alone may be only the clock's start, and a swept
   // casualty has none at all). An unmeasured casualty never gets a number counted from 1970; late
@@ -230,6 +316,12 @@
   // breathing (-> black) and a black casualty who breathes again (-> red: back in the evacuation order).
   const PRIORITY_RANK = { green: 1, yellow: 2, red: 3 };
   const MSTART_CATEGORIES = ["green", "yellow", "red", "black"];
+  // A red casualty whose last pulse felt by hand is a weak radial one is probably in hypovolemic shock and
+  // may lose it again: no suggestion to lower the priority until a strong one is felt (owner 2026-12-30).
+  function weakPulseKeepsRed(currentTriage, bpEstimate) {
+    return currentTriage === "red" && ["radial_weak", "weak"].includes(bpEstimate);
+  }
+
   function priorityRecommendationDirection(current, suggested) {
     if (!MSTART_CATEGORIES.includes(suggested) || current === suggested) return null;
     const from = PRIORITY_RANK[current];
@@ -473,19 +565,27 @@
     return patient && isPediatricPatient(patient) ? (rr < 15 || rr > 45) : (rr < 10 || rr > 30);
   }
 
+  // Green is for casualties who walk (MSTART, owner 2026-12-30): with normal vitals, one who does not walk,
+  // or nobody said, is yellow. Known from the sweep (mstart), or from the new-patient forms while they are
+  // open: the rapid form's answer replaces the one from the immediate screen before it. Not saved from them.
+  function casualtyWalks(patient) {
+    const p = patient || {};
+    if (p.mstart?.walking === "yes") return true;
+    return typeof p.rapidWalking === "boolean" ? p.rapidWalking : p.immediate?.walking === true;
+  }
+
   function computeMstartTriage(vitals, patient) {
     if (!vitals) return null;
     if (vitals.rr === 0) return apneaAfterAirway(vitals) ? "black" : "red";
     const highRR = rrOutOfMstartBand(vitals.rr, patient);
-    const lowBP = vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
-    const weakBP = vitals.bp_estimate === "weak" || vitals.bp_estimate === "radial_weak" || vitals.bp_estimate === "carotid_weak";
+    // A weak radial pulse is red too, as in the sweep: probable hypovolemic shock (owner 2026-12-30).
+    const poorPulse = ["weak", "radial_weak"].includes(vitals.bp_estimate) || vitals.bp_estimate === "absent" || vitals.bp_estimate === "carotid" || vitals.bp_estimate === "carotid_strong" || vitals.bp_estimate === "carotid_weak";
     const badAVPU = vitals.avpu && vitals.avpu !== "A";
     const badSpo2 = vitals.spo2 && vitals.spo2 < 94;
     const normalRR = vitals.rr > 0 && !rrOutOfMstartBand(vitals.rr, patient); // adults 10-30, children 15-45
-    const hasPerfusion = vitals.bp_estimate === "radial" || vitals.bp_estimate === "radial_strong" || vitals.bp_estimate === "radial_weak";
-    if (highRR || lowBP || badAVPU || badSpo2) return "red";
-    if (weakBP) return "yellow";
-    if (vitals.avpu === "A" && hasPerfusion && normalRR) return "green";
+    const hasPerfusion = vitals.bp_estimate === "radial" || vitals.bp_estimate === "radial_strong";
+    if (highRR || poorPulse || badAVPU || badSpo2) return "red";
+    if (vitals.avpu === "A" && hasPerfusion && normalRR && casualtyWalks(patient)) return "green";
     return "yellow";
   }
 
@@ -498,28 +598,32 @@
 
     const reasons = [];
     if (rrOutOfMstartBand(v.rr, patient)) reasons.push(patient && isPediatricPatient(patient) ? `נשימות ${v.rr}/דקה (ילד: 15-45)` : `נשימות ${v.rr}/דקה`);
-    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("לחץ דם ירוד");
+    if (v.bp_estimate === "absent" || v.bp_estimate === "carotid" || v.bp_estimate === "carotid_strong" || v.bp_estimate === "carotid_weak") reasons.push("אין דופק רדיאלי");
+    if (v.bp_estimate === "weak" || v.bp_estimate === "radial_weak") reasons.push("דופק רדיאלי חלש");
     if (v.avpu && v.avpu !== "A") reasons.push(`AVPU ${v.avpu}`);
     if (v.spo2 && v.spo2 < 94) reasons.push(`SpO₂ ${v.spo2}%`);
 
     if (reasons.length) return { triage: "red", reason: reasons.join(" · "), reasons };
-    if (v.bp_estimate === "weak" || v.bp_estimate === "radial_weak") return { triage: "yellow", reason: "דופק רדיאלי חלש", reasons: ["פרפוזיה גבולית"] };
     if (v.avpu === "A" && (v.bp_estimate === "radial" || v.bp_estimate === "radial_strong") && v.rr > 0 && !rrOutOfMstartBand(v.rr, patient)) {
-      return { triage: "green", reason: "מדדים תקינים · AVPU A", reasons: [] };
+      return casualtyWalks(patient) ? { triage: "green", reason: "הולך · מדדים תקינים · AVPU A", reasons: [] }
+        : { triage: "yellow", reason: "מדדים תקינים — ירוק רק למי שהולך", reasons: [] };
     }
-    return { triage: "yellow", reason: "מידע חלקי / מדדים בינוניים — לא מסווג אוטומטית כירוק", reasons: [] };
+    return { triage: "yellow", reason: "מידע חלקי — לא מסווג אוטומטית כירוק", reasons: [] };
   }
 
   function suggestedSweepColor(m = {}) {
     if (m.overrideReason && m.color) return m.color;
     if (m.lifeThreateningHemorrhage) return "red";
-    if (m.walking === "yes") return "green";
     if (m.breathing === "no") return m.airwayOpened === true && m.breathingAfterAirway === "no" ? "black" : "red";
+    // Whoever needed the airway opened is red, also when they breathe after it (MSTART; owner 2026-12-30).
+    if (m.airwayOpened === true) return "red";
     // Breathing means there is cardiac output: a pulse that cannot be felt is a palpation failure or
     // profound shock, the most urgent red, never black (owner 2026-11-28).
     if (m.perfusion === "absent") return "red";
     if (["carotid_only", "radial_weak"].includes(m.perfusion)) return "red";
     if (["V", "P", "U"].includes(m.avpu)) return "red";
+    // After the findings: a red finding beats "walking" (owner 2026-12-30).
+    if (m.walking === "yes") return "green";
     if (["trapped", "immobile"].includes(m.trapped)) return "yellow";
     if (m.breathing === "yes" && m.perfusion === "radial_strong" && m.avpu === "A") return "yellow";
     return "yellow";
@@ -1037,8 +1141,10 @@
     canChangePatientStatus,
     canWritePreEvacuationReport,
     computeMstartTriage,
+    casualtyWalks,
     detectDeterioration,
     rrRiseFloor,
+    rrOutOfMstartBand,
     elapsedMinutes,
     EVAC_POINT_WAIT_CRITICAL_MS,
     EVAC_POINT_WAIT_WARN_MS,
@@ -1105,6 +1211,7 @@
     shouldPromptYellowTrend,
     pcReviewState,
     priorityRecommendationDirection,
+    weakPulseKeepsRed,
     supplyCancelReasonValid,
     supplyRequestCancelAllowed,
     timeCodeToTodayMs,
@@ -1119,5 +1226,9 @@
     rrOutOfMstartBand,
     vitalsIntervalMsFor,
     vitalsTimer,
+    vitalTrend,
+    slowPulseClimb,
+    pulseLimits,
+    perfusionWorsened,
   };
 });
