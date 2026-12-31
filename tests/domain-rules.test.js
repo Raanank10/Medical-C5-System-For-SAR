@@ -345,7 +345,7 @@ assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 
   const T = 1_800_000_000_000, at = (m) => T + m * 60000;
   const ok = { rr: 16, pulse: 90, spo2: 98, avpu: "A", bp_estimate: "radial" };
   const yellow = { triage: "yellow", patientStatus: "stabilizing" }, red = { triage: "red" };
-  const run = (list, p = yellow) => rules.deteriorationFromReadings(list, p);
+  const run = (list, p = yellow) => { const r = rules.deteriorationFromReadings(list, p); if (r) delete r.items; return r; };
   assert.equal(run([]), null);
   assert.equal(run([{ at: at(0), vitals: ok }]), null);
   assert.equal(run([{ at: at(0), vitals: ok }, { at: at(10), vitals: ok }]), null);
@@ -395,16 +395,46 @@ assert.deepEqual(rules.detectDeterioration({ rr: 16 }, { rr: 1 }), []);    // 1 
   const drop = [only(0, { spo2: 98, avpu: "A" }), only(5, { spo2: 90 }), only(10, { avpu: "V" })];
   assert.deepEqual(rules.deteriorationFromReadings(drop, red, (r) => r.at <= at(5)).flags, ["⬇ AVPU A→V"]);
   assert.equal(rules.deteriorationFromReadings(drop, red, () => true), null);
-  // The first synced check: against what the sweep found, else no radial pulse up to 30 minutes after the registration.
-  const swept = (m, v) => only(m, v, { registration: true }), reg = { ...red, createdAt: new Date(at(0)).toISOString() };
-  assert.deepEqual(run([swept(0, { bp_estimate: "radial_strong" }), felt(10, "radial_weak")], red).flags, worse);
-  assert.deepEqual(run([swept(0, { avpu: "A" }), only(50, { avpu: "P" })], red).flags, ["⬇ AVPU A→P"]);
-  assert.equal(run([swept(0, { bp_estimate: "radial_strong" }), felt(31, "radial_weak")], reg), null);
+  assert.deepEqual(rules.deteriorationFromReadings([only(0, { spo2: 98 }), only(5, { spo2: 90 }), only(9, { avpu: "A" }), only(10, { avpu: "V" })], red).items.map((x) => [x.at, x.flag]),
+    [[at(5), "⬇ SpO₂ 98→90%"], [at(10), "⬇ AVPU A→V"]]);                                           // each with its own time
+  // Not red (outside the owner's decision): only what the newest check told.
+  assert.equal(run([only(0, { ...ok, spo2: 100 }), only(5, { ...ok, spo2: 95 }), only(10, { ...ok, spo2: null })]), null);
+  assert.deepEqual(run([only(0, { ...ok, spo2: 100 }), only(5, { ...ok, spo2: 95 }), only(10, { ...ok, spo2: null })], red).flags, ["⬇ SpO₂ 100→95%"]);
+  // What a sweep found is told with a later check: as the finding before it (before), or carried on with its age.
+  const told = (m, v, k, value, ageMin) => only(m, v, { before: { [k]: { value, ageMin } } }), reg = { ...red, createdAt: new Date(at(0)).toISOString() };
+  assert.deepEqual(run([told(10, { bp_estimate: "radial_weak" }, "bp_estimate", "radial_strong", 10)], red).flags, worse);
+  assert.deepEqual(run([told(50, { avpu: "P" }, "avpu", "A", 50)], red).flags, ["⬇ AVPU A→P"]);
+  assert.equal(run([told(31, { bp_estimate: "radial_weak" }, "bp_estimate", "radial_strong", 31)], reg), null);
+  // Worse in a sweep answered again, then confirmed or carried on: never hidden by the untold finding.
+  assert.deepEqual(run([only(0, { avpu: "A" }), told(10, { avpu: "P" }, "avpu", "P", 5)], red).flags, ["⬇ AVPU A→P"]);
+  assert.deepEqual(run([felt(0, "radial_strong"), told(10, { bp_estimate: "absent" }, "bp_estimate", "absent", 5)], red).flags, worse);
+  assert.deepEqual(run([only(0, { avpu: "A" }), only(10, { avpu: "P" }, { avpuAgeMin: 5 })], red), { at: at(5), flags: ["⬇ AVPU A→P"], suggestsRed: false });
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(10, "absent", 5)], red).flags, worse);
+  assert.equal(run([only(0, { avpu: "A" }), only(10, { avpu: "P" }, { avpuAgeMin: 5 }), only(15, { avpu: "P" })], red), null); // measured again, not worse
+  assert.deepEqual(run([only(0, { avpu: "A" }), only(2, { avpu: "V" }, { avpuAgeMin: 1 })], red).flags, ["⬇ AVPU A→V"]); // a minute after the check
+  assert.deepEqual(run([only(0, { pulse: 90 }), told(5, { bp_estimate: "absent" }, "bp_estimate", "absent", 1)], red).flags, noRadial);
+  assert.equal(run([told(5, { bp_estimate: "absent" }, "bp_estimate", "absent", 5)], reg), null);  // the first check confirms the sweep
+  assert.deepEqual(run([felt(0, "radial_strong"), felt(36, "radial_strong", 1), felt(40, "radial_weak")], red).flags, worse); // strong again at 35
+  // The same finding told on by several phones: still one, and "בטיפול" on its first telling covers it.
+  const relay = [only(0, { avpu: "A" }), only(5, { avpu: "P" }), only(15, { avpu: "P" }, { avpuAgeMin: 10 }), only(20, { avpu: "P" }, { avpuAgeMin: 14 })];
+  assert.deepEqual(run(relay, red).flags, ["⬇ AVPU A→P"]);
+  assert.equal(rules.deteriorationFromReadings(relay, red, (r) => r.at <= at(5)), null);
+  assert.equal(rules.deteriorationFromReadings([relay[0], ...relay.slice(2)], red, (r) => r.at <= at(15)), null);
+  // An older one carried on by a phone that never got the newer one changes nothing.
+  assert.deepEqual(run([only(0, { avpu: "V" }), only(5, { avpu: "U" }), only(10, { avpu: "V" }, { avpuAgeMin: 10 })], red).flags, ["⬇ AVPU V→U"]);
+  // A first check with no radial pulse: up to 30 minutes after the registration.
   assert.deepEqual(run([felt(30, "carotid_weak")], reg).flags, noRadial);
   assert.equal(run([felt(31, "carotid_weak")], reg), null);
   assert.equal(run([felt(10, "radial_weak")], reg), null);
   assert.equal(run([felt(0, "carotid_weak")], red), null);                                        // registration time not known
   assert.equal(run([{ ...felt(0, "carotid_weak"), registration: true }], reg), null);             // found while registering: no change
+  assert.equal(run([felt(10, "carotid_weak", 10)], reg), null);                                   // carried on from the sweep
+  // A long list never loses an open alert: a drop, then 60 checks without that vital.
+  const long = [only(0, { spo2: 98 }), only(4, { pulse: 100 }), only(5, { spo2: 90, pulse: 79 }), ...Array.from({ length: 60 }, (_, i) => only(6 + i, { rr: 16 }))].reverse();
+  const short = rules.keepReadings(long);
+  assert.ok(short.length < 40);
+  assert.deepEqual(run(short, red), run(long, red));
+  assert.deepEqual(run(short, red).flags, ["⬇ SpO₂ 98→90%", "⚡ דופק 100→79"]);
   // Weak radial reads red (owner 2026-12-30), until a strong one is felt; one carried on from before it does not count.
   assert.equal(run([felt(0, null), felt(5, "radial_weak")]).suggestsRed, true);
   assert.equal(run([felt(0, "radial_weak"), felt(5, "radial_strong", 10)]).suggestsRed, true);

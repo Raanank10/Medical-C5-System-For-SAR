@@ -662,56 +662,96 @@
   }
 
   // The same deterioration checks for a screen that only reads other phones' vitals (חמ״ל רפואי, owner
-  // 2026-12-29): `readings` are [{at, vitals, bpAgeMin, avpuAgeMin, registration}] of one casualty. Each
-  // vital is judged at the newest check that really measured it, against the last value known before that
-  // check, so a check that skipped it never takes its alert away (owner 2026-12-31). suggestsRed: the
-  // values now known read red by MSTART while the casualty is not red. Null when nothing is wrong, or the
-  // casualty is black / dead.
-  // Two sharp falls are flagged as on the phone that measured, for checks at most 30 minutes apart: a
-  // pulse down 20% or more (one not counted this time is not a drop to zero, WP-26), and a pulse felt
-  // by hand that is worse (perfusionWorsened) than the last one felt within 30 minutes; for a first check
-  // the 30 minutes run from the registration (patient.createdAt). bpAgeMin / avpuAgeMin: that check did not
-  // take it and carries on one found that many minutes earlier. registration: found while registering,
-  // so with nothing before it, it is no change. covered(reading): already handled, not raised again.
+  // 2026-12-29). `readings` of one casualty: [{at, vitals, bpAgeMin, avpuAgeMin, before, registration}].
+  // bpAgeMin / avpuAgeMin: that check did not take it and carries on one found that many minutes earlier.
+  // before: {avpu|bp_estimate: {value, ageMin}}, found earlier by that phone and first told with this check.
+  // registration: taken while registering, so with nothing before it, it is no change.
+  // Each vital's newest finding is judged against the finding before it and against the last one the
+  // earlier checks had told: what a sweep found unsent must neither hide a change nor pass unjudged. On a
+  // casualty already red a check that skipped a vital never takes its alert away (owner 2026-12-31); on
+  // any other colour only what the newest check told is judged.
+  // Two sharp falls are flagged as on the phone that measured: a pulse down 20% or more between checks at
+  // most 30 minutes apart (one not counted this time is not a drop to zero, WP-26), and a pulse felt by
+  // hand that is worse (perfusionWorsened) than the last one felt within 30 minutes. With none, no radial
+  // pulse is flagged up to 30 minutes after the check before it or, for a first check, the registration
+  // (patient.createdAt) - after a sweep the measuring phone itself stays silent there.
+  // suggestsRed: the values now known read red by MSTART while the casualty is not red. covered(reading):
+  // already handled, not raised again. items: each flag with when it was found and the check that told it.
   const READING_VITALS = ["spo2", "avpu", "pulse", "rr", "bp_estimate"];
   const SHARP_DROP_WINDOW_MS = 30 * 60000;
+  function vitalFindings(list, k) {
+    const all = [];
+    list.forEach((r, i) => {
+      const b = r.before && r.before[k];
+      if (b && b.value != null) all.push({ r, i, value: b.value, at: r.at - b.ageMin * 60000, told: true });
+      const age = Math.max(0, (k === "bp_estimate" ? r.bpAgeMin : k === "avpu" ? r.avpuAgeMin : 0) || 0);
+      if (r.vitals[k] != null) all.push({ r, i, value: r.vitals[k], at: r.at - age * 60000, told: age > 0 });
+    });
+    const kept = [];
+    all.sort((x, y) => x.at - y.at || x.i - y.i).forEach((f) => {
+      const prev = kept[kept.length - 1];
+      if (!prev || !f.told) { kept.push(f); return; }
+      if (f.value !== prev.value) {
+        // Ages are whole minutes: the finding before prev, told on, may seem up to half a minute too new.
+        const older = kept[kept.length - 2];
+        if (!(older && older.value === f.value && f.at <= prev.at + 45000)) kept.push(f);
+        return;
+      }
+      prev.lastAt = f.at; // found again, the same: for the 30 minutes only
+      if (prev.told && f.i < prev.i) { prev.i = f.i; prev.r = f.r; } // the same finding told again: the first telling counts
+    });
+    return kept;
+  }
   function deteriorationFromReadings(readings, patient, covered = () => false) {
     if (!patient || patient.triage === "black" || patient.patientStatus === "deceased") return null;
     const list = (readings || []).filter((r) => r && r.vitals && Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
     if (!list.length) return null;
-    const ageMin = (r, k) => Math.max(0, (k === "bp_estimate" ? r.bpAgeMin : k === "avpu" ? r.avpuAgeMin : 0) || 0);
-    const raised = [];
+    const newest = list[list.length - 1];
+    const items = [];
     const known = {};
     READING_VITALS.forEach((k) => {
-      const found = list.map((r, i) => ({ r, i, value: r.vitals[k], carried: ageMin(r, k) > 0, at: r.at - ageMin(r, k) * 60000 }))
-        .filter((f) => f.value != null).sort((a, b) => a.at - b.at || a.i - b.i);
-      if (!found.length) return;
-      known[k] = found[found.length - 1].value; // the newest one found, not the newest carried on
-      const hit = found.filter((f) => !f.carried).pop();
-      // One carried on that was found after it (the check that found it never arrived) replaces it; ages are whole minutes.
-      if (!hit || covered(hit.r) || found.some((f) => f.carried && f.at > hit.at + 60000)) return;
-      const { r, i } = hit;
-      const add = (flag) => raised.push({ at: r.at, flag });
-      const earlier = found.filter((f) => f.i < i);
-      const last = earlier.length ? earlier[earlier.length - 1].value : null;
-      const flags = k === "bp_estimate" ? [] : detectDeterioration({ [k]: last }, { [k]: hit.value }, patient);
-      flags.forEach(add);
-      if (k !== "pulse" && k !== "bp_estimate") return;
-      const since = i > 0 ? list[i - 1].at : r.registration ? NaN : Date.parse(patient.createdAt || "");
-      if (!(r.at - since <= SHARP_DROP_WINDOW_MS) || (i > 0 && since === r.at)) return;
-      if (k === "pulse") {
-        if (last > 0 && ((last - hit.value) / last) * 100 >= 20 && !flags.length) add(`⚡ דופק ${last}→${hit.value}`);
+      const found = vitalFindings(list, k);
+      const hit = found.pop();
+      if (!hit) return;
+      known[k] = hit.value;
+      if (covered(hit.r) || (patient.triage !== "red" && hit.r !== newest)) return;
+      const pool = found.filter((f) => f.i <= hit.i);
+      const toldBefore = pool.filter((f) => f.i < hit.i);
+      const checkBefore = list.filter((r, i) => i !== hit.i && (r.at < hit.at || (r.at === hit.at && i < hit.i))).pop();
+      const add = (flag) => items.push({ at: hit.at, flag, reading: hit.r });
+      if (k === "bp_estimate") {
+        const recent = (fs) => fs.filter((f) => hit.at - (f.lastAt || f.at) <= SHARP_DROP_WINDOW_MS).pop();
+        const from = [recent(pool), recent(toldBefore)].filter(Boolean);
+        const same = (f) => f.value === "carotid" && hit.value === "carotid_weak"; // the old name of the same answer
+        if (from.some((f) => !same(f) && perfusionWorsened(f.value, hit.value))) { add("⬇ החמרה במישוש הדופק"); return; }
+        const since = checkBefore ? checkBefore.at : from.length || hit.told || hit.r.registration ? NaN : Date.parse(patient.createdAt || "");
+        if (!recent(toldBefore) && hit.at - since <= SHARP_DROP_WINDOW_MS && perfusionWorsened(null, hit.value)) add("⬇ מישוש ראשון: אין דופק רדיאלי");
         return;
       }
-      const before = earlier.filter((f) => r.at - f.at <= SHARP_DROP_WINDOW_MS).pop();
-      if (!before && r.registration) return;
-      const same = before && before.value === "carotid" && hit.value === "carotid_weak"; // the old name of the same answer
-      if (!same && perfusionWorsened(before && before.value, hit.value)) add(before ? "⬇ החמרה במישוש הדופק" : "⬇ מישוש ראשון: אין דופק רדיאלי");
+      const judge = (f) => {
+        const last = f ? f.value : null;
+        const flags = detectDeterioration({ [k]: last }, { [k]: hit.value }, patient);
+        if (k === "pulse" && !flags.length && last > 0 && checkBefore && hit.at - checkBefore.at <= SHARP_DROP_WINDOW_MS
+          && ((last - hit.value) / last) * 100 >= 20) flags.push(`⚡ דופק ${last}→${hit.value}`);
+        return flags;
+      };
+      const flags = judge(pool[pool.length - 1]);
+      (flags.length ? flags : judge(toldBefore[toldBefore.length - 1])).forEach(add);
     });
-    const newest = list[list.length - 1];
     const suggestsRed = patient.triage !== "red" && !covered(newest) && computeMstartTriage(known, patient) === "red";
-    if (!raised.length && !suggestsRed) return null;
-    return { at: suggestsRed ? newest.at : Math.max(...raised.map((x) => x.at)), flags: raised.map((x) => x.flag), suggestsRed };
+    if (!items.length && !suggestsRed) return null;
+    return { at: suggestsRed ? newest.at : Math.max(...items.map((x) => x.at)), flags: items.map((x) => x.flag), suggestsRed, items };
+  }
+  // The checks worth keeping of a long list (newest first): the newest 20, and for each vital the last
+  // three that measured it and the check before the newest of them, so its alert never leaves with age.
+  function keepReadings(readings) {
+    const keep = new Set(readings.slice(0, 20));
+    READING_VITALS.forEach((k) => {
+      const took = readings.filter((r) => r.vitals[k] != null && !((k === "bp_estimate" ? r.bpAgeMin : k === "avpu" ? r.avpuAgeMin : 0) > 0));
+      took.slice(0, 3).forEach((r) => keep.add(r));
+      if (took.length) { const next = readings[readings.indexOf(took[0]) + 1]; if (next) keep.add(next); }
+    });
+    return readings.filter((r) => keep.has(r));
   }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
@@ -1197,6 +1237,7 @@
     casualtyWalks,
     detectDeterioration,
     deteriorationFromReadings,
+    keepReadings,
     rrRiseFloor,
     rrOutOfMstartBand,
     elapsedMinutes,

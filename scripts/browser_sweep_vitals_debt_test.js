@@ -50,7 +50,7 @@ async function firstCheckAfterSweep(browser) {
   const r = await page.evaluate(async () => {
     activeRoleDashboard = 'medic';
     const out = {};
-    const run = async (sweep, tap) => {
+    const run = async (sweep, tap, again) => {
       goTo('sweep'); startSweepCasualtyMarker();
       const p = patients[0], sent = [];
       Object.entries(sweep).forEach(([k, v]) => updateSweepField(k, v));
@@ -74,11 +74,30 @@ async function firstCheckAfterSweep(browser) {
       };
       age(10); await save(tap);
       const first = { payload: sent[0].payload_json, pc: seen('pc'), chamal: seen('chamal') };
+      if (again) { age(3); goTo('sweep'); activeSweepPatientId = p.id; Object.entries(again).forEach(([k, v]) => updateSweepField(k, v)); }
       age(5); await save([]); // only the pulse was counted
       return { triage: p.triage, first, later: { payload: sent[1].payload_json, pc: seen('pc'), chamal: seen('chamal') } };
     };
+    // Two phones, really relayed: M1 finds AVPU P, M2 receives it and counts only a pulse. And a sweep answered
+    // again between two checks. Events 1..n go to the PC; M2 is this page as another device on its own copy.
+    out.relay = await (async () => {
+      const id = 'relay-1', n = Date.now(), at = (m) => new Date(n - m * 60000).toISOString();
+      const rows = [[20, { avpu: 'A' }], [15, { avpu: 'P' }], [5, { avpu: 'P', avpu_age_min: 10 }]].map(([m, v]) => ({ patient_id: id, device_id: 'M1', actor_role: 'medic', local_timestamp: at(m), payload_json: { pulse: 100, ...v } }));
+      const row = { id, incident_id: 'i', visual_id: 'P9', current_triage: 'red', current_status: 'stabilizing' };
+      patients = [remotePatientRecord(row)]; applyRemoteVitals(rows);
+      openQuickVitals(id); counts.mpulse15 = 25; markCounted('mpulse15'); modalTreatmentNeeded = false; await saveModalVitals();
+      const e = state.localEvents.filter((x) => x.type === 'VITALS_RECORDED' && x.patient_id === id).pop();
+      rows.push({ patient_id: id, device_id: 'M2', local_timestamp: e.local_timestamp, payload_json: e.payload_json });
+      currentUser = { id: 'x', role: 'pc' }; patients = [remotePatientRecord(row)]; setVitalsReadings(rows);
+      const res = { age: e.payload_json.avpu_age_min, text: syncedClinicalAlert(patients[0])?.text || null };
+      // Findings of different age each say their own time.
+      setVitalsReadings([[120, { spo2: 98, avpu: 'A' }], [110, { spo2: 90 }], [1, { avpu: 'V' }]].map(([m, v]) => ({ patient_id: id, device_id: 'M1', local_timestamp: at(m), payload_json: v })));
+      res.times = syncedClinicalAlert(patients[0]).text; currentUser = null; patients = [];
+      return res;
+    })();
     out.pulse = await run({ walking: 'no', breathing: 'yes', avpu: 'P', perfusion: 'radial_strong' }, ['#modal-bp-grid .bp-btn[data-bp="carotid_weak"]']);
     out.avpu = await run({ walking: 'no', breathing: 'yes', avpu: 'V', perfusion: 'radial_strong' }, ['#mavpu-U']);
+    out.reswept = await run({ walking: 'no', breathing: 'yes', avpu: 'A', perfusion: 'radial_strong' }, ['#mavpu-A'], { avpu: 'P' });
     out.same = await run({ walking: 'no', breathing: 'yes', avpu: 'P', perfusion: 'radial_strong' }, []);
     return out;
   });
@@ -90,6 +109,9 @@ async function firstCheckAfterSweep(browser) {
     assert(r.avpu.first[role]?.includes('AVPU V→U') && r.avpu.later[role]?.includes('AVPU V→U'), `${role}: worse consciousness than in the sweep: ${show}`);
     assert(r.same.first[role] === null && r.same.later[role] === null, `${role}: nothing worse, no alert: ${show}`);
   }
+  assert(r.reswept.first.pc === null && r.reswept.later.pc?.includes('AVPU A→P'), `worse in a sweep answered again, then carried on: ${show}`);
+  assert(r.relay.age === 15 && r.relay.text?.includes('AVPU A→P') && r.relay.text.includes('לפני 15'), `a second phone passes the AVPU on with its real age: ${show}`);
+  assert(/AVPU A→V · נמדד לפני 1 דק׳ · .*98→90% · נמדד לפני 110 דק׳/.test(r.relay.times), `each finding says its own time: ${show}`);
   assert(!r.pulse.later.payload.unsent_before && r.pulse.later.payload.bp_estimate_age_min >= 5 && r.avpu.later.payload.avpu_age_min >= 5, `sent once; a carried value has its age: ${show}`);
   assert(errors.length === 0, errors.join(' | '));
   await context.close();
