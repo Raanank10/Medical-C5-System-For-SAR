@@ -13785,6 +13785,10 @@ function setImmediateAirwayRecheck(outcome){
   state.immediate.airwayRecheck=outcome;
   document.querySelector('#immediate-actions-grid [onclick*="\'airway\'"]')?.classList.add('selected');
   document.getElementById('immediate-airway-prompt')?.remove();
+  if(outcome==='not_breathing' && state.rapidBreathing==='yes'){ // newer than "נושם" in the quick form
+    state.rapidBreathing=null; state.rapidBreathingTapped=false;
+    document.querySelectorAll('#rapid-breathing-grid .tap-btn').forEach(b=>b.classList.remove('selected'));
+  }
   if(outcome==='breathing'){
     state.immediate.breathing=true;
     autoSelectGrid('immediate-breathing-grid', true);
@@ -15659,6 +15663,7 @@ function continueAfterLocation(){
 }
 
 function continueAfterTriage(){
+  if(state.triage==='black'){ routeBlackAfterGuardrails(); return; }
   if(state.flowMode === 'quick'){
     if(!state.triage) state.triage = 'pending';
     state.needsFullAssessment = true;
@@ -16591,8 +16596,21 @@ function selectTriage(btn, val, suggested=false){
     initiateBlackTriage();
     return;
   }
+  undoFormBlack();
   state.triage = val;
   state.triageSuggested = suggested ? val : null;
+}
+// Another colour after a black confirmed in the form: the casualty is alive again, and what black replaced
+// is back (status, assessment still owed, the breathing rate). The log keeps both.
+function undoFormBlack(){
+  const was=state.beforeBlack;
+  if(!was || state.patientStatus!=='deceased') return;
+  Object.assign(state, {patientStatus:was.patientStatus, needsFullAssessment:was.needsFullAssessment, beforeBlack:null});
+  if(flowVitals.rr===0){ // not when breathing was answered again since
+    flowVitals.rr=was.rr; counts.rr30=was.count;
+    if(was.rr_range) flowVitals.rr_range=was.rr_range;
+  }
+  saveLocalEvent({type:'SUSPECTED_NOT_SALVAGEABLE_CANCELLED',detail:'סימון שחור בוטל בטופס — נבחר צבע אחר',warn:true});
 }
 function showMstartSuggestion(){
   checkRapidWalking(); // also a breathing rate or SpO₂ counted after "walking"
@@ -16614,8 +16632,11 @@ function showMstartSuggestion(){
   // As in the sweep: red until black passes the 2/2, which never opens by itself.
   const selectedTriage=chosen ? state.triage : apnoea ? 'red' : triage;
   const btn=document.querySelector(`#triage-grid .tap-btn.triage-${selectedTriage}`);
-  if(btn) selectTriage(btn, selectedTriage, !chosen);
-  if(triage==='black') showBlackSkip(); else hideBlackSkip();
+  if(selectedTriage==='black'){ // already confirmed: shown, not asked again
+    document.querySelectorAll('#triage-grid .tap-btn').forEach(b=>b.classList.toggle('selected', b===btn));
+    document.getElementById('btn-step5').disabled=false;
+  }else if(btn) selectTriage(btn, selectedTriage, !chosen);
+  if(triage==='black' && state.triage!=='black') showBlackSkip(); else hideBlackSkip();
 }
 
 // ═══════════════════════════════════════════════
@@ -16964,6 +16985,10 @@ function renderSummary(){
 
 // LEGACY_FULL_ASSESSMENT_DO_NOT_DELETE_WITHOUT_TESTS
 function savePatient(){
+  // Not breathing after the airway, saved without the 2/2: recorded as found, and the casualty goes on
+  // waiting for it as after the sweep (black still offered, no breathing count; owner 2026-12-31).
+  const apnoea=state.triage==='red' && formNotBreathingAfterAirway();
+  if(apnoea){ flowVitals.rr=0; counts.rr30=0; delete flowVitals.rr_range; state.rapidBreathing='no'; }
   const newId=nextVisualId();
   const patientUuid=newUuid();
   const draftId=state.patientDraftId;
@@ -17081,6 +17106,8 @@ function savePatient(){
   const savedPatient=patients[patients.length-1];
   savedPatient.vitalsObserved=flowObserved;
   if(state.rapidBreathing) savedPatient.breathingObserved=state.rapidBreathing;
+  if(apnoea) savedPatient.mstart={walking:null,breathing:'no',perfusion:null,avpu:null,trapped:null,massiveBleeding:null,color:'red',sweepColor:'red',overrideReason:'',
+    airwayOpened:true,breathingAfterAirway:'no',airwayPrompt:'suspected_deceased',blackPending:true};
   if(tqEntries.length){
     syncLegacyTourniquetAlias(savedPatient);
     tqEntries.forEach(tq=>queueTourniquetAppliedEvent(savedPatient, tq, {source:'patient_flow'}));
@@ -17149,8 +17176,8 @@ function openQuickVitals(pid){
   document.querySelectorAll('#modal-bp-grid .bp-btn').forEach(b=>b.classList.remove('selected'));
   if(shown.bp_estimate){ const btn=document.querySelector(`#modal-bp-grid .bp-btn[data-bp="${bpUiValue(shown.bp_estimate)}"]`); if(btn) btn.classList.add('selected'); }
   resetModalTreatmentUi();
-  const off=C5Rules.noBreathingCount(p);
-  showBreathingCount('modal', off==='black' ? 'סומן שחור — לא סופרים נשימות. אם הפצוע חי, מבטלים את הסימון בכרטיס הפצוע.'
+  const off=C5Rules.noBreathingCount(p), undo=blackReversalState(p);
+  showBreathingCount('modal', off==='black' ? `סומן שחור — לא סופרים נשימות. אם הפצוע חי: ${undo.allowed ? 'בטל את הסימון בכרטיס הפצוע.' : undo.reason==='physician_confirmed' ? 'רק רופא יכול לבטל את הסימון. קרא לו מיד.' : 'רופא, פראמדיק או חוג״ד יכולים לבטל את הסימון. קרא להם מיד.'}`
     : off==='suspected' ? `לא נושם אחרי פתיחת נתיב אוויר — לא סופרים נשימות.<button class="tap-btn" id="modal-rr-to-sweep" style="width:100%;margin-top:10px" onclick="openSweepCardFromVitals('${escAttr(p.id)}')">נושם עכשיו, או לאישור שחור: פתח כרטיס סריקה</button>` : '');
   document.getElementById('vitals-modal').classList.remove('hidden');
 }
@@ -17161,8 +17188,14 @@ function showBreathingCount(where, offHtml){
   note.style.display=offHtml?'':'none'; note.innerHTML=offHtml;
 }
 // Breathing is answered in one place, the sweep card: "נושם" there also takes the black suggestion away.
-function openSweepCardFromVitals(id){
-  document.getElementById('vitals-modal').classList.add('hidden');
+// What was already entered in the sheet is saved first; if it cannot be, the sheet stays open.
+async function openSweepCardFromVitals(id){
+  const sheet=document.getElementById('vitals-modal');
+  if(modalTapped.size || modalSpo2Unavailable || modalTreatments.size || ['mpulse15','mspo2'].some(k=>countedVitals.has(k))){
+    await saveModalVitals();
+    if(!sheet.classList.contains('hidden')) return;
+  }
+  sheet.classList.add('hidden');
   activeSweepPatientId=id;
   goTo('sweep');
 }
@@ -24521,6 +24554,7 @@ function toggleFieldMode(){
 
 // ── Skip to summary for black triage ─────────────────────
 function skipToSummaryBlack() {
+  if(state.patientStatus!=='deceased') state.beforeBlack={patientStatus:state.patientStatus, needsFullAssessment:state.needsFullAssessment, rr:flowVitals.rr, rr_range:flowVitals.rr_range||null, count:counts.rr30};
   state.triage = 'black';
   state.injury = state.injury || 'לא ידוע';
   state.needsFullAssessment = false;
