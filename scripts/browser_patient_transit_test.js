@@ -156,6 +156,79 @@ async function otherPhone(browser) {
     out.banner = document.getElementById('evac-point-banner')?.innerText || '';
     closeEvacPointBanner(); checkTransitIssues(); await new Promise((r) => setTimeout(r, 400));
     out.again = !!document.getElementById('evac-point-banner');
+    // The trip lands after the "sent" banner is drawn: the open lines say where to, in place (same
+    // banner, no new buzz, same closing time). n3's trip did not come, n4 is already
+    // back at the site so neither gets a guessed destination. n6 has an unsent vitals
+    // entry, which does not hold back where it goes.
+    patients.splice(0, patients.length); patients.push(rec('n1'), rec('n2'), rec('n3'), rec('n4'), rec('n6'));
+    patients.forEach((p) => { p.evacSentAt = Date.now() - 60000; }); // just left: no overdue alert, which has its own banner
+    const line = () => ['n1', 'n2', 'n3', 'n4', 'n6'].map((id) => document.querySelector(`#evac-point-banner [data-evac-text="${id}"]`)?.textContent);
+    patients.forEach((p) => noteEvacPointNews(p, 'sent', Date.now()));
+    await new Promise((r) => setTimeout(r, 400)); out.lateBefore = line();
+    const el = document.getElementById('evac-point-banner'), timer = _evacPointBannerTimer, buzz = haptic; let buzzes = 0; haptic = () => { buzzes++; };
+    __p('n4').patientStatus = 'stabilizing';
+    const pend = patientsWithPendingLocalEdits; patientsWithPendingLocalEdits = () => new Set(['n6']); // an edit not sent yet
+    applyPatientTransit([{ id: 'n1', destination: 'evac_point', sent_at: ago(1) }, { id: 'n2', destination: 'ambulance', sent_at: ago(1) }, { id: 'n4', destination: 'evac_point', sent_at: ago(1) }, { id: 'n6', destination: 'ambulance', sent_at: ago(1) }], 'SITE_A');
+    out.labels = ['n1', 'n2', 'n3', 'n6'].map((id) => patientStatusLabel(__p(id)));
+    out.queue = companyEvacuationPriorityRows(patients.filter((p) => p.id === 'n2' || p.id === 'n3'));
+    // What this phone recorded about the trip itself still wins until it is sent.
+    patients.push(rec('m1'), rec('m2')); startTransit(__p('m1'), 'ambulance', Date.now()); markPatientArrivedAtEvacPoint('m2');
+    patientsWithPendingLocalEdits = () => new Set(['m1', 'm2']);
+    applyPatientTransit([{ id: 'm1', destination: 'evac_point', sent_at: ago(9) }, { id: 'm2', destination: 'ambulance', sent_at: ago(9) }], 'SITE_A');
+    out.own = ['m1', 'm2'].map((id) => patientStatusLabel(__p(id))); patients.splice(patients.length - 2, 2);
+    patientsWithPendingLocalEdits = pend;
+    out.lateAfter = line(); await new Promise((r) => setTimeout(r, 400));
+    out.lateSame = [document.getElementById('evac-point-banner') === el, _evacPointBannerTimer === timer, buzzes].join(); haptic = buzz;
+    // The trip says it already arrived: the line never turns into "on the way"; the arrival has its own banner.
+    closeEvacPointBanner(); patients.splice(0, patients.length); patients.push(rec('n5'));
+    noteEvacPointNews(__p('n5'), 'sent', Date.now()); await new Promise((r) => setTimeout(r, 400));
+    applyPatientTransit([{ id: 'n5', destination: 'evac_point', sent_at: ago(4), arrived_at: ago(1), arrived_role: 'medic', medic_at: ago(1) }], 'SITE_A');
+    out.arrivedLine = document.querySelector('#evac-point-banner [data-evac-text="n5"]')?.textContent;
+    await new Promise((r) => setTimeout(r, 400)); out.arrivedBanner = document.getElementById('evac-point-banner')?.innerText || ''; closeEvacPointBanner();
+    // The same before the banner is drawn: an ambulance arrival has no banner of its own to correct it.
+    patients.splice(0, patients.length); patients.push(rec('n7')); noteEvacPointNews(__p('n7'), 'sent', Date.now());
+    applyPatientTransit([{ id: 'n7', destination: 'ambulance', sent_at: ago(4), arrived_at: ago(1), arrived_role: 'medic', medic_at: ago(1) }], 'SITE_A');
+    await new Promise((r) => setTimeout(r, 400)); out.arrivedFirst = document.querySelector('#evac-point-banner [data-evac-text="n7"]')?.textContent; closeEvacPointBanner();
+    // The trip answers before the status: the status pull asks for it again, once, not 45 seconds later.
+    // While a trip pull is still running (the usual order) there is no second call.
+    const client = getSupabaseClient, inc = SITE_TO_INCIDENT_ID.SITE_A; let calls = 0, hold = null;
+    const row = (id) => ({ id, incident_id: inc, visual_id: id, version: 1, current_triage: 'red', current_status: 'evacuating', status_recorded_at: ago(1), access_status: 'free' });
+    const run = async (id, tripFirst) => {
+      patients.splice(0, patients.length); calls = 0; hold = null;
+      const q = { select: () => q, eq: () => q, then: (ok) => Promise.resolve({ error: null, data: q.t === 'patients' ? [row(id)] : [] }).then(ok) };
+      getSupabaseClient = () => ({ from: (t) => { q.t = t; return q; }, rpc: async (name) => {
+        if (name !== 'get_patient_transit') return { error: { message: 'no function' } };
+        calls++; if (!tripFirst) await new Promise((r) => { hold = r; });
+        return { error: null, data: [{ id, destination: 'ambulance', sent_at: ago(1) }] }; } });
+      const trip = pullPatientTransit(inc); if (tripFirst) await trip;
+      await pullProjectedPatientState(inc); if (hold) hold(); await trip; await new Promise((r) => setTimeout(r, 400));
+      const text = document.querySelector(`#evac-point-banner [data-evac-text="${id}"]`)?.textContent; closeEvacPointBanner(); return [calls, text].join();
+    };
+    // Answered while running, read before the send (no row): looked at again when it answers.
+    const early = async () => {
+      patients.splice(0, patients.length); calls = 0; hold = null;
+      const q = { select: () => q, eq: () => q, then: (ok) => Promise.resolve({ error: null, data: q.t === 'patients' ? [row('n10')] : [] }).then(ok) };
+      getSupabaseClient = () => ({ from: (t) => { q.t = t; return q; }, rpc: async () => { if (++calls === 1) { await new Promise((r) => { hold = r; }); return { error: null, data: [] }; } return { error: null, data: calls === 2 && window.__never ? [] : [{ id: 'n10', destination: 'ambulance', sent_at: ago(1) }] }; } });
+      const trip = pullPatientTransit(inc); await pullProjectedPatientState(inc); hold(); await trip; await new Promise((r) => setTimeout(r, 400));
+      const label = patientStatusLabel(__p('n10')); closeEvacPointBanner(); return [calls, label].join();
+    };
+    out.early = await early(); window.__never = true; out.earlyNever = await early(); window.__never = false;
+    // An arrival marked here and already sent while an older trip answer was on its way is not undone.
+    patients.splice(0, patients.length); patients.push(rec('s1')); startTransit(__p('s1'), 'evac_point', Date.now() - 60000); __p('s1').evacPointArrivedAt = Date.now();
+    applyPatientTransit([{ id: 's1', destination: 'evac_point', sent_at: ago(1) }], 'SITE_A', { at: Date.now() - 1000, pending: new Set(['s1']) });
+    out.sentWhileReading = Number.isFinite(__p('s1').evacPointArrivedAt);
+    // The arrival came without its trip and an entry is unsent: the trip still says where and with whom.
+    patients.push(rec('s2')); applyEvacPointArrivals([{ id: 's2', evac_point_arrived_at: ago(3), evac_point_arrived_role: 'rpc' }]);
+    const pend2 = patientsWithPendingLocalEdits; patientsWithPendingLocalEdits = () => new Set(['s2']);
+    applyPatientTransit([{ id: 's2', destination: 'ambulance', sent_at: ago(4), arrived_at: ago(3), arrived_role: 'rpc' }], 'SITE_A');
+    patientsWithPendingLocalEdits = pend2; __p('s2').evacPointMedicUnknownSince = null;
+    out.arrivedNoTrip = [patientStatusLabel(__p('s2')), transitIssue(__p('s2'))?.kind || ''].join();
+    // Sent again after coming back: the earlier trip's ambulance and medic are not reused.
+    patients.push(rec('s3')); Object.assign(__p('s3'), { patientStatus: 'stabilizing', tripPending: false, transitDestination: 'ambulance', evacPointMedicAt: 5, _serverVersion: 1 });
+    applyProjectedPatientState([{ ...row('s3'), version: 9 }]);
+    out.second = [__p('s3').transitDestination, __p('s3').evacPointMedicAt, patientStatusLabel(__p('s3'))];
+    await new Promise((r) => setTimeout(r, 400)); closeEvacPointBanner();
+    out.tripFirst = await run('n8', true); out.tripLast = await run('n9', false); getSupabaseClient = client;
     // The trip data never comes: after two minutes the phone says so instead of staying silent.
     patients.splice(0, patients.length); patients.push(rec('o3'));
     __p('o3').tripPendingSince -= 3 * 60000; out.noData = transitIssue(__p('o3'))?.title || '';
@@ -180,6 +253,18 @@ async function otherPhone(browser) {
   assert(s.after.join() === 'o1:EVAC_POINT_NO_MEDIC:critical,o2:EVAC_TRANSIT_LONG:high', `the other phone's alerts (got ${s.after})`);
   assert(s.sender === 'נשלח ע״י מ״מ bבדיקה/b · מ״מ חילוץ', `sender shown as text (got ${s.sender})`);
   assert(s.banner.includes('בלי חובש') && s.banner.includes('לאמבולנס') && !s.again, `one banner per problem, not on every check (${JSON.stringify([s.banner, s.again])})`);
+  assert(s.lateBefore.join() === Array(5).fill('יצא לפינוי').join(), `before the trip is pulled no destination is claimed (${s.lateBefore})`);
+  assert(s.lateAfter.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי,יצא לפינוי,בדרך לאמבולנס' && s.lateSame === 'true,true,0', `the open banner says where to once the trip comes, in place (${JSON.stringify([s.lateAfter, s.lateSame])})`);
+  assert(s.labels.join() === 'בדרך לנאפ״ל,בדרך לאמבולנס,יצא לפינוי · היעד לא ידוע,בדרך לאמבולנס', `the status names the real destination, or says it is not known (${s.labels})`);
+  assert(!s.queue.includes('בדרך לנאפ״ל') && s.queue.includes('בדרך לאמבולנס') && s.queue.includes('היעד לא ידוע'), `the PC's evacuation queue too (${s.queue.replace(/<[^>]*>/g, ' ')})`);
+  assert(s.own[0] === 'בדרך לאמבולנס' && s.own[1].startsWith('בנאפ״ל'), `an unsent trip or arrival recorded here is not overwritten (${s.own})`);
+  assert(s.arrivedLine === 'יצא לפינוי' && s.arrivedBanner.includes('הגיע לנאפ״ל'), `a casualty who already arrived is never shown on the way (${JSON.stringify([s.arrivedLine, s.arrivedBanner])})`);
+  assert(s.arrivedFirst === 'יצא לפינוי', `... nor when the arrival is known before the banner opens (${s.arrivedFirst})`);
+  assert(s.tripFirst === '2,בדרך לאמבולנס' && s.tripLast === '1,בדרך לאמבולנס', `the destination is shown in either order, asked again only when missing (${JSON.stringify([s.tripFirst, s.tripLast])})`);
+  assert(s.early === '2,בדרך לאמבולנס' && s.earlyNever === '2,יצא לפינוי · היעד לא ידוע', `a trip read before the send is asked again once, never in a loop (${JSON.stringify([s.early, s.earlyNever])})`);
+  assert(s.sentWhileReading, 'an older trip answer does not undo an arrival sent meanwhile');
+  assert(s.arrivedNoTrip === 'באמבולנס · ממתין למסירת MIST,', `an arrival whose trip comes later is not called the נאפ״ל without a medic (${s.arrivedNoTrip})`);
+  assert(s.second[0] === null && s.second[1] === null && s.second[2] === 'יצא לפינוי · היעד לא ידוע', `a second trip does not reuse the first one's destination (${JSON.stringify(s.second)})`);
   assert(s.noData.includes('אין מידע על הגעה'), `missing trip data is said, not hidden (got ${s.noData})`);
   assert(s.unknownMedic === null && s.stillUnknown === 'no_medic' && s.medicThere === null, `arrival before the trip row (${JSON.stringify([s.unknownMedic, s.stillUnknown, s.medicThere])})`);
   assert(s.known[0] === 'evacuating' && s.known[1] === true && s.known[2] === null, `a known patient that was sent waits for the arrival data (${JSON.stringify(s.known)})`);
