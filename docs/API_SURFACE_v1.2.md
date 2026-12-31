@@ -125,6 +125,8 @@ Deployed as a Supabase Edge Function at `/functions/v1/sync-log`, routed by HTTP
 }
 ```
 
+`VITALS_RECORDED` from the prototype may carry `bp_estimate_age_min`: the pulse felt by hand was not checked this time, and the value sent was felt that many minutes earlier. The server stores it with the payload and does not read it; other phones use it to date the finding. An older build carries the value on without the key, so it reads as felt at that check.
+
 `entry_method` is `stepper` for manual count controls, or `clinical_override` for explicit no-breathing respiratory-rate decisions.
 
 ## Processing semantics
