@@ -660,6 +660,45 @@
     }
     return flags;
   }
+
+  // The same deterioration checks for a screen that only reads other phones' vitals (חמ״ל רפואי, owner
+  // 2026-12-29): `readings` are [{at, vitals, bpAgeMin}] of one casualty. The newest is compared with
+  // the last known value of each vital before it. suggestsRed: the values now known read red by MSTART
+  // while the casualty is not red. Null when nothing is wrong, or the casualty is black / dead.
+  // Two sharp falls are flagged as on the phone that measured, for checks at most 30 minutes apart: a
+  // pulse down 20% or more (one not counted this time is not a drop to zero, WP-26), and a pulse felt
+  // by hand that is worse (perfusionWorsened) than the last one felt within 30 minutes. bpAgeMin: that
+  // check did not feel the pulse and carries on one felt that many minutes earlier.
+  const READING_VITALS = ["rr", "pulse", "spo2", "avpu", "bp_estimate"];
+  const SHARP_DROP_WINDOW_MS = 30 * 60000;
+  function deteriorationFromReadings(readings, patient) {
+    if (!patient || patient.triage === "black" || patient.patientStatus === "deceased") return null;
+    const list = (readings || []).filter((r) => r && r.vitals && Number.isFinite(r.at)).sort((a, b) => a.at - b.at);
+    if (!list.length) return null;
+    const last = list[list.length - 1];
+    const next = last.vitals;
+    const prev = {};
+    list.slice(0, -1).forEach((r) => READING_VITALS.forEach((k) => { if (r.vitals[k] != null) prev[k] = r.vitals[k]; }));
+    const felt = list.filter((r) => r.vitals.bp_estimate != null)
+      .map((r) => ({ value: r.vitals.bp_estimate, at: r.at - (r.bpAgeMin > 0 ? r.bpAgeMin * 60000 : 0), reading: r }))
+      .sort((a, b) => a.at - b.at);
+    const flags = detectDeterioration(prev, next, patient);
+    const before = list.length > 1 ? list[list.length - 2] : null;
+    if (before && last.at > before.at && last.at - before.at <= SHARP_DROP_WINDOW_MS) {
+      const pulseDrop = prev.pulse > 0 && Number.isFinite(next.pulse) ? ((prev.pulse - next.pulse) / prev.pulse) * 100 : 0;
+      if (pulseDrop >= 20 && !flags.some((f) => f.includes("דופק"))) flags.push(`⚡ דופק ${prev.pulse}→${next.pulse}`);
+      if (next.bp_estimate != null && !(last.bpAgeMin > 0)) {
+        const earlier = felt.filter((f) => f.reading !== last && last.at - f.at <= SHARP_DROP_WINDOW_MS).pop();
+        const same = earlier && earlier.value === "carotid" && next.bp_estimate === "carotid_weak"; // the old name of the same answer
+        if (!same && perfusionWorsened(earlier && earlier.value, next.bp_estimate)) flags.push(earlier ? "⬇ החמרה במישוש הדופק" : "⬇ מישוש ראשון: אין דופק רדיאלי");
+      }
+    }
+    const known = { ...prev };
+    READING_VITALS.forEach((k) => { if (next[k] != null) known[k] = next[k]; });
+    if (felt.length) known.bp_estimate = felt[felt.length - 1].value; // the newest one felt, not the newest carried on
+    const suggestsRed = patient.triage !== "red" && computeMstartTriage(known, patient) === "red";
+    return flags.length || suggestsRed ? { at: last.at, flags, suggestsRed } : null;
+  }
   const RR_RISE_FLAG_PER_MIN = 8;
   const RR_RISE_FLAG_FLOOR = 21;
   // Where a rising breathing rate counts as a deterioration for a child under 8 (owner 2026-12-11,
@@ -1143,6 +1182,7 @@
     computeMstartTriage,
     casualtyWalks,
     detectDeterioration,
+    deteriorationFromReadings,
     rrRiseFloor,
     rrOutOfMstartBand,
     elapsedMinutes,
