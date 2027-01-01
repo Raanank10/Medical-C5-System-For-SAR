@@ -51,5 +51,6 @@ Minimum 6 characters, checked client-side before the network call — matches Su
 - `supabase/functions/admin-users/index.ts`: the in-app invite / resend endpoint (admin only).
 - `database/042_admin_user_management.sql`: user list, role change, (de)activation RPCs and the `admin_user_audit` trail.
 - `scripts/invite_user.js`: fallback CLI that sends invites with role metadata via the Admin API.
-- `database/011_handle_new_user_reads_role_from_metadata.sql` — the trigger that creates the `profiles` row on `auth.users` insert, reading role from invite metadata.
+- `database/011_handle_new_user_reads_role_from_metadata.sql` — the trigger that creates the `profiles` row on `auth.users` insert, reading role from invite metadata. `database/121` (not applied live yet) moves the role and the activation to the invitation itself.
+- Supabase dashboard → Authentication: "Allow new users to sign up" stays **off** (owner, 2027-01-01). Invites are admin calls and do not need it.
 - Supabase dashboard → Authentication → URL Configuration → Site URL must point at the real deployed app (not left at the `localhost:3000` default) for any of this to be reachable at all.

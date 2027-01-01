@@ -84,6 +84,16 @@ Nineteen recommendations were put to the owner; all were accepted except number 
 - **Vital signs on the patient screen (owner 2026-12-28, V2.99.127):** the two dials became tiles with a word, the change over time and a range bar that keeps "how high" visible; the second "עדכן מדדים" button at the top was removed; pulse limits clinically verified (`docs/CLINICAL_GOVERNANCE_REVIEW_FRAMEWORK.md` section 9). No database change. A slow climb: see the next line. AVPU "V" / "P" are red here since V2.99.143 (owner 2026-12-31).
 - **Slow pulse climb prompt (owner, clinically approved 2026-12-28, V2.99.128):** 104, 114, 122 raised nothing, because the pulse flag needs a jump of 25 between two checks. A yellow "count again, check for bleeding" prompt now covers it (`slowPulseClimb` in `src/domain/rules.js`; details in `docs/TACTICAL_UI_GUIDELINES.md`, "Patient Detail Order"). On the phone only: no triage change, no alert, no server change. Tested by `scripts/browser_pulse_climb_test.js`; not yet tried on a real phone.
 
+**Owner decisions, 2027-01-01** (recommendations accepted; the client and clinical changes merge after the drill, so the tested version stays fixed)
+- **Sign-up:** public sign-up is off. `database/121` (nobody chooses their own role) is written and tested locally, and waits for the owner's approval of the SQL (`docs/THREAT_MODEL.md` T4).
+- **Red "getting worse" card:** no expiry; it stays until answered, as today.
+- **Undo of a black by a medic, or without a reason:** the server accepts it and flags it. Not built (SQL).
+- **Critical clinical alert for the CC:** decided after the drill.
+- **CC all-incidents view:** add PC review requests, put-off tourniquet alerts and evacuated casualties. Not built.
+- **A medic's phone that moved to another incident** no longer counts as silent in the first one. Not built.
+- **Row 19 above (location notice) is dropped:** the app never asks for a location, and no `device_presence` row held one on 2026-12-31.
+- `INC-261118-4F7780` (row 8) closed by the owner 2027-01-01.
+
 **Order:** 1, 2, 3, 5, 6, then the drill, then 4 and 7, then 9-12, 15-17 and 19.
 
 **Still needed from the owner:** the drill's date, people and phones (two medics and a PC who is not an admin, at least one Android and one iPhone); who the qualified clinical reviewer is; Supabase Pro (D6); how long each kind of data is kept and who decides, `device_heartbeats` included; branch protection on `main` that requires the `validate` workflow.
@@ -1061,7 +1071,7 @@ These need a decision, people or money rather than a code change in this repo. L
 - T4: Executable migrations and the Phase 4 split (`PHASE_4_PLAN.md`).
 - T5: Leaked-password protection (D6) and a key-rotation policy (`THREAT_MODEL.md` T5/T6).
 - T6: QR handover as a scannable image, and a live click-through of `handover-consume`. Found 2026-12-28: Supabase serves a function's HTML as plain text without a custom domain, so up to V2.99.124 the crew saw raw code. V2.99.125: `handover.html` is the page, a tap confirms, and one conditional update consumes; `handover-consume` v6 deployed 2026-12-30 (owner approved; `verify_jwt=false`; live source equals the repo file). Still open: one real link between two phones.
-- T7: In-app disclosure that device presence tracks location (`PRIVACY_AND_DATA_MINIMIZATION_REVIEW.md`).
+- T7: Dropped (owner 2027-01-01): device presence does not track location. Needed again if the app ever starts to (`PRIVACY_AND_DATA_MINIMIZATION_REVIEW.md`).
 
 ### Backlog
 
