@@ -9,8 +9,8 @@
 // someone that way lands them with no working role (handle_new_user() now sets is_active=false
 // when role metadata is missing/invalid, on purpose; see database/008_auto_create_profile_on_signup.sql
 // and the fix applied 2026-08-19). This script goes around that gap: it calls the Auth Admin
-// /invite endpoint directly, with the role in the invite's user_metadata, so handle_new_user()
-// picks it up and the profile is created active with the right role in one step.
+// /invite endpoint directly, with the role in the invite's user_metadata, and the
+// invitation itself (handle_user_invited(), database/121) makes the profile active with that role.
 //
 // Usage:
 //   SUPABASE_SERVICE_ROLE_KEY=... node scripts/invite_user.js <email> <role> [display_name]

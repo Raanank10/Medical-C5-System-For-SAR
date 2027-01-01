@@ -27,7 +27,7 @@
 -- unless the role is medic), with no actor (the
 -- screen calls that a direct database change), beside the "invited" row that names the admin.
 --
--- NOT APPLIED LIVE: waits for the owner's approval.
+-- Applied live 2027-01-01 (owner approved), after scripts/rls_test_121_signup_role.sql passed rolled back.
 -- Rollback: run the handle_new_user() part of 017 again; the new trigger then changes nothing and can stay.
 -- That reopens the hole, so public sign-up must be off.
 -- No begin/commit: apply_migration runs it in its own transaction.
