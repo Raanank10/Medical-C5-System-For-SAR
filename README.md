@@ -111,7 +111,7 @@ See `CLAUDE.md` for the full command reference, including what CI actually runs.
 |   |-- 001_postgresql_schema_v1.2.sql # base schema, deployed to a live Supabase project
 |   |-- 002_seed_demo_data_v1.2.sql
 |   |-- 003_mci_ui_alignment.sql
-|   `-- 004_...sql - 117_...sql        # incremental fixes and features applied against the live project
+|   `-- 004_...sql - 121_...sql        # incremental fixes and features applied against the live project
 |-- supabase/functions/
 |   |-- sync-log/index.ts             # deployed Edge Function implementing /sync/log
 |   |-- handover-consume/index.ts     # deployed: QR handover token redemption (v6, 2026-12-30), used by handover.html

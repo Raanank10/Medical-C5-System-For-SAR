@@ -34,7 +34,7 @@ Operationally necessary for a SAR/MCI command tool — commanders need to know w
 
 **Correction 2026-12-31**: `device_presence.current_location_json` exists, but the app never fills it: `index.html` never asks for a location, and 0 of 18 live rows held one. The finding below applies only if that changes; until then no notice is shown (owner 2027-01-01).
 
-**Finding**: necessary for the stated purpose, but `device_presence` location tracking deserves its own explicit acknowledgment to anyone using this system operationally: real-time responder location is being collected. This isn't a minimization problem (the command use case genuinely needs it) but it is a *disclosure* problem — nothing currently tells a medic that their live location is visible to command roles. Recommend a one-line notice in the app itself (not just a doc), not a schema change.
+**Finding (original text, kept for the record; not true of the app today)**: necessary for the stated purpose, but `device_presence` location tracking deserves its own explicit acknowledgment to anyone using this system operationally: real-time responder location is being collected. This isn't a minimization problem (the command use case genuinely needs it) but it is a *disclosure* problem — nothing currently tells a medic that their live location is visible to command roles. Recommend a one-line notice in the app itself (not just a doc), not a schema change.
 
 ### 5. External/cross-system data — `external_reports`, `external_patient_links`
 

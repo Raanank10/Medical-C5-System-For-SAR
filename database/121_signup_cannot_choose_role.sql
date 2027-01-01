@@ -5,7 +5,8 @@
 -- POST /auth/v1/signup with data {"role":"admin"} and the public key from index.html. Public sign-up was
 -- on, with no email confirmation, until the owner turned it off on 2027-01-01. One stranger had signed up
 -- (2026-12-11) without a role, so that profile was inactive; no account that used the hole was found.
--- Turning sign-up off closes the door. This file makes it harmless if it is ever opened again.
+-- Turning sign-up off closes the door. With this file, a self sign-up gets no role and no patient or
+-- incident access even if the door is opened again.
 --
 -- The rule now: a new account is always an inactive medic. Only an invitation gives it its role and makes
 -- it active. Supabase Auth stamps auth.users.invited_at only in its two admin calls that invite (POST
@@ -17,12 +18,18 @@
 --
 -- Unchanged: the admin screen (admin-users function) and scripts/invite_user.js work as before, and no
 -- existing profile is touched. If Auth ever stops stamping in the same transaction, invited people arrive
--- inactive, which the admin sees and can correct on the same screen: it fails closed.
+-- inactive: it fails closed.
+-- For the admin: never activate an account that nobody invited (invited_at is null). Whoever registered it
+-- holds its password, whatever the address says. The users screen does not show the difference yet.
+-- Known gap, not from this file: admin-users answers "ok" when a medic is invited at the address of an
+-- unconfirmed, inactive account, and that person stays locked out. Needs a function deploy.
 -- New: each new invite also leaves the rows of the 042 audit trigger ("reactivated", and "role_changed"
--- unless the role is medic), with no actor, beside the "invited" row that names the admin.
+-- unless the role is medic), with no actor (the
+-- screen calls that a direct database change), beside the "invited" row that names the admin.
 --
 -- NOT APPLIED LIVE: waits for the owner's approval.
--- Rollback: run the handle_new_user() part of 017 again and drop trigger on_auth_user_invited.
+-- Rollback: run the handle_new_user() part of 017 again; the new trigger then changes nothing and can stay.
+-- That reopens the hole, so public sign-up must be off.
 -- No begin/commit: apply_migration runs it in its own transaction.
 
 create or replace function public.handle_new_user()
