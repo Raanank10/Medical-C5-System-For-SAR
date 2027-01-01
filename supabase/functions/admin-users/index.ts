@@ -4,7 +4,8 @@
 // - Only an active admin may call this (checked here from the caller's own JWT + profiles row,
 //   the same way sync-log checks its caller). The admin picks the role per invitation; the
 //   invitee never chooses one. The role goes into the invite's user_metadata, where
-//   handle_new_user() (database/011/017) reads it to create an active profile.
+//   handle_user_invited() (database/121) reads it when Auth stamps the invitation, and activates
+//   the profile. Metadata alone gives nothing: anyone who signs up can write it.
 // - The service-role key never leaves the server: this function is the only place in the app
 //   that uses it for user management.
 // - Two delivery modes:

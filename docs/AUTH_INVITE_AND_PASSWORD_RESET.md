@@ -4,7 +4,7 @@
 
 An admin invites someone via `scripts/invite_user.js` (calls Supabase's Auth Admin `/auth/v1/invite` endpoint with `role` baked into the invite's metadata, since the Supabase dashboard's own "Send invitation" button has no field for that). Supabase's **default** invite email template links to GoTrue's own `/auth/v1/verify` endpoint, which establishes a session server-side and redirects the browser to the project's Site URL with `#access_token=...&refresh_token=...&type=invite&...` in the URL hash.
 
-`getSupabaseClient()` (`index.html`) uses supabase-js's default `detectSessionInUrl: true`, so the client silently auto-establishes a real, persisted session from that hash on page load — before any app code runs. Since `handle_new_user()` (`database/011_handle_new_user_reads_role_from_metadata.sql`) already creates a correctly-configured `profiles` row (role + `is_active`) synchronously when the `auth.users` row is created, `restoreSession()` would previously find that session, find a valid active profile, and route the person straight into their real role dashboard.
+`getSupabaseClient()` (`index.html`) uses supabase-js's default `detectSessionInUrl: true`, so the client silently auto-establishes a real, persisted session from that hash on page load — before any app code runs. Since the sign-up and invite triggers (`database/011`, since 2027-01-01 `database/121`) already create a correctly-configured `profiles` row (role + `is_active`) synchronously when the `auth.users` row is created, `restoreSession()` would previously find that session, find a valid active profile, and route the person straight into their real role dashboard.
 
 **No password was ever set.** Their only way back in was clicking another invite/magic link, permanently. This matches a documented Supabase footgun (supabase/supabase#45210: "invite and recovery links create a persistent authenticated session before password is set").
 
@@ -51,5 +51,6 @@ Minimum 6 characters, checked client-side before the network call — matches Su
 - `supabase/functions/admin-users/index.ts`: the in-app invite / resend endpoint (admin only).
 - `database/042_admin_user_management.sql`: user list, role change, (de)activation RPCs and the `admin_user_audit` trail.
 - `scripts/invite_user.js`: fallback CLI that sends invites with role metadata via the Admin API.
-- `database/011_handle_new_user_reads_role_from_metadata.sql` — the trigger that creates the `profiles` row on `auth.users` insert, reading role from invite metadata.
+- `database/011_handle_new_user_reads_role_from_metadata.sql` — the trigger that creates the `profiles` row on `auth.users` insert, reading role from invite metadata. `database/121` (applied 2027-01-01) moves the role and the activation to the invitation itself.
+- Supabase dashboard → Authentication: "Allow new users to sign up" stays **off** (owner, 2027-01-01). Invites are admin calls and do not need it.
 - Supabase dashboard → Authentication → URL Configuration → Site URL must point at the real deployed app (not left at the `localhost:3000` default) for any of this to be reachable at all.
