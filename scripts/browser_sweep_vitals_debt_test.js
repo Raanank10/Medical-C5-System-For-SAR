@@ -13,6 +13,7 @@
 // 5. The platoon roster panel is offered on the cc, chamal and admin dashboards, not the pc's; the
 //    admin dashboard offers user management.
 // 6. The first check after a sweep brings what the sweep found, for the PC / חמ״ל alert.
+// 7. An older AVPU carried on by another phone never replaces a newer one on screen.
 // No backend: currentUser is set in the page, as in scripts/browser_mobile_layout_test.js.
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
@@ -117,6 +118,57 @@ async function firstCheckAfterSweep(browser) {
   assert(r.relay.age === 15 && r.relay.text?.includes('AVPU A→P') && r.relay.text.includes('לפני 15'), `a second phone passes the AVPU on with its real age: ${show}`);
   assert(/AVPU A→V · נמדד לפני 1 דק׳ · .*98→90% · נמדד לפני 110 דק׳/.test(r.relay.times), `each finding says its own time: ${show}`);
   assert(!r.pulse.later.payload.unsent_before && r.pulse.later.payload.bp_estimate_age_min >= 5 && r.avpu.later.payload.avpu_age_min >= 5, `sent once; a carried value has its age: ${show}`);
+  assert(errors.length === 0, errors.join(' | '));
+  await context.close();
+}
+
+// An AVPU another phone only carried on never replaces a newer one on screen (owner 2027-01-01), as with
+// the pulse felt by hand; one it really took later does.
+async function newerAvpuKept(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const r = await page.evaluate(async () => {
+    activeRoleDashboard = 'medic';
+    const n = Date.now(), out = {};
+    const row = (dev, min, v) => ({ patient_id: 'AV-1', device_id: dev, actor_role: 'medic', local_timestamp: new Date(n - min * 60000).toISOString(), payload_json: { pulse: 90, ...v } });
+    const fresh = () => { patients = [remotePatientRecord({ id: 'AV-1', incident_id: 'i', visual_id: 'P7', current_triage: 'red', current_status: 'stabilizing' })]; return patients[0]; };
+    const shot = (p) => { openPatient(p.id); return { avpu: p.vitals.avpu, pulse: p.vitals.pulse, src: p.vitalsObserved.avpu?.src, age: Math.round((n - p.vitalsObserved.avpu?.at) / 60000), screen: document.querySelector('.screen.active').innerText }; };
+    // avpu: found here `min` minutes ago; then what the others sent.
+    const own = (avpu, min, src, rows) => {
+      const p = fresh();
+      p.vitals = { pulse: 80, avpu }; p.vitalsObserved = observedFrom(p.vitals, n - min * 60000, src);
+      p.vitalsValuesAt = n - (src === 'mstart' ? 60 : min) * 60000;
+      applyRemoteVitals(rows); return shot(p);
+    };
+    out.carried = own('P', 5, 'sheet', [row('B', 1, { avpu: 'A', avpu_age_min: 20 })]);
+    out.better = own('A', 5, 'sheet', [row('B', 1, { avpu: 'P', avpu_age_min: 20 })]);
+    out.sweep = own('P', 2, 'mstart', [row('B', 4, { avpu: 'A' })]);
+    out.measured = own('P', 5, 'sheet', [row('B', 1, { avpu: 'A' })]);
+    out.carriedNewer = own('P', 15, 'sheet', [row('B', 1, { avpu: 'A', avpu_age_min: 5 })]);
+    // A check with no AVPU between them.
+    out.between = own('P', 5, 'sheet', [row('B', 3, {})]); applyRemoteVitals([row('B', 3, {}), row('C', 1, { avpu: 'A', avpu_age_min: 20 })]); out.between = shot(patients[0]);
+    applyRemoteVitals([row('C', 0.5, { avpu: 'V' })]); out.afterBetween = shot(patients[0]);
+    // Found by a third phone, then an older one carried on in the newest check.
+    { const p = fresh(); applyRemoteVitals([row('C', 6, { avpu: 'P' }), row('B', 1, { avpu: 'A', avpu_age_min: 20 })]); out.third = shot(p); }
+    // B's clock is 10 minutes fast: its A, received first, is older than the P found here after it.
+    { const p = fresh(); applyRemoteVitals([row('B', -10, { avpu: 'A' })]);
+      await new Promise((done) => setTimeout(done, 20));
+      openQuickVitals(p.id); document.querySelector('#mavpu-P').click(); modalTreatmentNeeded = false; await saveModalVitals();
+      applyRemoteVitals([row('B', -10, { avpu: 'A' }), row('B', -15.3, { avpu: 'A', avpu_age_min: 5 })]); out.fast = shot(p);
+      // The next check here that skips it sends the kept one, with its real age.
+      p.vitalsObserved.avpu.at -= 7 * 60000;
+      openQuickVitals(p.id); counts.mpulse15 = 25; markCounted('mpulse15'); modalTreatmentNeeded = false; await saveModalVitals();
+      const e = state.localEvents.filter((x) => x.type === 'VITALS_RECORDED' && x.patient_id === p.id).pop().payload_json;
+      out.sent = [e.avpu, e.avpu_age_min]; }
+    return out;
+  });
+  const got = (k) => [r[k].avpu, r[k].src, r[k].age], show = JSON.stringify(r, (k, v) => (k === 'screen' ? undefined : v));
+  const expect = { carried: ['P', 'sheet', 5], better: ['A', 'sheet', 5], sweep: ['P', 'mstart', 2], measured: ['A', 'remote', 1], carriedNewer: ['A', 'remote', 6], third: ['P', 'remote', 6], between: ['P', 'sheet', 5] };
+  const wrong = Object.entries(expect).filter(([k, v]) => JSON.stringify(got(k)) !== JSON.stringify(v)).map(([k, v]) => `${k}: want ${v}, got ${got(k)}`);
+  if (r.afterBetween.avpu !== 'V') wrong.push(`measured after it: ${r.afterBetween.avpu}`);
+  if (r.fast.avpu !== 'P' || JSON.stringify(r.sent) !== '["P",7]') wrong.push(`fast clock: ${r.fast.avpu}, sent ${r.sent}`);
+  assert(!wrong.length, `the newest AVPU stays: ${wrong.join(' | ')} ${show}`);
+  assert(r.carried.pulse === 90, `the rest of the newer check is taken: ${show}`);
+  assert(/AVPU[^A-Z]*P\b/.test(r.carried.screen), `the patient screen shows it: ${r.carried.screen.slice(0, 1500)}`);
   assert(errors.length === 0, errors.join(' | '));
   await context.close();
 }
@@ -297,6 +349,7 @@ async function rosterPanels(browser) {
   const browser = await chromium.launch(fs.existsSync(preinstalled) ? { executablePath: preinstalled } : {});
   try {
     await firstCheckAfterSweep(browser);
+    await newerAvpuKept(browser);
     await vitalsKey(browser);
     await chipsAndLabels(browser);
     await oneAddButton(browser);
