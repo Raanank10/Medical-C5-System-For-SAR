@@ -69,7 +69,7 @@ async function show(page, rows, patch = {}) {
     assert.deepEqual([r.pulse.now, r.pulse.from], [59, 46], 'marks at 122 and 104 on 40-180');
     assert.deepEqual([r.spo2.value, r.spo2.word, r.spo2.now, r.spo2.from], ['93%', 'נמוך', 65, 85]);
     assert.deepEqual([r.rr.value, r.rr.word, r.rr.color], ['26', '', 'text'], 'breathing inside the MSTART band: no colour, no word');
-    assert.deepEqual([r.avpu.word, r.avpu.trend, r.avpu.trendColor, r.avpu.framed], ['מגיב לקול', 'היה A', 'red', true]);
+    assert.deepEqual([r.avpu.word, r.avpu.color, r.avpu.trend, r.avpu.trendColor, r.avpu.framed], ['מגיב לקול', 'red', 'היה A', 'red', true]);
     assert.match(r.flags, /הידרדרות.*AVPU/s);
     assert.equal(r.pulse.framed, false);
     for (const k of ['pulse', 'spo2', 'rr', 'avpu', 'bp_estimate']) assert(r[k].fits, `${k} fits a 360px phone`);

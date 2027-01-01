@@ -14,6 +14,14 @@ function patient(overrides = {}) {
 }
 
 assert.equal(rules.needsVitals(patient()), true);
+// No breathing count for a black casualty, or one not breathing after the airway was opened (owner 2026-12-31).
+assert.equal(rules.noBreathingCount({ triage: "black" }), "black");
+assert.equal(rules.noBreathingCount({ triage: "red", patientStatus: "deceased" }), "black");
+assert.equal(rules.noBreathingCount({ triage: "red", mstart: { blackPending: true } }), "suspected");
+assert.equal(rules.noBreathingCount({ triage: "yellow", mstart: { blackPending: true } }), null); // a colour chosen since
+assert.equal(rules.noBreathingCount({ triage: "red", mstart: { breathing: "no", airwayOpened: false } }), null); // before the airway
+assert.equal(rules.noBreathingCount({ triage: "red" }), null);
+assert.equal(rules.noBreathingCount(null), null);
 assert.equal(rules.needsVitals(patient({ trapStatus: "trapped" })), true);
 assert.equal(rules.needsVitals(patient({ patientStatus: "evacuated" })), false);
 assert.equal(rules.needsVitals(patient({ patientStatus: "evacuating" })), false);

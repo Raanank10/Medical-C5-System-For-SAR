@@ -16,6 +16,8 @@
 //    breathing at risk; the "0" button is red.
 // 5. Vitals sheet: a red casualty re-counted at 0 raises a deterioration ("לא נושם — פתח נתיב
 //    אוויר"), and a black casualty gets no "black -> red" recommendation from vitals.
+// 9. Owner 2026-12-31: no breathing count for a casualty who is black or not breathing after the airway;
+//    black stays on offer after a counted rate, in the forms too. The sweep's AVPU V button is red.
 // No JumpSTART rescue breaths for children (owner 2026-11-29): covered in tests/domain-rules.test.js.
 //
 // Runs in CI through scripts/run_tests.js; also runs on its own.
@@ -59,8 +61,10 @@ async function sweepNoPulseWhileBreathing(browser) {
     const p = activeSweepPatient() || patients[0];
     const warning = [...document.querySelectorAll('.sweep-warning')].map((e) => e.innerText).join(' | ');
     const noPulseBtn = [...document.querySelectorAll('button')].find((b) => b.innerText.trim() === 'אין דופק מורגש');
-    return { color: p.mstart.color, warning, btnClass: noPulseBtn ? noPulseBtn.className : null };
+    const avpu = ['V', 'P', 'U'].map((v) => /triage-red/.test([...document.querySelectorAll('#sweep-active-card button')].find((b) => b.innerText.trim() === v).className));
+    return { color: p.mstart.color, warning, avpu, btnClass: noPulseBtn ? noPulseBtn.className : null };
   });
+  assert(r.avpu.every(Boolean), `AVPU V, P and U buttons must be red (got ${r.avpu})`);
   assert(r.color === 'red', `breathing + no palpable pulse must be red (got ${r.color})`);
   assert(r.warning.includes('אדום מיידי'), `the sweep warning must say red now (got "${r.warning}")`);
   assert(!r.warning.includes('חשד לנפטר'), `the sweep warning must not suggest deceased for a breathing casualty (got "${r.warning}")`);
@@ -197,6 +201,138 @@ async function blackNeedsTwoConfirmations(browser) {
   }
   assert(r.immediate.oneTapModal && !r.immediate.savedAfterOneTap && !r.immediate.savedAfterCancel, `immediate: one tap / cancel must not save a black casualty (got ${JSON.stringify(r.immediate)})`);
   assert(r.immediate.savedAfterTwo, `immediate: 2/2 must save the casualty (got ${JSON.stringify(r.immediate)})`);
+  assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
+  await context.close();
+}
+
+// Owner 2026-12-31: black stays on offer after "not breathing after the airway", whatever was counted since,
+// and nobody is asked to count the breathing of a casualty who is black or waits for the 2/2.
+async function noCountWhenNotBreathing(browser) {
+  const { context, page, errors } = await freshPage(browser);
+  const shown = (id) => page.locator(id).isVisible();
+  const r = {};
+  await page.evaluate(() => { goTo('sweep'); startSweepCasualtyMarker(); updateSweepField('breathing', 'yes'); window.casualty = activeSweepPatient(); openQuickVitals(casualty.id); });
+  r.breathing = [await shown('#modal-rr-block'), await shown('#modal-rr-off')];
+  await page.evaluate(() => { closeVitalsModal({ target: { id: 'vitals-modal' } }); updateSweepField('breathing', 'no'); openQuickVitals(casualty.id); });
+  r.beforeAirway = [await shown('#modal-rr-block'), await shown('#modal-rr-off')];
+  await page.evaluate(() => { closeVitalsModal({ target: { id: 'vitals-modal' } }); recordSweepTreatment('airway'); setBreathingAfterAirway('no'); activeSweepPatientId = null; openPatient(casualty.id); openQuickVitals(casualty.id); });
+  r.suspected = [await shown('#modal-rr-block'), await shown('#modal-rr-off')];
+  // a rate counted all the same (for example on a sheet that was already open)
+  r.afterCount = await page.evaluate(async () => {
+    modalVitals = { ...modalVitals, rr: 14 }; await saveModalVitals();
+    activeSweepPatientId = casualty.id; updateSweepField('perfusion', 'absent');
+    return [casualty.triage, casualty.mstart.blackPending, casualty.vitals.rr];
+  });
+  await page.evaluate(() => { activeSweepPatientId = null; openPatient(casualty.id); openQuickVitals(casualty.id); });
+  await page.click('#modal-rr-to-sweep');
+  r.sweepOffer = [await shown('#screen-sweep'), await shown('#vitals-modal'), await page.locator('button:has-text("אשר חשד")').isVisible()];
+  await page.locator('#sweep-breathing-grid .tap-btn').first().click();
+  await page.evaluate(() => openQuickVitals(casualty.id));
+  r.answeredBreathing = [await page.evaluate(() => [casualty.triage, !!casualty.mstart.blackPending].join()), await shown('#modal-rr-block')];
+  await page.evaluate(() => { closeVitalsModal({ target: { id: 'vitals-modal' } }); manualTriageOverride(casualty.id, 'black', true); openQuickVitals(casualty.id); });
+  r.black = [await shown('#modal-rr-block'), await shown('#modal-rr-off')];
+  await page.evaluate(() => closeVitalsModal({ target: { id: 'vitals-modal' } }));
+
+  // the forms after the first screen's "לא נושם אחרי פתיחה"
+  const form = async (mode) => {
+    await page.evaluate((m) => {
+      startNewPatient(m); goTo('step1');
+      const tap = (g, t) => [...document.querySelectorAll(`${g} .tap-btn`)].find((x) => x.innerText.trim() === t).click();
+      if (m === 'extended') setVitalRR(null, 16); // counted before
+      tap('#immediate-breathing-grid', 'לא נושם'); tap('#immediate-airway-prompt', 'לא נושם אחרי פתיחה');
+      goTo('step4');
+    }, mode);
+  };
+  const step5 = () => page.evaluate(() => { goTo('step5'); return {
+    text: document.getElementById('triage-suggestion-text').innerText, triage: state.triage,
+    modal: !document.getElementById('panic-confirm-modal').classList.contains('hidden'), button: getComputedStyle(document.getElementById('black-skip-wrap')).display }; });
+  await form('extended');
+  r.full = [await shown('#flow-rr-block'), await shown('#flow-rr-off'), await page.evaluate(() => [flowVitals.rr, flowVitals.rr_range ?? null].join())];
+  r.fullStep5 = await step5();
+  await page.evaluate(() => { goTo('step1'); document.querySelector('#immediate-breathing-grid .tap-btn').click(); goTo('step4'); });
+  r.fullBreathing = [await shown('#flow-rr-block'), await shown('#flow-rr-off'), await page.evaluate(() => flowVitals.rr)];
+  r.fullBreathingStep5 = await step5();
+  await form('quick');
+  await page.evaluate(() => { document.querySelector('#rapid-avpu-grid .tap-btn:nth-child(2)').click(); }); // implies breathing, does not answer it
+  r.quickStep5 = await step5();
+  await page.evaluate(() => { goTo('step4'); document.querySelector('#rapid-breathing-grid .tap-btn').click(); });
+  r.quickBreathing = await step5();
+  await form('extended'); await step5();
+  await page.evaluate(() => { document.querySelector('#black-skip-wrap button').click(); confirmPanicAction(); });
+  r.oneTap = await page.evaluate(() => state.triage);
+  await page.evaluate(() => confirmPanicAction());
+  r.twoTaps = await page.evaluate(() => state.triage);
+
+  // once black, always black (owner 2026-12-31): no colour, answer or treatment in the form changes it
+  r.backWhileBlack = await step5();
+  await page.evaluate(() => document.querySelector('#triage-grid .triage-red').click());
+  r.otherColour = await page.evaluate(() => [state.triage, state.patientStatus, document.querySelector('#triage-grid .tap-btn.selected').classList.contains('triage-black'), document.body.innerText.includes('הסימון לא ישתנה כאן')]);
+  await page.evaluate(() => document.querySelector('#triage-grid .triage-black').click());
+  r.blackAgainAsks = await page.locator('#panic-confirm-modal').isVisible();
+  await page.evaluate(() => { goTo('step1'); document.body.lastElementChild.remove(); setImmediateAirwayRecheck('breathing'); window.toldLocked = document.body.lastElementChild.textContent.includes('הסימון לא ישתנה כאן'); markImmediateLifeSavingAction(null, 'tourniquet'); goTo('step4'); });
+  r.toldLocked = await page.evaluate(() => toldLocked);
+  r.confirmedNote = await page.evaluate(() => document.getElementById('flow-rr-off').innerText);
+  await page.evaluate(() => setVitalRR(null, 16));
+  r.afterFirstScreen = await step5();
+  await page.evaluate(() => savePatient());
+  r.savedBlack = await page.evaluate(() => { const p = patients[patients.length - 1]; return [p.triage, p.patientStatus, p.vitals.rr, p.vitals.rr_range ?? null].join(); });
+  // the same from the first screen's own save button
+  await form('extended'); await step5();
+  await page.evaluate(() => { document.querySelector('#black-skip-wrap button').click(); confirmPanicAction(); confirmPanicAction(); state.trapStatus = 'trapped'; goTo('step1'); setImmediateAirwayRecheck('breathing'); state.rapidBreathing = 'yes'; continueAfterIntake(); goTo('step1'); window.countBefore = patients.length; siteData.name = siteData.name || 'אתר בדיקה'; saveImmediateCasualtyAndContinue(); });
+  r.savedFirstScreen = await page.evaluate(() => { const p = patients[patients.length - 1]; return [patients.length - countBefore, p.triage, p.patientStatus, p.vitals.rr, p.trapStatus, p.needsFullAssessment, p.breathingObserved].join(); });
+  await page.evaluate(() => { startNewPatient('extended'); goTo('step4'); setVitalRR(null, 16); goTo('step5'); selectTriage(document.querySelector('#triage-grid .triage-black'), 'black'); confirmPanicAction(); confirmPanicAction(); confirmTrapStatus('not_trapped'); });
+  r.countedThenBlack = await page.evaluate(() => [state.patientStatus, flowVitals.rr, flowVitals.rr_range ?? null].join());
+  await page.evaluate(() => { goTo('step5'); document.querySelector('#triage-grid .triage-red').click(); savePatient(); });
+  r.countedStaysBlack = await page.evaluate(() => { const p = patients[patients.length - 1]; return [p.triage, p.patientStatus === 'deceased', p.vitals.rr, p.vitals.rr_range].join(); });
+
+  // saved from a form at red, without the 2/2: still waiting for it
+  r.saved = {};
+  for (const mode of ['extended', 'quick']) {
+    await form(mode); await step5();
+    await page.evaluate(() => { savePatient(); window.casualty = patients[patients.length - 1]; openPatient(casualty.id); openQuickVitals(casualty.id); selectModalAVPU('U'); });
+    const before = await page.evaluate(() => [casualty.triage, casualty.vitals.rr].join());
+    const counter = await shown('#modal-rr-block');
+    await page.click('#modal-rr-to-sweep');
+    await page.waitForFunction(() => document.querySelector('.screen.active')?.id === 'screen-sweep');
+    const offer = await page.locator('button:has-text("אשר חשד")').isVisible();
+    r.saved[mode] = [before, counter, offer, await page.evaluate(() => casualty.vitals.avpu)]; // what was entered was saved
+  }
+  // quick form: "נושם" first, then the newer "לא נושם אחרי פתיחה"
+  await page.evaluate(() => { startNewPatient('quick'); goTo('step4'); document.querySelector('#rapid-breathing-grid .tap-btn').click(); goTo('step1');
+    document.querySelectorAll('#immediate-breathing-grid .tap-btn')[1].click(); document.querySelectorAll('#immediate-airway-prompt .tap-btn')[1].click(); });
+  r.newest = await step5();
+  // a signed-in medic may not undo black: the sheet says who can
+  r.whoCan = await page.evaluate(() => { const p = { ...casualty, id: 'x', triage: 'black', patientStatus: 'deceased' }; patients.push(p); currentUser = { id: 'u', role: 'medic' }; openQuickVitals('x'); const s = document.getElementById('modal-rr-off').innerText; currentUser = null; return s; });
+
+  const eq = (got, want, what) => assert(JSON.stringify(got) === JSON.stringify(want), `${what} (got ${JSON.stringify(got)})`);
+  eq(r.breathing, [true, false], 'a breathing casualty is counted');
+  eq(r.beforeAirway, [true, false], 'before the airway was opened breathing is counted');
+  eq(r.suspected, [false, true], 'not breathing after the airway: no breathing counter');
+  eq(r.afterCount, ['red', true, 14], 'a counted rate keeps the black suggestion');
+  eq(r.sweepOffer, [true, false, true], 'the sheet leads to the sweep card, which still offers black');
+  eq(r.answeredBreathing, ['red,false', true], '"נושם" takes the suggestion away and brings the counter back');
+  eq(r.black, [false, true], 'a black casualty has no breathing counter');
+  eq(r.full, [false, true, '0,'], 'the full form does not ask to count, and records 0');
+  assert(r.fullStep5.text.includes('שחור') && r.fullStep5.triage === 'red' && !r.fullStep5.modal && r.fullStep5.button === 'block', `the full form offers black, red until 2/2 (got ${JSON.stringify(r.fullStep5)})`);
+  eq(r.fullBreathing, [true, false, null], 'breathing answered again: the counter is back and the 0 is gone');
+  assert(!r.fullBreathingStep5.text.includes('שחור') && r.fullBreathingStep5.button === 'none', `no black after "נושם" (got ${JSON.stringify(r.fullBreathingStep5)})`);
+  assert(r.quickStep5.text.includes('שחור') && r.quickStep5.triage === 'red' && !r.quickStep5.modal, `the quick form offers black (got ${JSON.stringify(r.quickStep5)})`);
+  assert(r.quickBreathing.text.includes('אדום') && r.quickBreathing.triage === 'red', `quick form, "נושם" tapped: red (got ${JSON.stringify(r.quickBreathing)})`);
+  assert(!r.backWhileBlack.modal && r.backWhileBlack.triage === 'black', `coming back while black asks nothing (got ${JSON.stringify(r.backWhileBlack)})`);
+  eq(r.otherColour, ['black', 'deceased', true, true], 'another colour after the 2/2 is refused, and says why');
+  assert(r.confirmedNote.includes('סומן שחור') && !r.confirmedNote.includes('נושם״'), `the note does not offer "נושם" once confirmed (got ${r.confirmedNote})`);
+  assert(r.toldLocked, 'an answer on the first screen says black does not change here');
+  assert(r.afterFirstScreen.text.includes('סומן ואושר') && !r.afterFirstScreen.text.includes('לא נושם'), `no finding is invented (got ${r.afterFirstScreen.text})`);
+  assert(!r.blackAgainAsks, 'tapping black again does not ask again');
+  assert(r.afterFirstScreen.triage === 'black' && !r.afterFirstScreen.modal, `breathing or a tourniquet on the first screen keeps black (got ${JSON.stringify(r.afterFirstScreen)})`);
+  eq(r.savedBlack, 'black,deceased,0,', 'saved black, not breathing');
+  eq(r.savedFirstScreen, '1,black,deceased,0,trapped,false,no', 'saved from the first screen: black, with what the form recorded');
+  eq(r.countedThenBlack, 'deceased,0,', 'black records not breathing');
+  eq(r.countedStaysBlack, 'black,true,0,', 'a rate counted before does not bring another colour back');
+  for (const m of ['extended', 'quick']) eq(r.saved[m], ['red,0', false, true, 'U'], `${m} form saved at red still waits for the 2/2`);
+  assert(r.newest.text.includes('שחור'), `the newer answer wins (got ${JSON.stringify(r.newest)})`);
+  assert(r.whoCan.includes('פראמדיק'), `the sheet names who can undo black (got ${r.whoCan})`);
+  eq([r.oneTap, r.twoTaps], ['red', 'black'], 'the form needs the 2/2');
   assert(errors.length === 0, `page errors: ${errors.join('; ')}`);
   await context.close();
 }
@@ -497,6 +633,7 @@ async function vitalsRecheck(browser) {
     await immediateScreenAirwayRecheck(browser);
     await vitalsRecheck(browser);
     await blackNeedsTwoConfirmations(browser);
+    await noCountWhenNotBreathing(browser);
     await childBreathingBand(browser);
     await childBandEverywhere(browser);
     console.log('browser_mstart_black_rule_test: passed - breathing + no pulse is red (sweep colour, warning, button), apnoea after airway stays black, rate 0 without airway suggests red and opens no black confirmation, immediate screen asks for the airway recheck before black, a red re-count of 0 alerts, a black casualty gets no recommendation from vitals, every path to black needs 2/2, children use 15-45 (suggestion, warnings, quick buttons, deterioration, evacuation order, chart), sweep age buttons');
