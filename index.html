@@ -1179,7 +1179,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-demo" class="screen">
   <div class="demo-hero">
     <div>
-      <div class="demo-kicker">Demo V2.99143</div>
+      <div class="demo-kicker">Demo V2.99144</div>
       <div class="demo-title">דמו פיתוח — תמונת מצב רפואית באירוע חילוץ</div>
       <div class="demo-sub">
         החובש מזין מוקד ואזור בדרך לאירוע. בהגעה לשטח הוא מסמן פצועים בסריקת MSTART בלי שם, בלי זיהוי ובלי מדדים מלאים. אחרי הסריקה הוא חוזר לפצועים שלו למדדים מלאים ומעקב הידרדרות. תרחיש הדגמה חתום נטען רק בלחיצה יזומה וניתן לניקוי מיד לאחר מכן. כל השמות בדמו פיקטיביים.
@@ -1277,7 +1277,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
 <div id="screen-role-dashboard" class="screen">
   <div class="header">
     <div class="header-left">
-      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99143</div>
+      <div class="header-subtitle" id="role-header-subtitle">ROLE // V2.99144</div>
       <div class="header-title" id="role-header-title">תפקיד</div>
     </div>
     <div style="display:flex;gap:8px;align-items:center">
@@ -1287,7 +1287,7 @@ body .screen:has(> .bottom-bar), body.field-mode .screen:has(> .bottom-bar){padd
   </div>
   <div class="demo-strip">
     <div>
-      <div class="demo-strip-title">Role-Based Medical Command System V2.99143</div>
+      <div class="demo-strip-title">Role-Based Medical Command System V2.99144</div>
       <div class="demo-strip-sub" id="role-context-line">כל השמות בדמו פיקטיביים. כל תפקיד רואה אחריות, התראות, אובייקטים ופעולות משלו.</div>
     </div>
     <div class="sync-pill" id="sync-pill-role">SYNC</div>
@@ -4369,7 +4369,7 @@ function captureAuthLinkSignal(){
 // ═══════════════════════════════════════════════
 //  CONSTANTS
 // ═══════════════════════════════════════════════
-const APP_VERSION = '2.99.143';
+const APP_VERSION = '2.99.144';
 const DEMO_STORAGE_KEY = 'c5-sentinel-sar-demo-v1';
 const WORK_STORAGE_KEY = 'c5-sentinel-sar-work-v1'; // signed in: the open incident's state, never read by demo mode
 const stateStorageKey = () => currentUser ? WORK_STORAGE_KEY : DEMO_STORAGE_KEY;
@@ -5008,10 +5008,10 @@ function lastFeltPulse(p, nowMs){
   if(!felt || nowMs-felt.at>30*60000) return null;
   return {value:felt.value, minutes:Math.max(0,(nowMs-felt.at)/60000)};
 }
-// The pulse felt by hand in another phone's reading: a check that skipped it carries the old one on
-// and says how many minutes old it was (bp_estimate_age_min; an older build does not say).
-function remoteFelt(row, at){
-  const pl=row.payload_json||{}, value=sanitizeRemoteVitals(pl).bp_estimate, age=Number(pl.bp_estimate_age_min);
+// The pulse felt by hand (or the AVPU) in another phone's reading: a check that skipped it carries the old
+// one on and says how many minutes old it was (bp_estimate_age_min, avpu_age_min; an older build does not say).
+function remoteFelt(row, at, k='bp_estimate'){
+  const pl=row.payload_json||{}, value=sanitizeRemoteVitals(pl)[k], age=Number(pl[k+'_age_min']);
   return value ? {value, row, at:at-(Number.isFinite(age) && age>0 ? age*60000 : 0)} : null;
 }
 function vitalSourceTag(p={}, key){
@@ -23107,24 +23107,26 @@ function setVitalsReadings(rows){
 function applyRemoteVitals(rows){
   const me=getDeviceId();
   const latest={}; // patient_id -> newest reading from another device
-  const felt={}; // patient_id -> newest pulse felt by hand, which the newest reading may lack
+  const felt={}, conscious={}; // patient_id -> newest pulse felt by hand / AVPU, which the newest reading may lack
   rows.forEach(row=>{
     if(!row || !row.patient_id || row.device_id===me) return;
     const at=Date.parse(row.local_timestamp);
     if(!Number.isFinite(at)) return;
     if(!latest[row.patient_id] || at>latest[row.patient_id].at) latest[row.patient_id]={at, row};
-    const f=remoteFelt(row, at);
-    if(f && !(felt[row.patient_id]?.at>=f.at)) felt[row.patient_id]=f;
+    [[felt,'bp_estimate'],[conscious,'avpu']].forEach(([found,k])=>{
+      const f=remoteFelt(row, at, k);
+      if(f && !(found[row.patient_id]?.at>=f.at)) found[row.patient_id]=f;
+    });
   });
   let changed=false;
   patients.forEach(p=>{
     const hit=latest[p.id];
-    const own=legacyObserved(p).bp_estimate, had=own?.at && p.vitals?.bp_estimate ? {value:p.vitals.bp_estimate, at:own.at} : null;
-    // A phone with a fast clock: its palpation counts from when it was first received here.
-    const dated=(f,row)=>{
+    const shown=k=>{ const o=legacyObserved(p)[k]; return o?.at && p.vitals?.[k] ? {value:p.vitals[k], at:o.at, src:o.src} : null; };
+    const had=shown('bp_estimate');
+    // A phone with a fast clock: its palpation (or AVPU) counts from when it was first received here.
+    const dated=(f,row,known=p.feltRow)=>{
       if(!f) return null;
       // The same palpation, also when a later check carries it on (its age is in whole minutes).
-      const known=p.feltRow;
       if(known && known.device===row.device_id && known.value===f.value && Math.abs(known.theirAt-f.at)<=60000) return {...f, theirAt:f.at, at:known.at};
       return {...f, theirAt:f.at, at:Math.min(f.at, Date.now())};
     };
@@ -23132,12 +23134,18 @@ function applyRemoteVitals(rows){
     if(theirs) p.feltRow={device:theirs.row.device_id, value:theirs.value, theirAt:theirs.theirAt, at:theirs.at};
     const newestFelt=[had, theirs && {value:theirs.value, at:theirs.at}, p.lastFelt].filter(Boolean).sort((a,b)=>b.at-a.at)[0];
     if(newestFelt && newestFelt.at!==p.lastFelt?.at){ p.lastFelt=newestFelt; changed=true; }
+    const hadAvpu=shown('avpu'), avpuFound=conscious[p.id], theirAvpu=dated(avpuFound, avpuFound?.row, p.avpuRow);
+    if(theirAvpu) p.avpuRow={device:theirAvpu.row.device_id, value:theirAvpu.value, theirAt:theirAvpu.theirAt, at:theirAvpu.at};
     if(!hit || hit.at<=vitalsValuesTime(p)) return;
     const v=sanitizeRemoteVitals(hit.row.payload_json);
     let bpAt=dated(remoteFelt(hit.row, hit.at), hit.row)?.at, bpSrc='remote';
     // A pulse carried on by the other phone never replaces one felt later than it.
-    if(v.bp_estimate && newestFelt && newestFelt.at>bpAt){ v.bp_estimate=newestFelt.value; bpAt=newestFelt.at; if(newestFelt===had) bpSrc=own.src; }
+    if(v.bp_estimate && newestFelt && newestFelt.at>bpAt){ v.bp_estimate=newestFelt.value; bpAt=newestFelt.at; if(newestFelt===had) bpSrc=had.src; }
+    // Nor an older AVPU a newer one, found here or on a third phone (owner 2027-01-01).
+    let avpuAt=dated(remoteFelt(hit.row, hit.at, 'avpu'), hit.row, p.avpuRow)?.at, avpuSrc='remote';
+    [theirAvpu, hadAvpu, p.lastAvpu].forEach(f=>{ if(v.avpu && f && f.at>avpuAt){ v.avpu=f.value; avpuAt=f.at; avpuSrc=f.src||'remote'; } });
     if(v.pulse==null && v.spo2==null && v.rr==null && v.bp_estimate==null && v.avpu==null) return;
+    if(!v.avpu && hadAvpu) p.lastAvpu=hadAvpu; // this check has none: kept, so an older one never comes back in its place
     settleOverrideFindings(p);
     // Found here in the sweep and never sent: kept for the next check to tell, whatever replaces it on screen.
     ['avpu','bp_estimate'].forEach(k=>{ const o=legacyObserved(p)[k];
@@ -23145,8 +23153,7 @@ function applyRemoteVitals(rows){
     p.vitals=v;
     p.vitalsObserved={...legacyObserved(p), ...observedFrom(v, Math.min(hit.at, Date.now()), 'remote')}; // a fast clock never dates it after this phone's next finding
     if(v.bp_estimate) p.vitalsObserved.bp_estimate={at:bpAt, src:bpSrc};
-    const avpuAge=Number(hit.row.payload_json.avpu_age_min); // carried on there: sent on from here with its real age
-    if(v.avpu && avpuAge>0) p.vitalsObserved.avpu={at:Math.min(hit.at-avpuAge*60000, Date.now()), src:'remote'};
+    if(v.avpu) p.vitalsObserved.avpu={at:avpuAt, src:avpuSrc}; // one carried on there is sent on from here with its real age
     settleOverrideFindings(p);
     p.vitalsValuesAt=hit.at;
     p.vitalsFrom={at:hit.at, role:sanitizeRemoteText(hit.row.actor_role, 20)||null};
